@@ -1,9 +1,10 @@
 import type { NewsHeadline } from "@/domain/entities/award";
 import type { Club } from "@/domain/entities/club";
 import type { MatchLog } from "@/domain/entities/fixture";
-import type { Player } from "@/domain/entities/player";
+import type { Player, PlayerHistorySnapshot } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import { calculateTotw } from "@/domain/services/award-calculator";
+import { calculatePotm, calculateTotw } from "@/domain/services/award-calculator";
+import { evaluateBoardStatus } from "@/domain/services/board-service";
 import { applyMatchToStandings } from "@/domain/services/calendar-scheduler";
 import {
   evaluateMandatoryBuyTriggers,
@@ -235,6 +236,35 @@ export function simulateMatchday(
     if (totw) awards.push(totw);
   }
 
+  // Monthly snapshots for Recharts evolution, POTM awards, and Board confidence update
+  const playerHistory: PlayerHistorySnapshot[] = [...world.playerHistory];
+  let boardConfidence = gameSave.boardConfidence;
+  if (nextMonth !== prevMonth) {
+    const monthLabel = `${String(prevMonth).padStart(2, "0")}/${parseIsoDate(gameSave.currentDate).year}`;
+    for (const league of world.leagues) {
+      if (league.competitionType !== "league") continue;
+      const clubIds = new Set(clubs.filter((c) => c.leagueId === league.id).map((c) => c.id));
+      awards.push(...calculatePotm(league.id, monthLabel, upToDate, clubIds, players, rng));
+    }
+    if (gameSave.userClubId) {
+      for (const p of players) {
+        if (p.clubId !== gameSave.userClubId) continue;
+        playerHistory.push({
+          id: rng.uuid(),
+          playerId: p.id,
+          recordedDate: upToDate,
+          overall: p.overall,
+          marketValue: p.marketValue,
+        });
+      }
+    }
+    boardConfidence = evaluateBoardStatus({
+      ...gameSave,
+      currentDate: upToDate,
+      world: { ...world, clubs, players, seasons: [...seasonMap.values()] },
+    }).confidence;
+  }
+
   const nextFixtures = world.fixtures.map((f) =>
     dueFixtureIds.has(f.id) ? (updatedFixturesById.get(f.id) ?? f) : f,
   );
@@ -243,11 +273,13 @@ export function simulateMatchday(
     save: {
       ...gameSave,
       currentDate: upToDate,
+      boardConfidence,
       rngState: rng.state,
       world: {
         ...world,
         clubs,
         players,
+        playerHistory,
         seasons: [...seasonMap.values()],
         fixtures: nextFixtures,
         matchLogs: [...world.matchLogs, ...newLogs],

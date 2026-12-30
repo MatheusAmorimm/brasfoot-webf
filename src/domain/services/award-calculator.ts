@@ -40,6 +40,58 @@ export function calculateTotw(
   };
 }
 
+export function calculatePotm(
+  leagueId: string,
+  periodLabel: string,
+  awardedDate: string,
+  clubIdsInLeague: ReadonlySet<string>,
+  players: readonly Player[],
+  rng: SeededRng,
+): AwardRecord[] {
+  const pool = players.filter(
+    (p) =>
+      p.clubId !== null &&
+      clubIdsInLeague.has(p.clubId) &&
+      p.seasonStats.ratingCount > 0,
+  );
+  if (pool.length === 0) return [];
+
+  const score = (p: Player): number =>
+    avgRating(p) * 10 + p.seasonStats.goals * 1.4 + p.seasonStats.assists * 1.0;
+
+  const ranked = [...pool].sort((a, b) => score(b) - score(a));
+  const best = ranked[0];
+  if (!best) return [];
+
+  const teamOfMonth = ranked.slice(0, 11);
+  return [
+    {
+      id: rng.uuid(),
+      seasonId: null,
+      leagueId,
+      awardType: "potm",
+      periodLabel,
+      awardedDate,
+      winnerPlayerId: best.id,
+      winnerClubId: best.clubId,
+      winnerName: best.name,
+      metricValue: Number(avgRating(best).toFixed(2)),
+    },
+    {
+      id: rng.uuid(),
+      seasonId: null,
+      leagueId,
+      awardType: "team_of_month",
+      periodLabel,
+      awardedDate,
+      winnerPlayerId: best.id,
+      winnerClubId: best.clubId,
+      winnerName: `Time do Mês (${periodLabel})`,
+      lineUpPlayerIds: teamOfMonth.map((p) => p.id),
+    },
+  ];
+}
+
 export function calculateLeagueSeasonAwards(
   league: League,
   season: Season,

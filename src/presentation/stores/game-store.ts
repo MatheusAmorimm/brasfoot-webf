@@ -8,6 +8,16 @@ import {
   type DispatchScoutInput,
 } from "@/application/use-cases/dispatch-scout.use-case";
 import {
+  createCustomPlayer,
+  editPlayer,
+  type EditPlayerInput,
+} from "@/application/use-cases/edit-player.use-case";
+import {
+  promoteYouthPlayer,
+  recruitYouthProspect,
+  upgradeYouthAcademy,
+} from "@/application/use-cases/manage-youth-academy.use-case";
+import {
   negotiateTransfer,
   type NegotiateTransferInput,
 } from "@/application/use-cases/negotiate-transfer.use-case";
@@ -21,9 +31,14 @@ import {
   repayBankLoan,
   takeBankLoan,
 } from "@/application/use-cases/take-bank-loan.use-case";
+import type { Achievement } from "@/domain/entities/award";
 import type { Club } from "@/domain/entities/club";
 import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
+import {
+  buildAchievementList,
+  evaluateAchievements,
+} from "@/domain/services/achievement-service";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
 import type {
   BankLoanOffer,
@@ -41,6 +56,12 @@ import {
   LocalStorageSaveRepository,
   LocalTransferOverrideRepository,
 } from "@/infrastructure/repositories/local-save.repository";
+import {
+  loadCloudAchievements,
+  loadLocalAchievements,
+  saveCloudAchievements,
+  saveLocalAchievements,
+} from "@/infrastructure/repositories/profile-achievements.repository";
 import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
 import { SupabaseTransferOverrideRepository } from "@/infrastructure/repositories/supabase-transfer-override.repository";
 import {
@@ -54,6 +75,9 @@ export type GameTab =
   | "market"
   | "finances"
   | "scouting"
+  | "club_youth"
+  | "analytics"
+  | "awards"
   | "calendar"
   | "other_leagues";
 
@@ -112,6 +136,7 @@ interface GameStoreState {
   activeSave: GameSave | null;
   activeTab: GameTab;
   transferOverrides: readonly TransferOverride[];
+  unlockedAchievements: readonly Achievement[];
   liveMatch: LiveMatchSession | null;
   loading: boolean;
   error: string | null;
@@ -155,6 +180,12 @@ interface GameStoreState {
   dispatchScout: (input: Omit<DispatchScoutInput, "clubId">) => Promise<boolean>;
   quickScoutPlayer: (playerId: string) => Promise<boolean>;
 
+  upgradeYouth: () => Promise<boolean>;
+  recruitYouth: (category: "sub17" | "sub20") => Promise<boolean>;
+  promoteYouth: (playerId: string) => Promise<boolean>;
+  saveEditedPlayer: (input: EditPlayerInput) => Promise<boolean>;
+  addCustomPlayer: (input: EditPlayerInput) => Promise<boolean>;
+
   prepareNextMatch: () => void;
   closeLiveMatchWithoutCommit: () => void;
   commitLiveMatchday: (overrideMentality?: TacticalMentality) => Promise<void>;
@@ -172,6 +203,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   activeSave: null,
   activeTab: "overview",
   transferOverrides: [],
+  unlockedAchievements: buildAchievementList(new Map()),
   liveMatch: null,
   loading: false,
   error: null,
@@ -201,9 +233,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     try {
-      const [saves, transferOverrides] = await Promise.all([
+      const [saves, transferOverrides, achMap] = await Promise.all([
         getActiveSaveRepo(authUser).listSaves(),
         getActiveOverrideRepo(authUser).listOverrides(),
+        authUser
+          ? (() => {
+              const client = createBrowserSupabaseClient();
+              return client ? loadCloudAchievements(client) : Promise.resolve(loadLocalAchievements());
+            })()
+          : Promise.resolve(loadLocalAchievements()),
       ]);
       set({
         initialized: true,
@@ -212,6 +250,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         authUser,
         saves,
         transferOverrides,
+        unlockedAchievements: buildAchievementList(achMap),
       });
     } catch (err) {
       set({
@@ -392,6 +431,31 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const repo = getActiveSaveRepo(get().authUser);
     await repo.save(target);
     const saves = await repo.listSaves();
+
+    // Evaluate global achievements
+    const currentMap = new Map(
+      get()
+        .unlockedAchievements.filter((a) => a.unlockedAt !== null)
+        .map((a) => [a.key, a.unlockedAt ?? target.currentDate]),
+    );
+    const newlyUnlocked = evaluateAchievements(
+      target,
+      new Set(currentMap.keys()),
+      target.currentDate,
+    );
+    if (newlyUnlocked.length > 0) {
+      for (const a of newlyUnlocked) currentMap.set(a.key, a.unlockedAt ?? target.currentDate);
+      saveLocalAchievements(currentMap);
+      const client = get().authUser ? createBrowserSupabaseClient() : null;
+      if (client) void saveCloudAchievements(client, currentMap);
+      set({
+        saves,
+        unlockedAchievements: buildAchievementList(currentMap),
+        toast: `Conquista desbloqueada: ${newlyUnlocked[0]?.title}!`,
+      });
+      return;
+    }
+
     set({ saves });
   },
 
@@ -534,6 +598,71 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     await get().persistActiveSave(res.save);
     set({ toast: "Atributos exatos revelados!" });
+    return true;
+  },
+
+  upgradeYouth: async () => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = upgradeYouthAcademy(activeSave, activeSave.userClubId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível investir na base." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Estrutura da base aprimorada (+5)!" });
+    return true;
+  },
+
+  recruitYouth: async (category) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = recruitYouthProspect(activeSave, activeSave.userClubId, category);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível recrutar jovem." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `Novo talento integrado (${res.player?.name ?? "Base"})!` });
+    return true;
+  },
+
+  promoteYouth: async (playerId) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = promoteYouthPlayer(activeSave, activeSave.userClubId, playerId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Falha ao promover jogador." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Jogador promovido ao elenco profissional!" });
+    return true;
+  },
+
+  saveEditedPlayer: async (input) => {
+    const { activeSave } = get();
+    if (!activeSave) return false;
+    const res = editPlayer(activeSave, input);
+    if (!res.ok) {
+      set({ error: res.error ?? "Falha ao editar jogador." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `${res.player?.name ?? "Jogador"} atualizado!` });
+    return true;
+  },
+
+  addCustomPlayer: async (input) => {
+    const { activeSave } = get();
+    if (!activeSave) return false;
+    const res = createCustomPlayer(activeSave, input);
+    if (!res.ok) {
+      set({ error: res.error ?? "Falha ao criar jogador." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `${res.player?.name ?? "Jogador"} criado no elenco!` });
     return true;
   },
 

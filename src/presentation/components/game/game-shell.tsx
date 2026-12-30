@@ -5,9 +5,12 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeftRight,
+  Award,
+  BarChart3,
   Binoculars,
   Calendar,
   Globe,
+  GraduationCap,
   Home,
   Landmark,
   Play,
@@ -18,7 +21,10 @@ import {
 } from "lucide-react";
 import { AppToast } from "@/presentation/components/app-toast";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { AnalyticsTab } from "@/presentation/components/game/analytics-tab";
+import { AwardsPressTab } from "@/presentation/components/game/awards-press-tab";
 import { CalendarTab } from "@/presentation/components/game/calendar-tab";
+import { ClubYouthTab } from "@/presentation/components/game/club-youth-tab";
 import { FinancesTab } from "@/presentation/components/game/finances-tab";
 import { LeagueOverviewTab } from "@/presentation/components/game/league-overview-tab";
 import { MarketTab } from "@/presentation/components/game/market-tab";
@@ -36,6 +42,9 @@ const BASE_TABS: ReadonlyArray<{ id: GameTab; label: string; icon: typeof Trophy
   { id: "market", label: "Mercado", icon: ShoppingBag },
   { id: "finances", label: "Finanças & Estádio", icon: Landmark, realisticOnly: true },
   { id: "scouting", label: "Olheiros", icon: Binoculars, realisticOnly: true },
+  { id: "club_youth", label: "Diretoria & Base", icon: GraduationCap },
+  { id: "analytics", label: "Análise", icon: BarChart3 },
+  { id: "awards", label: "Premiações & Imprensa", icon: Award },
   { id: "calendar", label: "Calendário & Copas", icon: Calendar },
   { id: "other_leagues", label: "Outras Ligas", icon: Globe },
 ];
@@ -187,6 +196,9 @@ export function GameShell() {
         {activeTab === "scouting" && activeSave.gameMode === "realistic" && (
           <ScoutingTab save={activeSave} />
         )}
+        {activeTab === "club_youth" && <ClubYouthTab save={activeSave} />}
+        {activeTab === "analytics" && <AnalyticsTab save={activeSave} />}
+        {activeTab === "awards" && <AwardsPressTab save={activeSave} />}
         {activeTab === "calendar" && <CalendarTab save={activeSave} />}
         {activeTab === "other_leagues" && <OtherLeaguesTab save={activeSave} />}
       </main>

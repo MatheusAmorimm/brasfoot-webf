@@ -1,0 +1,211 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Award, CheckCircle2, Lock, Newspaper, Trophy } from "lucide-react";
+import type { GameSave } from "@/domain/entities/save";
+import { formatDatePtBr } from "@/presentation/lib/format";
+import { useGameStore } from "@/presentation/stores/game-store";
+
+const AWARD_LABELS_PT: Readonly<Record<string, string>> = {
+  ballon_dor: "Bola de Ouro",
+  fifa_the_best: "FIFA The Best",
+  puskas: "Prêmio Puskás",
+  golden_shoe: "Chuteira de Ouro",
+  best_coach: "Melhor Técnico",
+  league_mvp: "Craque do Campeonato",
+  top_scorer: "Artilheiro",
+  top_assister: "Garçom",
+  golden_glove: "Luva de Ouro",
+  breakthrough_u21: "Revelação Sub-21",
+  tots: "Time da Temporada (TOTS)",
+  totw: "Seleção da Semana (TOTW)",
+  potm: "Jogador do Mês (POTM)",
+  team_of_month: "Time do Mês",
+};
+
+const GLOBAL_TYPES = new Set([
+  "ballon_dor",
+  "fifa_the_best",
+  "puskas",
+  "golden_shoe",
+  "best_coach",
+]);
+
+export function AwardsPressTab({ save }: { readonly save: GameSave }) {
+  const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
+  const [newsFilter, setNewsFilter] = useState("ALL");
+
+  const globalAwards = useMemo(
+    () => [...save.world.awards].filter((a) => GLOBAL_TYPES.has(a.awardType)).reverse().slice(0, 20),
+    [save.world.awards],
+  );
+  const leagueAwards = useMemo(
+    () => [...save.world.awards].filter((a) => !GLOBAL_TYPES.has(a.awardType)).reverse().slice(0, 24),
+    [save.world.awards],
+  );
+  const filteredNews = useMemo(
+    () =>
+      [...save.world.news]
+        .reverse()
+        .filter((n) => newsFilter === "ALL" || n.category === newsFilter)
+        .slice(0, 30),
+    [save.world.news, newsFilter],
+  );
+
+  const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
+
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-5 lg:grid-cols-2">
+        {/* Global Awards */}
+        <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 text-amber-400" />
+            <h2 className="text-sm font-bold">Prêmios Globais (Bola de Ouro &amp; FIFA)</h2>
+          </div>
+          {globalAwards.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
+              Os prêmios globais são entregues ao final de cada temporada.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {globalAwards.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-amber-300">{AWARD_LABELS_PT[a.awardType] ?? a.awardType}</p>
+                    <p className="text-[var(--text-primary)]">{a.winnerName}</p>
+                  </div>
+                  <div className="text-right text-[10px] text-[var(--text-secondary)]">
+                    <p>{a.periodLabel}</p>
+                    {a.metricValue !== undefined && <p className="font-bold text-amber-200">{a.metricValue}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* League & Periodic Awards */}
+        <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+          <div className="flex items-center gap-2">
+            <Award className="h-4 w-4 text-[var(--accent-primary)]" />
+            <h2 className="text-sm font-bold">Premiações da Liga, TOTW &amp; POTM</h2>
+          </div>
+          {leagueAwards.length === 0 ? (
+            <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
+              Jogue rodadas para gerar Seleções da Semana (TOTW) e Jogador do Mês (POTM).
+            </p>
+          ) : (
+            <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1 text-xs">
+              {leagueAwards.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-[var(--accent-secondary)]">
+                      {AWARD_LABELS_PT[a.awardType] ?? a.awardType}:
+                    </span>{" "}
+                    <span className="font-bold">{a.winnerName}</span>
+                  </div>
+                  <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">{a.periodLabel}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Achievements */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold">
+            Conquistas Globais ({unlockedCount}/{unlockedAchievements.length})
+          </h2>
+          <div className="h-2 w-32 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+            <div
+              className="h-full bg-[var(--accent-primary)]"
+              style={{
+                width: `${
+                  unlockedAchievements.length > 0
+                    ? Math.round((unlockedCount / unlockedAchievements.length) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {unlockedAchievements.map((a) => {
+            const done = a.unlockedAt !== null;
+            return (
+              <div
+                key={a.key}
+                className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs ${
+                  done
+                    ? "border-emerald-500/40 bg-emerald-500/10"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/40 opacity-75"
+                }`}
+              >
+                {done ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                ) : (
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
+                )}
+                <div>
+                  <p className="font-bold">{a.title}</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">{a.description}</p>
+                  {done && a.unlockedAt && (
+                    <p className="mt-0.5 text-[10px] text-emerald-400">
+                      Desbloqueada em {formatDatePtBr(a.unlockedAt)}
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Press Headlines */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Newspaper className="h-4 w-4 text-[var(--accent-secondary)]" />
+            <h2 className="text-sm font-bold">Imprensa Dinâmica</h2>
+          </div>
+          <select
+            value={newsFilter}
+            onChange={(e) => setNewsFilter(e.target.value)}
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
+          >
+            <option value="ALL">Todas as categorias</option>
+            <option value="award">Premiações</option>
+            <option value="transfer">Transferências</option>
+            <option value="transferban">Transferban / FFP</option>
+            <option value="extreme_weather">Clima Extremo</option>
+            <option value="season_transition">Temporada</option>
+          </select>
+        </div>
+
+        <div className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
+          {filteredNews.map((n) => (
+            <div key={n.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="text-[var(--text-primary)]">{n.title}</strong>
+                <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
+                  {formatDatePtBr(n.publishedDate)}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{n.body}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+

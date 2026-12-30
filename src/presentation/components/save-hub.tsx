@@ -24,8 +24,10 @@ export function SaveHub() {
   const initialized = useGameStore((s) => s.initialized);
   const saves = useGameStore((s) => s.saves);
   const transferOverrides = useGameStore((s) => s.transferOverrides);
+  const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
   const openSave = useGameStore((s) => s.openSave);
   const deleteSave = useGameStore((s) => s.deleteSave);
+  const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
 
   const [wizardOpen, setWizardOpen] = useState(false);
 
@@ -72,7 +74,7 @@ export function SaveHub() {
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-lg">
           <div className="max-w-2xl space-y-2">
             <span className="inline-block rounded-full bg-[var(--accent-primary)]/15 px-3 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--accent-primary)]">
-              Base _referencias-2 · 3.895 clubes · 44 países
+              Base _referencias-2 · 3.895 clubes · 44 países · Conquistas {unlockedCount}/{unlockedAchievements.length}
             </span>
             <h2 className="text-2xl font-bold tracking-tight">Central de Carreiras</h2>
             <p className="text-sm text-[var(--text-secondary)]">

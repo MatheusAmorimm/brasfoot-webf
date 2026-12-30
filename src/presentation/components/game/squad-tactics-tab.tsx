@@ -1,8 +1,12 @@
 "use client";
 
+import { useState } from "react";
+import { Pencil, UserPlus } from "lucide-react";
+import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import type { TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+import { PlayerEditorModal } from "@/presentation/components/game/player-editor-modal";
 import {
   formatDatePtBr,
   formatMoney,
@@ -29,12 +33,16 @@ const MENTALITIES: ReadonlyArray<{ id: TacticalMentality; label: string }> = [
 export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const updateTactics = useGameStore((s) => s.updateTactics);
   const renewContractClassic = useGameStore((s) => s.renewContractClassic);
+  const [editorTarget, setEditorTarget] = useState<{ open: boolean; player: Player | null }>({
+    open: false,
+    player: null,
+  });
 
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   if (!userClub) return null;
 
   const squad = save.world.players
-    .filter((p) => p.clubId === userClub.id)
+    .filter((p) => p.clubId === userClub.id && !p.isYouth)
     .sort((a, b) => b.overall - a.overall);
   const starterSet = new Set(userClub.tactics.starterIds);
   const starters = squad.filter((p) => starterSet.has(p.id));
@@ -106,6 +114,14 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
             <p className="text-[11px] text-[var(--text-secondary)]">Titulares</p>
             <p className="text-2xl font-black">{starterSet.size}/11</p>
           </div>
+          <button
+            type="button"
+            onClick={() => setEditorTarget({ open: true, player: null })}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-bold text-slate-950"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Criar Jogador
+          </button>
         </div>
       </div>
 
@@ -170,13 +186,23 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                   <td className="py-2">{formatMoney(p.wage)}</td>
                   <td className="py-2 text-[var(--text-secondary)]">{formatDatePtBr(p.contractEndDate)}</td>
                   <td className="py-2 text-right">
-                    <button
-                      type="button"
-                      onClick={() => void renewContractClassic(p.id)}
-                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
-                    >
-                      Renovar +3a
-                    </button>
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditorTarget({ open: true, player: p })}
+                        title="Editar jogador"
+                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:border-[var(--accent-secondary)] hover:text-[var(--text-primary)]"
+                      >
+                        <Pencil className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void renewContractClassic(p.id)}
+                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
+                      >
+                        Renovar +3a
+                      </button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -184,6 +210,14 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
           </tbody>
         </table>
       </div>
+
+      {editorTarget.open && (
+        <PlayerEditorModal
+          clubId={userClub.id}
+          player={editorTarget.player}
+          onClose={() => setEditorTarget({ open: false, player: null })}
+        />
+      )}
     </div>
   );
 }
