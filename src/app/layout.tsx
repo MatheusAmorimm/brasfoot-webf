@@ -21,8 +21,8 @@ interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="pt-BR" data-theme="dark">
-      <body className="min-h-screen antialiased">
+    <html lang="pt-BR" data-theme="dark" suppressHydrationWarning>
+      <body className="min-h-screen antialiased" suppressHydrationWarning>
         <PwaRegister />
         {children}
       </body>
