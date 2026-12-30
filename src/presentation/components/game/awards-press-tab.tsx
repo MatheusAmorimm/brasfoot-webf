@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Award, CheckCircle2, Lock, Newspaper, Trophy } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
+import { AwardBadgeIcon } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
@@ -141,9 +142,12 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
                   key={a.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 p-3 text-xs"
                 >
-                  <div>
-                    <p className="font-bold text-amber-300">{AWARD_LABELS_PT[a.awardType] ?? a.awardType}</p>
-                    <p className="text-[var(--text-primary)]">{a.winnerName}</p>
+                  <div className="flex items-center gap-2.5">
+                    <AwardBadgeIcon awardType={a.awardType} size={30} />
+                    <div>
+                      <p className="font-bold text-amber-300">{AWARD_LABELS_PT[a.awardType] ?? a.awardType}</p>
+                      <p className="text-[var(--text-primary)]">{a.winnerName}</p>
+                    </div>
                   </div>
                   <div className="text-right text-[10px] text-[var(--text-secondary)]">
                     <p>{a.periodLabel}</p>

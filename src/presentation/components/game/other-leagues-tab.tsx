@@ -9,6 +9,7 @@ import { KNOCKOUT_STAGE_LABELS_PT } from "@/domain/services/knockout-engine";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { CupBracketView } from "@/presentation/components/game/cup-bracket-view";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
+import { CountryFlag } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
 
@@ -316,7 +317,8 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
                       </p>
                     </div>
                     {champTeam && (
-                      <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-300">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-[11px] font-bold text-amber-300">
+                        <CountryFlag code={champTeam.countryCode} name={champTeam.name} size={16} />
                         Campeã: {champTeam.name}
                       </span>
                     )}
@@ -334,14 +336,20 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
                             <span>{KNOCKOUT_STAGE_LABELS_PT[f.stage] ?? f.stage}</span>
                             <span>{formatDatePtBr(f.matchDate)}</span>
                           </div>
-                          <div className="flex items-center justify-between font-semibold">
-                            <span className="truncate">{h}</span>
-                            <span className="mx-2 font-black text-[var(--accent-primary)]">
+                          <div className="flex items-center justify-between gap-1 font-semibold">
+                            <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                              <CountryFlag code={f.homeCountryCode} name={h} size={16} />
+                              <span className="truncate">{h}</span>
+                            </span>
+                            <span className="mx-1 shrink-0 font-black text-[var(--accent-primary)]">
                               {f.status === "played"
                                 ? `${f.homeGoals ?? 0} x ${f.awayGoals ?? 0}`
                                 : "x"}
                             </span>
-                            <span className="truncate text-right">{a}</span>
+                            <span className="inline-flex min-w-0 items-center justify-end gap-1 truncate text-right">
+                              <span className="truncate">{a}</span>
+                              <CountryFlag code={f.awayCountryCode} name={a} size={16} />
+                            </span>
                           </div>
                           {f.penaltyHomeGoals !== null && f.penaltyAwayGoals !== null && (
                             <p className="mt-0.5 text-center text-[10px] text-sky-300">

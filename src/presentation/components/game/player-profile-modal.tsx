@@ -14,6 +14,7 @@ import {
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { POSITION_LABELS_PT } from "@/domain/types/enums";
+import { AwardBadgeIcon, CountryFlag } from "@/presentation/components/ui/asset-image";
 import {
   formatDatePtBr,
   formatMoney,
@@ -124,9 +125,10 @@ export function PlayerProfileModal({ save, player, onClose }: PlayerProfileModal
               </span>
               <h2 className="text-xl font-black">{player.name}</h2>
             </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              {POSITION_LABELS_PT[player.primaryPosition]} · {player.age} anos · {player.nationalityCode} ·{" "}
-              {footLabel} · {club?.name ?? "Agente Livre"}
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              <span>{POSITION_LABELS_PT[player.primaryPosition]} · {player.age} anos ·</span>
+              <CountryFlag code={player.nationalityCode} size={18} />
+              <span>{player.nationalityCode} · {footLabel} · {club?.name ?? "Agente Livre"}</span>
             </p>
             {loanParent && (
               <p className="text-[11px] font-semibold text-amber-300">
@@ -297,9 +299,10 @@ export function PlayerProfileModal({ save, player, onClose }: PlayerProfileModal
               {awardsWon.map((a) => (
                 <div
                   key={a.id}
-                  className="flex items-center justify-between rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs"
                 >
-                  <span className="font-bold text-amber-300">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+                    <AwardBadgeIcon awardType={a.awardType} size={18} />
                     {AWARD_LABELS_PT[a.awardType] ?? a.awardType}
                   </span>
                   <span className="text-[10px] text-[var(--text-secondary)]">{a.periodLabel}</span>

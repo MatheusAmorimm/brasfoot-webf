@@ -28,6 +28,7 @@ import {
 } from "@/domain/services/realistic-offers-service";
 import { MAX_STADIUM_CAPACITY } from "@/application/use-cases/expand-stadium.use-case";
 import type { SponsorshipSlot } from "@/domain/types/enums";
+import { StadiumPreview } from "@/presentation/components/ui/asset-image";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -193,15 +194,17 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
 
         {/* Stadium Growth & Expansion */}
         <div className="flex flex-col justify-between space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+          <StadiumPreview
+            level={momentum.stadiumTier.level}
+            name={userClub.stadiumNamingRights ?? userClub.stadiumName}
+            capacity={userClub.stadiumCapacity}
+          />
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                 Evolução do Estádio (Nível {momentum.stadiumTier.level}/5)
               </p>
-              <h3 className="mt-0.5 text-lg font-black">
-                {userClub.stadiumNamingRights ?? userClub.stadiumName}
-              </h3>
-              <p className="text-xs text-[var(--accent-secondary)] font-semibold">
+              <p className="text-xs font-semibold text-[var(--accent-secondary)]">
                 {momentum.stadiumTier.label} · {userClub.stadiumCapacity.toLocaleString("pt-BR")} lugares
               </p>
             </div>

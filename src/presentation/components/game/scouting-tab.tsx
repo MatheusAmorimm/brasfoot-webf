@@ -6,6 +6,7 @@ import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { calculateScoutMissionCost } from "@/application/use-cases/dispatch-scout.use-case";
 import { ALL_POSITIONS, type Position } from "@/domain/types/enums";
+import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
@@ -22,6 +23,7 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
   const [targetPosition, setTargetPosition] = useState<Position | "ALL">("ALL");
   const [durationDays, setDurationDays] = useState<14 | 30 | 60>(30);
   const [negotiatingPlayer, setNegotiatingPlayer] = useState<Player | null>(null);
+  const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
 
   const clubById = useMemo(
     () => new Map(save.world.clubs.map((c) => [c.id, c])),
@@ -181,7 +183,15 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
                         {p.primaryPosition}
                       </span>
                     </td>
-                    <td className="py-2 font-semibold">{p.name}</td>
+                    <td className="py-2 font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setProfilePlayer(p)}
+                        className="text-left hover:text-[var(--accent-primary)] hover:underline"
+                      >
+                        {p.name}
+                      </button>
+                    </td>
                     <td className="py-2 text-[var(--text-secondary)]">
                       {clubById.get(p.clubId ?? "")?.name ?? "Livre"}
                     </td>
@@ -211,6 +221,14 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
           save={save}
           player={negotiatingPlayer}
           onClose={() => setNegotiatingPlayer(null)}
+        />
+      )}
+
+      {profilePlayer && (
+        <PlayerProfileModal
+          save={save}
+          player={profilePlayer}
+          onClose={() => setProfilePlayer(null)}
         />
       )}
     </div>

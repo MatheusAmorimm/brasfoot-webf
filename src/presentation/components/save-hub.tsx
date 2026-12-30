@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,14 +8,18 @@ import {
   Award,
   Calendar,
   Cloud,
+  Download,
   FolderKanban,
   LogOut,
   Play,
   Plus,
   Trash2,
   Trophy,
+  Upload,
   User,
 } from "lucide-react";
+import type { GameSave } from "@/domain/entities/save";
+import { serializeSaveBackup } from "@/domain/services/save-backup";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
@@ -33,10 +37,32 @@ export function SaveHub() {
   const transferOverrides = useGameStore((s) => s.transferOverrides);
   const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
   const openSave = useGameStore((s) => s.openSave);
+  const importSaveBackup = useGameStore((s) => s.importSaveBackup);
   const deleteSave = useGameStore((s) => s.deleteSave);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [section, setSection] = useState<"careers" | "achievements">("careers");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportSave = (save: GameSave) => {
+    const json = serializeSaveBackup(save);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const safeName = save.name.toLowerCase().replace(/[^a-z0-9-_]+/g, "-") || "carreira";
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${safeName}.brasfoot.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    await importSaveBackup(text);
+    e.target.value = "";
+  };
 
   const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
   const latestSave = saves[0];
@@ -212,19 +238,36 @@ export function SaveHub() {
 
             {section === "careers" ? (
               <section className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                     Suas Carreiras ({saves.length})
                   </h3>
-                  {isAdmin && (
-                    <Link
-                      href="/transfer-manager"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={(e) => void handleImportFile(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold hover:border-[var(--accent-primary)]"
                     >
-                      <ArrowLeftRight className="h-3.5 w-3.5" />
-                      Gerenciar transferências reais ({transferOverrides.length})
-                    </Link>
-                  )}
+                      <Upload className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+                      Importar Backup
+                    </button>
+                    {isAdmin && (
+                      <Link
+                        href="/transfer-manager"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
+                      >
+                        <ArrowLeftRight className="h-3.5 w-3.5" />
+                        Gerenciar transferências reais ({transferOverrides.length})
+                      </Link>
+                    )}
+                  </div>
                 </div>
 
                 {saves.length === 0 ? (
@@ -297,6 +340,15 @@ export function SaveHub() {
                               className="flex-1 rounded-xl bg-[var(--accent-primary)] py-2 text-xs font-bold text-[var(--accent-contrast)] transition hover:opacity-90"
                             >
                               Continuar Carreira
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleExportSave(s)}
+                              aria-label={`Exportar backup de ${s.name}`}
+                              title="Exportar backup"
+                              className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] transition hover:border-[var(--accent-secondary)] hover:text-[var(--accent-secondary)]"
+                            >
+                              <Download className="h-4 w-4" />
                             </button>
                             <button
                               type="button"

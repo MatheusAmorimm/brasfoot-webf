@@ -4,6 +4,8 @@
   "description": "Gerenciador de futebol leve para navegador com Modo Clássico e Modo Realista.",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "any",
+  "categories": ["games", "sports"],
   "background_color": "#0b1120",
   "theme_color": "#10b981",
   "icons": [

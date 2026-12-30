@@ -1,5 +1,13 @@
-const CACHE_NAME = "brasfoot-web-shell-v1";
-const SHELL_URLS = ["/", "/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "brasfoot-web-shell-v2";
+const SHELL_URLS = [
+  "/",
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/assets/backgrounds/hero-stadium.jpg",
+  "/assets/backgrounds/pitch-tactics.jpg",
+  "/assets/backgrounds/transfer-room.jpg",
+  "/assets/backgrounds/trophy-tunnel.jpg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

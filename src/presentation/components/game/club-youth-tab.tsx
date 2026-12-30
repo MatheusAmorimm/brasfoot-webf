@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpCircle, GraduationCap, ShieldCheck, UserPlus } from "lucide-react";
 import {
   getYouthRecruitCost,
   getYouthUpgradeCost,
 } from "@/application/use-cases/manage-youth-academy.use-case";
+import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { evaluateBoardStatus } from "@/domain/services/board-service";
+import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -15,6 +17,7 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
   const upgradeYouth = useGameStore((s) => s.upgradeYouth);
   const recruitYouth = useGameStore((s) => s.recruitYouth);
   const promoteYouth = useGameStore((s) => s.promoteYouth);
+  const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
 
   const board = useMemo(() => evaluateBoardStatus(save), [save]);
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
@@ -164,7 +167,15 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
                         {p.primaryPosition}
                       </span>
                     </td>
-                    <td className="py-2 font-semibold">{p.name}</td>
+                    <td className="py-2 font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setProfilePlayer(p)}
+                        className="text-left hover:text-[var(--accent-primary)] hover:underline"
+                      >
+                        {p.name}
+                      </button>
+                    </td>
                     <td className="py-2 text-center">{p.age}</td>
                     <td className="py-2 text-center font-black">{p.overall}</td>
                     <td className="py-2 text-center font-bold text-[var(--accent-primary)]">{p.potential}</td>
@@ -185,6 +196,14 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
           </div>
         )}
       </section>
+
+      {profilePlayer && (
+        <PlayerProfileModal
+          save={save}
+          player={profilePlayer}
+          onClose={() => setProfilePlayer(null)}
+        />
+      )}
     </div>
   );
 }

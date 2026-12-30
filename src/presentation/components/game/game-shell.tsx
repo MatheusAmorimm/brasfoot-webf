@@ -203,7 +203,7 @@ export function GameShell() {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-7xl px-5 py-6">
+      <main className="mx-auto max-w-7xl px-5 py-6 pb-24 lg:pb-6">
         {activeTab === "overview" && (
           <LeagueOverviewTab save={activeSave} onPlayNextMatch={prepareNextMatch} />
         )}
@@ -221,6 +221,53 @@ export function GameShell() {
         {activeTab === "calendar" && <CalendarTab save={activeSave} />}
         {activeTab === "other_leagues" && <OtherLeaguesTab save={activeSave} />}
       </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Navegação rápida"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-2 py-2 backdrop-blur lg:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab("overview")}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${activeTab === "overview" ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`}
+        >
+          <Trophy className="h-4 w-4" />
+          Tabela
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("squad")}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${activeTab === "squad" ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`}
+        >
+          <Users className="h-4 w-4" />
+          Elenco
+        </button>
+        <button
+          type="button"
+          onClick={prepareNextMatch}
+          className="flex h-11 w-11 -translate-y-2 items-center justify-center rounded-full bg-[var(--accent-primary)] text-slate-950 shadow-lg"
+          aria-label="Jogar próxima rodada"
+        >
+          <Play className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("market")}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${activeTab === "market" ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`}
+        >
+          <ShoppingBag className="h-4 w-4" />
+          Mercado
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("calendar")}
+          className={`flex flex-col items-center gap-0.5 text-[10px] font-semibold ${activeTab === "calendar" ? "text-[var(--accent-primary)]" : "text-[var(--text-secondary)]"}`}
+        >
+          <Calendar className="h-4 w-4" />
+          Jogos
+        </button>
+      </nav>
 
       <MatchLiveModal />
       <AppToast />

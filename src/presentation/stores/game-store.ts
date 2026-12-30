@@ -1,7 +1,6 @@
 "use client";
 
 import { create } from "zustand";
-import { advanceRegionSeason } from "@/application/use-cases/advance-season.use-case";
 import {
   dispatchScoutMission,
   scoutSinglePlayer,
@@ -33,28 +32,25 @@ import {
   type ScheduleStadiumEventInput,
 } from "@/application/use-cases/schedule-stadium-event.use-case";
 import { signSponsorship } from "@/application/use-cases/sign-sponsorship.use-case";
-import { simulateMatchday } from "@/application/use-cases/simulate-matchday.use-case";
 import {
   repayBankLoan,
   takeBankLoan,
 } from "@/application/use-cases/take-bank-loan.use-case";
 import type { Achievement } from "@/domain/entities/award";
-import type { Club } from "@/domain/entities/club";
-import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
 import {
   buildAchievementList,
   evaluateAchievements,
 } from "@/domain/services/achievement-service";
-import { generateMatchWeather } from "@/domain/services/climate-engine";
 import { isPasswordPolicyValid } from "@/domain/services/password-policy";
 import type {
   BankLoanOffer,
   SponsorOffer,
 } from "@/domain/services/realistic-offers-service";
+import { parseSaveBackup } from "@/domain/services/save-backup";
 import { GENERIC_APP_ERROR, toSafeAuthError } from "@/presentation/lib/safe-error";
-import { addDays, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
-import { simulateMatch } from "@/domain/services/match-simulator";
+import { playMatchSound } from "@/presentation/lib/match-sound";
+import { parseIsoDate } from "@/domain/services/seeded-rng";
 import type {
   GameMode,
   TacticalFormation,
@@ -66,6 +62,16 @@ import {
   LocalTransferOverrideRepository,
 } from "@/infrastructure/repositories/local-save.repository";
 import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
+import {
+  loadCloudTheme,
+  saveCloudTheme,
+} from "@/infrastructure/repositories/profile-preferences.repository";
+import {
+  buildLiveMatchSession,
+  finalizeLiveMatchSave,
+  type LiveMatchSession,
+} from "@/presentation/stores/live-match-helpers";
+export type { LiveMatchSession };
 import {
   loadCloudAchievements,
   loadLocalAchievements,
@@ -90,35 +96,6 @@ export type GameTab =
   | "awards"
   | "calendar"
   | "other_leagues";
-
-export interface LiveMatchSession {
-  readonly fixture: Fixture;
-  readonly homeClub: Club;
-  readonly awayClub: Club;
-  readonly targetDate: string;
-  readonly finalHomeGoals: number;
-  readonly finalAwayGoals: number;
-  readonly penaltyHomeGoals: number | null;
-  readonly penaltyAwayGoals: number | null;
-  readonly homePossession: number;
-  readonly homeShots: number;
-  readonly awayShots: number;
-  readonly homeXg: number;
-  readonly awayXg: number;
-  readonly stage: string;
-  readonly weather: MatchWeatherSnapshot;
-  readonly events: readonly MatchEvent[];
-  readonly competitionName: string;
-  readonly isUserHome: boolean;
-  readonly simulatedRoundSave: GameSave;
-  readonly roundSummary: ReadonlyArray<{
-    readonly fixtureId: string;
-    readonly homeName: string;
-    readonly awayName: string;
-    readonly homeGoals: number;
-    readonly awayGoals: number;
-  }>;
-}
 
 export interface AuthUserSummary {
   readonly id: string;
@@ -183,6 +160,7 @@ interface GameStoreState {
     selectedCountryCodes: string[];
   }) => Promise<boolean>;
   openSave: (saveId: string) => Promise<boolean>;
+  importSaveBackup: (rawJson: string) => Promise<boolean>;
   deleteSave: (saveId: string) => Promise<void>;
   persistActiveSave: (nextSave?: GameSave) => Promise<void>;
 
@@ -265,19 +243,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     try {
-      const [saves, transferOverrides, achMap] = await Promise.all([
+      const client = authUser ? createBrowserSupabaseClient() : null;
+      const [saves, transferOverrides, achMap, cloudTheme] = await Promise.all([
         getActiveSaveRepo(authUser).listSaves(),
         getActiveOverrideRepo(authUser).listOverrides(),
-        authUser
-          ? (() => {
-              const client = createBrowserSupabaseClient();
-              return client ? loadCloudAchievements(client) : Promise.resolve(loadLocalAchievements());
-            })()
-          : Promise.resolve(loadLocalAchievements()),
+        client ? loadCloudAchievements(client) : Promise.resolve(loadLocalAchievements()),
+        client ? loadCloudTheme(client) : Promise.resolve(null),
       ]);
+      const resolvedTheme = cloudTheme ?? theme;
+      if (typeof window !== "undefined") {
+        document.documentElement.dataset.theme = resolvedTheme;
+        window.localStorage.setItem(THEME_KEY, resolvedTheme);
+      }
       set({
         initialized: true,
-        theme,
+        theme: resolvedTheme,
         supabaseEnabled,
         authUser,
         saves,
@@ -301,6 +281,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       document.documentElement.dataset.theme = theme;
     }
     set({ theme });
+    if (get().authUser) {
+      const client = createBrowserSupabaseClient();
+      if (client) void saveCloudTheme(client, theme);
+    }
   },
 
   setActiveTab: (activeTab) => set({ activeTab }),
@@ -321,11 +305,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     const isAdmin = await resolveIsAdmin(client, data.user);
     const authUser = { id: data.user.id, email: data.user.email ?? email, isAdmin };
-    const [saves, transferOverrides] = await Promise.all([
+    const [saves, transferOverrides, cloudTheme] = await Promise.all([
       getActiveSaveRepo(authUser).listSaves(),
       getActiveOverrideRepo(authUser).listOverrides(),
+      loadCloudTheme(client),
     ]);
-    set({ loading: false, authUser, saves, transferOverrides, toast: "Bem-vindo de volta, professor!" });
+    const nextTheme = cloudTheme ?? get().theme;
+    if (cloudTheme && typeof window !== "undefined") {
+      window.localStorage.setItem(THEME_KEY, cloudTheme);
+      document.documentElement.dataset.theme = cloudTheme;
+    }
+    set({ loading: false, theme: nextTheme, authUser, saves, transferOverrides, toast: "Bem-vindo de volta, professor!" });
     return true;
   },
 
@@ -504,6 +494,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  importSaveBackup: async (rawJson) => {
+    const parsed = parseSaveBackup(rawJson);
+    if (!parsed.ok) {
+      set({ error: parsed.error });
+      return false;
+    }
+    set({ loading: true, error: null });
+    try {
+      const repo = getActiveSaveRepo(get().authUser);
+      await repo.save(parsed.save);
+      const saves = await repo.listSaves();
+      set({
+        loading: false,
+        saves,
+        toast: `Backup "${parsed.save.name}" importado com sucesso!`,
+      });
+      return true;
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
+      return false;
+    }
+  },
+
   deleteSave: async (saveId) => {
     const repo = getActiveSaveRepo(get().authUser);
     await repo.deleteSave(saveId);
@@ -622,6 +635,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return false;
     }
     await get().persistActiveSave(res.save);
+    playMatchSound("deal_signed");
     set({
       toast:
         input.contractType === "loan"
@@ -666,6 +680,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return false;
     }
     await get().persistActiveSave(res.save);
+    playMatchSound("deal_signed");
     set({ toast: `Contrato assinado com ${offer.sponsorName}!` });
     return true;
   },
@@ -834,98 +849,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   prepareNextMatch: () => {
     const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return;
-
-    const scheduledUser = activeSave.world.fixtures
-      .filter(
-        (f) =>
-          f.status === "scheduled" &&
-          (f.homeClubId === activeSave.userClubId || f.awayClubId === activeSave.userClubId),
-      )
-      .sort((a, b) => a.matchDate.localeCompare(b.matchDate));
-
-    const nextFixture = scheduledUser[0];
-    if (!nextFixture) {
-      // No remaining user fixtures: advance all regions that finished their schedule
-      const year = parseIsoDate(activeSave.currentDate).year + 1;
-      let nextSave = activeSave;
-      for (const r of activeSave.world.regions) {
-        const res = advanceRegionSeason(nextSave, r.id, year, r.countryCode === "BRA");
-        if (res.sanity.ok) nextSave = res.save;
-      }
-      void get().persistActiveSave(nextSave);
+    if (!activeSave) return;
+    const result = buildLiveMatchSession(activeSave);
+    if (result.kind === "season_advanced") {
+      void get().persistActiveSave(result.save);
       set({ toast: "Nova temporada iniciada com verificação de integridade aprovada!" });
       return;
     }
-
-    const homeClub = activeSave.world.clubs.find((c) => c.id === nextFixture.homeClubId);
-    const awayClub = activeSave.world.clubs.find((c) => c.id === nextFixture.awayClubId);
-    const league = activeSave.world.leagues.find((l) => l.id === nextFixture.leagueId);
-    const region = league ? activeSave.world.regions.find((r) => r.id === league.regionId) : undefined;
-    if (!homeClub || !awayClub || !league || !region) return;
-
-    // Preview deterministic simulation for smooth Brasfoot minute-by-minute playback
-    const simResult = simulateMatchday(activeSave, nextFixture.matchDate);
-    const playedFixture = simResult.save.world.fixtures.find((f) => f.id === nextFixture.id);
-    const playedLog = simResult.matchLogs.find((l) => l.fixtureId === nextFixture.id);
-
-    // Fallback preview if match wasn't inside due list
-    const rng = createSeededRng(activeSave.rngState + 17);
-    const fallbackWeather = generateMatchWeather(
-      region.climateZone,
-      region.hemisphere,
-      parseIsoDate(nextFixture.matchDate).month,
-      rng,
-    );
-    const fallbackSim =
-      playedFixture && playedLog
-        ? null
-        : simulateMatch({
-            fixture: nextFixture,
-            homeClub,
-            awayClub,
-            homeSquad: activeSave.world.players.filter((p) => p.clubId === homeClub.id),
-            awaySquad: activeSave.world.players.filter((p) => p.clubId === awayClub.id),
-            climateZone: region.climateZone,
-            hemisphere: region.hemisphere,
-            rng,
-          });
-
-    const clubById = new Map(activeSave.world.clubs.map((c) => [c.id, c]));
-    const roundSummary = simResult.save.world.fixtures
-      .filter((f) => f.leagueId === nextFixture.leagueId && f.matchDate === nextFixture.matchDate && f.status === "played")
-      .map((f) => ({
-        fixtureId: f.id,
-        homeName: clubById.get(f.homeClubId)?.name ?? "Casa",
-        awayName: clubById.get(f.awayClubId)?.name ?? "Fora",
-        homeGoals: f.homeGoals ?? 0,
-        awayGoals: f.awayGoals ?? 0,
-      }));
-
-    set({
-      liveMatch: {
-        fixture: nextFixture,
-        homeClub,
-        awayClub,
-        targetDate: nextFixture.matchDate,
-        finalHomeGoals: playedFixture?.homeGoals ?? fallbackSim?.updatedFixture.homeGoals ?? 0,
-        finalAwayGoals: playedFixture?.awayGoals ?? fallbackSim?.updatedFixture.awayGoals ?? 0,
-        penaltyHomeGoals: playedFixture?.penaltyHomeGoals ?? fallbackSim?.updatedFixture.penaltyHomeGoals ?? null,
-        penaltyAwayGoals: playedFixture?.penaltyAwayGoals ?? fallbackSim?.updatedFixture.penaltyAwayGoals ?? null,
-        homePossession: playedLog?.homePossession ?? fallbackSim?.matchLog.homePossession ?? 50,
-        homeShots: playedLog?.homeShots ?? fallbackSim?.matchLog.homeShots ?? 0,
-        awayShots: playedLog?.awayShots ?? fallbackSim?.matchLog.awayShots ?? 0,
-        homeXg: playedLog?.homeXg ?? fallbackSim?.matchLog.homeXg ?? 0,
-        awayXg: playedLog?.awayXg ?? fallbackSim?.matchLog.awayXg ?? 0,
-        stage: nextFixture.stage,
-        weather: playedFixture?.weather ?? fallbackSim?.weather ?? fallbackWeather,
-        events: playedLog?.events ?? fallbackSim?.matchLog.events ?? [],
-        competitionName: league.name,
-        isUserHome: homeClub.id === activeSave.userClubId,
-        simulatedRoundSave: simResult.save,
-        roundSummary,
-      },
-    });
+    if (result.kind === "ready") {
+      set({ liveMatch: result.session });
+    }
   },
 
   closeLiveMatchWithoutCommit: () => set({ liveMatch: null }),
@@ -933,90 +866,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   commitLiveMatchday: async (overrideMentality, liveSubs) => {
     const { liveMatch } = get();
     if (!liveMatch) return;
-    let nextSave = liveMatch.simulatedRoundSave;
-
-    if (overrideMentality && nextSave.userClubId) {
-      const clubs = nextSave.world.clubs.map((c) =>
-        c.id === nextSave.userClubId
-          ? { ...c, tactics: { ...c.tactics, mentality: overrideMentality } }
-          : c,
-      );
-      nextSave = { ...nextSave, world: { ...nextSave.world, clubs } };
-    }
-
-    // Apply live substitutions to match log events & stamina recovery
-    if (liveSubs && liveSubs.length > 0 && nextSave.userClubId) {
-      const userClubId = nextSave.userClubId;
-      const playerById = new Map(nextSave.world.players.map((p) => [p.id, p]));
-      const subEvents: MatchEvent[] = liveSubs.map((sub) => {
-        const p = playerById.get(sub.playerId);
-        return {
-          minute: sub.minute,
-          type: "substitution" as const,
-          clubId: userClubId,
-          playerId: sub.playerId,
-          secondaryPlayerId: null,
-          description: `Substituição: ${p?.name ?? "Reserva"} entra em campo aos ${sub.minute}'.`,
-        };
-      });
-
-      const subIds = new Set(liveSubs.map((s) => s.playerId));
-      const userClub = nextSave.world.clubs.find((c) => c.id === userClubId);
-      const restedStarterIds = new Set(
-        (userClub?.tactics.starterIds ?? []).slice(-liveSubs.length),
-      );
-      const subMinutesById = new Map(
-        liveSubs.map((s) => [s.playerId, Math.max(1, 90 - s.minute)]),
-      );
-
-      const matchLogs = nextSave.world.matchLogs.map((log) => {
-        if (log.fixtureId !== liveMatch.fixture.id) return log;
-        return {
-          ...log,
-          events: [...log.events, ...subEvents].sort((a, b) => a.minute - b.minute),
-        };
-      });
-
-      const players = nextSave.world.players.map((p) => {
-        if (subIds.has(p.id)) {
-          const mins = subMinutesById.get(p.id) ?? 15;
-          return {
-            ...p,
-            stamina: Math.max(20, p.stamina - Math.round(mins * 0.14)),
-            seasonStats: {
-              ...p.seasonStats,
-              appearances: p.seasonStats.appearances + 1,
-              minutesPlayed: p.seasonStats.minutesPlayed + mins,
-            },
-          };
-        }
-        if (restedStarterIds.has(p.id)) {
-          return { ...p, stamina: Math.min(100, p.stamina + 8) };
-        }
-        return p;
-      });
-
-      nextSave = {
-        ...nextSave,
-        world: { ...nextSave.world, matchLogs, players },
-      };
-    }
-
-    // Advance any region whose fixtures are fully played
-    for (const region of nextSave.world.regions) {
-      const regionLeagueIds = new Set(
-        nextSave.world.leagues.filter((l) => l.regionId === region.id).map((l) => l.id),
-      );
-      const pending = nextSave.world.fixtures.some(
-        (f) => f.status === "scheduled" && regionLeagueIds.has(f.leagueId),
-      );
-      if (!pending) {
-        const nextYear = parseIsoDate(addDays(nextSave.currentDate, 45)).year;
-        const transition = advanceRegionSeason(nextSave, region.id, nextYear, region.countryCode === "BRA");
-        if (transition.sanity.ok) nextSave = transition.save;
-      }
-    }
-
+    const nextSave = finalizeLiveMatchSave(liveMatch, overrideMentality, liveSubs);
     await get().persistActiveSave(nextSave);
     set({
       liveMatch: null,

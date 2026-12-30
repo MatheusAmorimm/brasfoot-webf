@@ -21,6 +21,8 @@ import {
   isMatchSoundMuted,
   playMatchSound,
   setMatchSoundMuted,
+  startAmbientSound,
+  stopAmbientSounds,
 } from "@/presentation/lib/match-sound";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -55,11 +57,27 @@ export function MatchLiveModal() {
     return () => clearTimeout(timer);
   }, [liveMatch, speed, minute]);
 
-  // Classic Brasfoot audio triggers
+  // Ambient crowd/rain loop during active playback
+  useEffect(() => {
+    if (!liveMatch || muted || minute >= 90 || speed === 0) {
+      stopAmbientSounds();
+      return;
+    }
+    const isRain =
+      liveMatch.weather.type === "rain" || liveMatch.weather.type === "heavy_rain";
+    startAmbientSound(isRain ? "rain" : "crowd", muted);
+    return () => stopAmbientSounds();
+  }, [liveMatch, muted, minute, speed]);
+
+  // Classic & expanded audio triggers
   useEffect(() => {
     if (!liveMatch || muted) return;
     const played = playedKeysRef.current;
 
+    if (minute === 1 && !played.has("ko")) {
+      played.add("ko");
+      playMatchSound("kickoff", muted);
+    }
     if (minute === 45 && !played.has("ht")) {
       played.add("ht");
       playMatchSound("halftime", muted);
@@ -84,6 +102,8 @@ export function MatchLiveModal() {
         playMatchSound(isUserGoal ? "user_goal" : "opponent_goal", muted);
       } else if (ev.type === "red_card") {
         playMatchSound("red_card", muted);
+      } else if (ev.type === "yellow_card") {
+        playMatchSound("yellow_card", muted);
       } else if (ev.type === "injury") {
         playMatchSound("injury", muted);
       }
@@ -368,12 +388,13 @@ export function MatchLiveModal() {
                     key={p.id}
                     type="button"
                     disabled={subsUsed.length >= 5 || minute >= 90}
-                    onClick={() =>
+                    onClick={() => {
+                      playMatchSound("substitution", muted);
                       setSubsUsed((prev) => [
                         ...prev,
                         { playerId: p.id, minute: Math.max(1, minute), name: p.name },
-                      ])
-                    }
+                      ]);
+                    }}
                     className="flex w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left hover:border-[var(--accent-primary)] disabled:opacity-40"
                   >
                     <span className="truncate font-medium">{p.name}</span>
