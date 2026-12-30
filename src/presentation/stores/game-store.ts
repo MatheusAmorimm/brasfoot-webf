@@ -65,6 +65,7 @@ import {
   LocalStorageSaveRepository,
   LocalTransferOverrideRepository,
 } from "@/infrastructure/repositories/local-save.repository";
+import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
 import {
   loadCloudAchievements,
   loadLocalAchievements,
@@ -122,6 +123,7 @@ export interface LiveMatchSession {
 export interface AuthUserSummary {
   readonly id: string;
   readonly email: string;
+  readonly isAdmin: boolean;
 }
 
 const THEME_KEY = "brasfoot-web:theme";
@@ -256,7 +258,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (client) {
         const { data } = await client.auth.getUser();
         if (data.user) {
-          authUser = { id: data.user.id, email: data.user.email ?? "usuário" };
+          const isAdmin = await resolveIsAdmin(client, data.user);
+          authUser = { id: data.user.id, email: data.user.email ?? "usuário", isAdmin };
         }
       }
     }
@@ -316,7 +319,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({ loading: false, error: toSafeAuthError(error?.message) });
       return false;
     }
-    const authUser = { id: data.user.id, email: data.user.email ?? email };
+    const isAdmin = await resolveIsAdmin(client, data.user);
+    const authUser = { id: data.user.id, email: data.user.email ?? email, isAdmin };
     const [saves, transferOverrides] = await Promise.all([
       getActiveSaveRepo(authUser).listSaves(),
       getActiveOverrideRepo(authUser).listOverrides(),
@@ -348,7 +352,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return false;
     }
     if (data.session && data.user) {
-      const authUser = { id: data.user.id, email: data.user.email ?? email };
+      const isAdmin = await resolveIsAdmin(client, data.user);
+      const authUser = { id: data.user.id, email: data.user.email ?? email, isAdmin };
       const [saves, transferOverrides] = await Promise.all([
         getActiveSaveRepo(authUser).listSaves(),
         getActiveOverrideRepo(authUser).listOverrides(),
@@ -1020,17 +1025,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   addOverride: async (override) => {
-    const repo = getActiveOverrideRepo(get().authUser);
-    await repo.addOverride(override);
-    const transferOverrides = await repo.listOverrides();
-    set({ transferOverrides, toast: "Atualização de transferência salva!" });
+    const { authUser } = get();
+    if (!authUser?.isAdmin) {
+      set({ error: "Ação exclusiva para contas administradoras." });
+      return;
+    }
+    try {
+      const repo = getActiveOverrideRepo(authUser);
+      await repo.addOverride(override);
+      const transferOverrides = await repo.listOverrides();
+      set({ transferOverrides, toast: "Atualização de transferência salva!" });
+    } catch {
+      set({ error: "Não foi possível salvar a atualização da base." });
+    }
   },
 
   removeOverride: async (overrideId) => {
-    const repo = getActiveOverrideRepo(get().authUser);
-    await repo.removeOverride(overrideId);
-    const transferOverrides = await repo.listOverrides();
-    set({ transferOverrides, toast: "Atualização removida." });
+    const { authUser } = get();
+    if (!authUser?.isAdmin) {
+      set({ error: "Ação exclusiva para contas administradoras." });
+      return;
+    }
+    try {
+      const repo = getActiveOverrideRepo(authUser);
+      await repo.removeOverride(overrideId);
+      const transferOverrides = await repo.listOverrides();
+      set({ transferOverrides, toast: "Atualização removida." });
+    } catch {
+      set({ error: "Não foi possível remover a atualização da base." });
+    }
   },
 }));
 

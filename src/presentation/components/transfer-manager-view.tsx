@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowLeftRight, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Lock, Plus, Search, Trash2 } from "lucide-react";
 import type { TransferOverride } from "@/domain/entities/save";
 import type {
   CatalogClubSummary,
@@ -20,9 +20,12 @@ import { useGameStore } from "@/presentation/stores/game-store";
 
 export function TransferManagerView() {
   const initApp = useGameStore((s) => s.initApp);
+  const initialized = useGameStore((s) => s.initialized);
+  const authUser = useGameStore((s) => s.authUser);
   const transferOverrides = useGameStore((s) => s.transferOverrides);
   const addOverride = useGameStore((s) => s.addOverride);
   const removeOverride = useGameStore((s) => s.removeOverride);
+  const isAdmin = Boolean(authUser?.isAdmin);
 
   const [regions, setRegions] = useState<readonly CatalogRegionSummary[]>([]);
   const [country, setCountry] = useState("BRA");
@@ -42,25 +45,30 @@ export function TransferManagerView() {
 
   useEffect(() => {
     void initApp();
+  }, [initApp]);
+
+  useEffect(() => {
+    if (!initialized || !isAdmin) return;
     fetch("/api/catalog/regions")
       .then((r) => r.json())
       .then((d: { regions?: CatalogRegionSummary[] }) => {
         if (d.regions) setRegions(d.regions);
       })
       .catch(() => {});
-  }, [initApp]);
+  }, [initialized, isAdmin]);
 
   useEffect(() => {
+    if (!initialized || !isAdmin) return;
     const params = new URLSearchParams({ country, limit: "40" });
     if (query.trim()) params.set("q", query.trim());
     fetch(`/api/catalog/players?${params.toString()}`)
       .then((r) => r.json())
       .then((d: { players?: CatalogPlayerSummary[] }) => setPlayers(d.players ?? []))
       .catch(() => {});
-  }, [country, query]);
+  }, [initialized, isAdmin, country, query]);
 
   useEffect(() => {
-    if (overrideType !== "transfer") return;
+    if (!initialized || !isAdmin || overrideType !== "transfer") return;
     const params = new URLSearchParams({ limit: "24" });
     if (targetClubQuery.trim()) params.set("q", targetClubQuery.trim());
     else params.set("country", country);
@@ -68,7 +76,7 @@ export function TransferManagerView() {
       .then((r) => r.json())
       .then((d: { clubs?: CatalogClubSummary[] }) => setTargetClubs(d.clubs ?? []))
       .catch(() => {});
-  }, [overrideType, targetClubQuery, country]);
+  }, [initialized, isAdmin, overrideType, targetClubQuery, country]);
 
   const handleSelectPlayer = (p: CatalogPlayerSummary) => {
     setSelectedPlayer(p);
@@ -101,6 +109,40 @@ export function TransferManagerView() {
 
     await addOverride(override);
     setNotes("");
+  }
+
+  if (!initialized) {
+    return (
+      <AuthGate>
+        <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]">
+          Carregando permissões...
+        </div>
+      </AuthGate>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <AuthGate>
+        <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)] p-6 text-center text-[var(--text-primary)]">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/15 text-amber-300">
+            <Lock className="h-7 w-7" />
+          </div>
+          <h1 className="text-xl font-black">Acesso Restrito</h1>
+          <p className="max-w-sm text-sm text-[var(--text-secondary)]">
+            A atualização da base oficial está disponível apenas para contas administradoras.
+          </p>
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-bold text-[var(--accent-contrast)] transition hover:opacity-90"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Voltar à Central
+          </Link>
+          <AppToast />
+        </div>
+      </AuthGate>
+    );
   }
 
   return (

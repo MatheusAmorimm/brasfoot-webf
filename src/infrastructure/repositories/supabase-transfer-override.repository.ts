@@ -28,13 +28,12 @@ export class SupabaseTransferOverrideRepository implements TransferOverrideRepos
   }
 
   public async listOverrides(): Promise<readonly TransferOverride[]> {
-    const userId = await this.requireUserId();
+    await this.requireUserId();
     const { data, error } = await this.client
       .from("catalog_transfer_overrides")
       .select(
         "id,user_id,player_id,player_name,from_club_id,to_club_id,override_type,fee,notes,effective_date,patch_payload",
       )
-      .eq("user_id", userId)
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
 

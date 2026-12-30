@@ -40,6 +40,7 @@ export function SaveHub() {
 
   const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
   const latestSave = saves[0];
+  const isAdmin = Boolean(authUser?.isAdmin);
 
   async function handleOpen(saveId: string) {
     const ok = await openSave(saveId);
@@ -85,13 +86,15 @@ export function SaveHub() {
                 <Plus className="h-4 w-4 text-[var(--accent-primary)]" />
                 Nova Carreira
               </button>
-              <Link
-                href="/transfer-manager"
-                className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-              >
-                <ArrowLeftRight className="h-4 w-4 text-[var(--accent-secondary)]" />
-                Atualizar Base ({transferOverrides.length})
-              </Link>
+              {isAdmin && (
+                <Link
+                  href="/transfer-manager"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                >
+                  <ArrowLeftRight className="h-4 w-4 text-[var(--accent-secondary)]" />
+                  Atualizar Base ({transferOverrides.length})
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => setSection("achievements")}
@@ -153,12 +156,14 @@ export function SaveHub() {
             </div>
             <div className="flex items-center gap-2">
               <ThemeSwitcher />
-              <Link
-                href="/transfer-manager"
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2"
-              >
-                <ArrowLeftRight className="h-4 w-4" />
-              </Link>
+              {isAdmin && (
+                <Link
+                  href="/transfer-manager"
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </Link>
+              )}
             </div>
           </div>
 
@@ -211,13 +216,15 @@ export function SaveHub() {
                   <h3 className="text-sm font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                     Suas Carreiras ({saves.length})
                   </h3>
-                  <Link
-                    href="/transfer-manager"
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5" />
-                    Gerenciar transferências reais ({transferOverrides.length})
-                  </Link>
+                  {isAdmin && (
+                    <Link
+                      href="/transfer-manager"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      Gerenciar transferências reais ({transferOverrides.length})
+                    </Link>
+                  )}
                 </div>
 
                 {saves.length === 0 ? (

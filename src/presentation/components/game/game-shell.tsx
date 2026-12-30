@@ -53,10 +53,12 @@ const BASE_TABS: ReadonlyArray<{ id: GameTab; label: string; icon: typeof Trophy
 export function GameShell() {
   const initApp = useGameStore((s) => s.initApp);
   const initialized = useGameStore((s) => s.initialized);
+  const authUser = useGameStore((s) => s.authUser);
   const activeSave = useGameStore((s) => s.activeSave);
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const prepareNextMatch = useGameStore((s) => s.prepareNextMatch);
+  const isAdmin = Boolean(authUser?.isAdmin);
 
   useEffect(() => {
     void initApp();
@@ -158,13 +160,15 @@ export function GameShell() {
               <Play className="h-3.5 w-3.5" />
               Jogar Próxima Rodada
             </button>
-            <Link
-              href="/transfer-manager"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs hover:border-[var(--accent-primary)]"
-              title="Gerenciar transferências da base"
-            >
-              <ArrowLeftRight className="h-3.5 w-3.5" />
-            </Link>
+            {isAdmin && (
+              <Link
+                href="/transfer-manager"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs hover:border-[var(--accent-primary)]"
+                title="Gerenciar transferências da base"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
             <Link
               href="/"
               className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs hover:border-[var(--accent-secondary)]"

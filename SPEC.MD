@@ -7,9 +7,10 @@ Jogo de gerenciamento de futebol para navegador focado em **leveza, simulação 
   - `/_referencia/_referencias-2`: **fonte prioritária** (base expandida e mais atualizada de times, elencos, competições e ligas).
   - `/_referencia`: fonte complementar (estrutura base original do Brasfoot usada para preencher eventuais clubes/ligas ausentes).
   - *Regra de importação:* Ambas as pastas servem apenas para mapeamento de estrutura, consolidação de dados e sincronização local de assets (`escudos/`, `camisas/`, `trofeus/`, `sons/`) via script, sem uso de código legado Java e sem commitar arquivos binários de referência no Git. O parser deve priorizar `_referencias-2`, mesclar e deduplicar clubes/competições por nome e país normalizados, gerando IDs UUIDv5 determinísticos.
-- **Tela Gerencial de Transferências & Atualização de Base:**
-  - Interface dedicada para o usuário registrar manualmente novas transferências reais, dispensas/agentes livres, ajustes de elenco e contratos, mantendo o jogo atualizado mesmo após novas janelas do futebol real.
-  - As alterações manuais ficam persistidas como *overrides* (`catalog_transfer_overrides` no Supabase ou armazenamento local no modo visitante) e são aplicadas sobre o catálogo importado ao criar novos saves.
+- **Tela Gerencial de Transferências & Atualização de Base (Restrita a Administradores):**
+  - Interface dedicada para contas **administradoras** registrarem manualmente novas transferências reais, dispensas/agentes livres, ajustes de elenco e contratos, mantendo o jogo atualizado mesmo após novas janelas do futebol real.
+  - O botão de acesso à atualização da base e a rota `/transfer-manager` ficam ocultos/bloqueados para jogadores comuns e visitantes.
+  - As alterações manuais ficam persistidas como *overrides* (`catalog_transfer_overrides`, com escrita restrita a admins e leitura liberada para jogadores autenticados) e são aplicadas sobre o catálogo importado ao criar novos saves.
 - **Frontend / Fullstack Web:** Next.js (App Router) + TypeScript (strict mode) + Tailwind CSS + Recharts (gráficos de evolução). Foco inicial em **navegador desktop** (PWA e layout mobile aprimorados em fase posterior).
 - **Temas Visuais:** Suporte a múltiplos temas selecionáveis (Dark Moderno, Clássico Brasfoot e Light Limpo) via tokens CSS.
 - **Camada Gráfica da Partida:** HTML5 Canvas 2D leve com texturas procedurais, sombras projetadas e sistema de partículas climáticas integrado/alternável à tela de partida clássica.
