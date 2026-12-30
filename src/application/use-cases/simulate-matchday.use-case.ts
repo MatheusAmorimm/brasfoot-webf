@@ -9,10 +9,14 @@ import { evaluateClubMomentum } from "@/domain/services/club-progression-service
 import { applyMatchToStandings } from "@/domain/services/calendar-scheduler";
 import {
   evaluateMandatoryBuyTriggers,
+  evaluateTransferPerformanceBonuses,
+  paySponsorshipPerformanceBonuses,
   processDueStadiumEvents,
+  processMatchContractClauses,
   processMonthlyEconomy,
 } from "@/domain/services/economy-service";
-import { advanceCupBrackets } from "@/domain/services/knockout-engine";
+import { advanceCupBrackets, isKnockoutStage } from "@/domain/services/knockout-engine";
+import { simulateDueInternationalFixtures } from "@/domain/services/national-team-service";
 import { processDueScoutMissions } from "@/domain/services/scouting-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import {
@@ -51,6 +55,7 @@ export function simulateMatchday(
   const news: NewsHeadline[] = [...world.news];
   const appearanceDeltas = new Map<string, number>();
   const goalDeltas = new Map<string, number>();
+  const assistDeltas = new Map<string, number>();
   const ratingsByLeague = new Map<string, Record<string, number>>();
   const updatedFixturesById = new Map<string, (typeof world.fixtures)[number]>();
 
@@ -123,6 +128,9 @@ export function simulateMatchday(
       if (delta.goals > 0) {
         goalDeltas.set(p.id, (goalDeltas.get(p.id) ?? 0) + delta.goals);
       }
+      if (delta.assists > 0) {
+        assistDeltas.set(p.id, (assistDeltas.get(p.id) ?? 0) + delta.assists);
+      }
       playerMap.set(p.id, {
         ...p,
         stamina: clamp(p.stamina - delta.staminaLoss, 15, 100),
@@ -153,6 +161,26 @@ export function simulateMatchday(
         body: `Partida disputada sob ${output.weather.type === "snow" ? "neve intensa" : "chuva forte"} (${output.weather.temperatureC}°C).`,
         relatedClubId: homeClub.id,
       });
+    }
+
+    // Naming Rights big-match bonus in Realistic Mode (knockout or both clubs rep >= 75)
+    if (
+      gameSave.gameMode === "realistic" &&
+      world.sponsorships.length > 0 &&
+      (isKnockoutStage(fixture.stage) || (homeClub.reputation >= 75 && awayClub.reputation >= 75))
+    ) {
+      const nrBonus = paySponsorshipPerformanceBonuses(
+        fixture.matchDate,
+        world.sponsorships,
+        [...clubMap.values()],
+        homeClub.id,
+        `jogo grande contra ${awayClub.name}`,
+        0.15,
+        rng,
+        "naming_rights",
+      );
+      for (const c of nrBonus.clubs) clubMap.set(c.id, c);
+      news.push(...nrBonus.news);
     }
   }
 
@@ -191,6 +219,30 @@ export function simulateMatchday(
     players = [...triggerRes.players];
     contracts = [...triggerRes.contracts];
     news.push(...triggerRes.triggeredNews);
+
+    const clauseRes = processMatchContractClauses(
+      upToDate,
+      clubs,
+      players,
+      appearanceDeltas,
+      goalDeltas,
+      assistDeltas,
+      rng,
+    );
+    clubs = [...clauseRes.clubs];
+    players = [...clauseRes.players];
+    news.push(...clauseRes.news);
+
+    const bonusRes = evaluateTransferPerformanceBonuses(
+      upToDate,
+      contracts,
+      clubs,
+      players,
+      rng,
+    );
+    clubs = [...bonusRes.clubs];
+    contracts = [...bonusRes.contracts];
+    news.push(...bonusRes.news);
 
     if (nextMonth !== prevMonth) {
       const econRes = processMonthlyEconomy(
@@ -232,11 +284,30 @@ export function simulateMatchday(
     }
   }
 
-  // Calculate TOTW for leagues with fixtures played
+  // Calculate TOTW for leagues with fixtures played and grant temporary morale boost (+6)
+  const totwPlayerIds = new Set<string>();
   for (const [leagueId, ratings] of ratingsByLeague.entries()) {
     const totw = calculateTotw(leagueId, `Rodada até ${upToDate}`, upToDate, players, ratings, rng);
-    if (totw) awards.push(totw);
+    if (totw) {
+      awards.push(totw);
+      for (const pid of totw.lineUpPlayerIds ?? []) totwPlayerIds.add(pid);
+    }
   }
+  if (totwPlayerIds.size > 0) {
+    players = players.map((p) =>
+      totwPlayerIds.has(p.id) ? { ...p, morale: clamp(p.morale + 6, 0, 100) } : p,
+    );
+  }
+
+  // Advance National Team / International Tournaments
+  const intlRes = simulateDueInternationalFixtures(
+    world.internationalTournaments ?? [],
+    players,
+    upToDate,
+    rng,
+  );
+  const internationalTournaments = intlRes.tournaments;
+  news.push(...intlRes.news);
 
   // Monthly snapshots for Recharts evolution, POTM awards, and Board confidence update
   const playerHistory: PlayerHistorySnapshot[] = [...world.playerHistory];
@@ -335,6 +406,7 @@ export function simulateMatchday(
         news: news.slice(-150),
         scoutMissions,
         scoutedPlayerIds,
+        internationalTournaments,
       },
     },
     simulatedMatches: dueFixtures.length,

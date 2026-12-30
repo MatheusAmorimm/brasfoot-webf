@@ -35,6 +35,11 @@ export function TransferNegotiationModal({
   const [sellOn, setSellOn] = useState(0);
   const [releaseDomestic, setReleaseDomestic] = useState(player.marketValue * 2);
   const [releaseInternational, setReleaseInternational] = useState(player.marketValue * 3);
+  const [perfBonusFee, setPerfBonusFee] = useState(0);
+  const [perfBonusApps, setPerfBonusApps] = useState(25);
+  const [goalBonus, setGoalBonus] = useState(0);
+  const [assistBonus, setAssistBonus] = useState(0);
+  const [autoRenewApps, setAutoRenewApps] = useState(0);
 
   const [loanFee, setLoanFee] = useState(Math.round(player.marketValue * 0.12));
   const [wageSplit, setWageSplit] = useState(70);
@@ -73,6 +78,13 @@ export function TransferNegotiationModal({
       buyOptionFee: contractType === "loan" ? buyOptionFee : null,
       releaseClauseDomestic: contractType === "permanent" ? releaseDomestic : undefined,
       releaseClauseInternational: contractType === "permanent" ? releaseInternational : undefined,
+      goalBonus,
+      assistBonus,
+      autoRenewMinAppearances: autoRenewApps > 0 ? autoRenewApps : null,
+      performanceBonus:
+        contractType === "permanent" && perfBonusFee > 0
+          ? { minAppearances: perfBonusApps > 0 ? perfBonusApps : 20, bonusFee: perfBonusFee }
+          : null,
       mandatoryBuyTrigger:
         contractType === "loan" && enableTrigger
           ? {
@@ -198,6 +210,58 @@ export function TransferNegotiationModal({
                 min={0}
                 value={releaseInternational}
                 onChange={(e) => setReleaseInternational(Math.max(0, Number(e.target.value) || 0))}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="text-[var(--text-secondary)]">Bônus por Meta ao Vendedor (R$)</label>
+              <input
+                type="number"
+                min={0}
+                value={perfBonusFee}
+                onChange={(e) => setPerfBonusFee(Math.max(0, Number(e.target.value) || 0))}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="text-[var(--text-secondary)]">Meta de Jogos p/ Bônus</label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={perfBonusApps}
+                onChange={(e) => setPerfBonusApps(Math.max(0, Number(e.target.value) || 0))}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="text-[var(--text-secondary)]">Bônus por Gol (R$)</label>
+              <input
+                type="number"
+                min={0}
+                value={goalBonus}
+                onChange={(e) => setGoalBonus(Math.max(0, Number(e.target.value) || 0))}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+              />
+            </div>
+            <div>
+              <label className="text-[var(--text-secondary)]">Bônus por Assist. (R$)</label>
+              <input
+                type="number"
+                min={0}
+                value={assistBonus}
+                onChange={(e) => setAssistBonus(Math.max(0, Number(e.target.value) || 0))}
+                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-[var(--text-secondary)]">Renovação Automática (Jogos, 0=desativado)</label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={autoRenewApps}
+                onChange={(e) => setAutoRenewApps(Math.max(0, Number(e.target.value) || 0))}
                 className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
               />
             </div>

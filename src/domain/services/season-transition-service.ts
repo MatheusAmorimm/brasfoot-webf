@@ -21,6 +21,7 @@ import {
   calculateMonthlyWage,
   calculateOverall,
 } from "@/domain/services/overall-calculator";
+import { paySponsorshipPerformanceBonuses } from "@/domain/services/economy-service";
 import { clamp, isValidUuid, type SeededRng } from "@/domain/services/seeded-rng";
 import type { Position } from "@/domain/types/enums";
 
@@ -358,6 +359,36 @@ export function transitionRegionSeason(
             finances: { ...champ.finances, balance: champ.finances.balance + prize },
           });
         }
+        // Pay sponsorship performance bonuses: 100% to champion, 50% to top-4 in division 1
+        if (world.sponsorships.length > 0) {
+          const champBonus = paySponsorshipPerformanceBonuses(
+            currentDate,
+            world.sponsorships,
+            [...clubMap.values()],
+            champId,
+            `título da ${league.name}`,
+            1,
+            rng,
+          );
+          for (const c of champBonus.clubs) clubMap.set(c.id, c);
+          news.push(...champBonus.news);
+
+          if (league.division === 1) {
+            for (const row of sorted.slice(1, 4)) {
+              const g4Bonus = paySponsorshipPerformanceBonuses(
+                currentDate,
+                world.sponsorships,
+                [...clubMap.values()],
+                row.clubId,
+                `classificação no G4 da ${league.name}`,
+                0.5,
+                rng,
+              );
+              for (const c of g4Bonus.clubs) clubMap.set(c.id, c);
+              news.push(...g4Bonus.news);
+            }
+          }
+        }
       }
       updatedSeasons.push({
         ...season,
@@ -420,12 +451,44 @@ export function transitionRegionSeason(
     nextFixtures.push(...newFixtures);
   }
 
+  // Return unbought loaned players in this region back to their parent clubs
+  const returnedPlayerIds = new Set<string>();
+  const validClubIdsForReturn = new Set(clubMap.keys());
+  const nextContracts = world.contracts.map((c) => ({ ...c }));
+  const preTransitionPlayers = world.players.map((p) => {
+    if (!p.clubId || !regionClubIds.has(p.clubId) || !p.loanFromClubId) return p;
+    if (!validClubIdsForReturn.has(p.loanFromClubId)) {
+      return { ...p, loanFromClubId: null };
+    }
+    const parentClub = clubMap.get(p.loanFromClubId);
+    const loanClub = clubMap.get(p.clubId);
+    returnedPlayerIds.add(p.id);
+    news.push({
+      id: rng.uuid(),
+      publishedDate: currentDate,
+      category: "transfer",
+      title: `Fim de empréstimo: ${p.name} retorna ao ${parentClub?.name ?? "clube de origem"}`,
+      body: `Após passagem por ${loanClub?.name ?? "clube"}, o empréstimo encerrou sem compra definitiva.`,
+      relatedClubId: p.loanFromClubId,
+    });
+    return {
+      ...p,
+      clubId: p.loanFromClubId,
+      loanFromClubId: null,
+    };
+  });
+  const finalizedContracts = nextContracts.map((c) =>
+    c.contractType === "loan" && c.status === "active" && returnedPlayerIds.has(c.playerId)
+      ? { ...c, status: "completed" as const }
+      : c,
+  );
+
   // Age players, evolve stats, retire veterans, add regens, record history snapshots
   const nextPlayers: Player[] = [];
   const nextHistory: PlayerHistorySnapshot[] = [...world.playerHistory];
   const squadCounts = new Map<string, number>();
 
-  for (const player of world.players) {
+  for (const player of preTransitionPlayers) {
     if (!player.clubId || !regionClubIds.has(player.clubId)) {
       nextPlayers.push(player);
       continue;
@@ -515,6 +578,7 @@ export function transitionRegionSeason(
     clubs: [...clubMap.values()],
     players: nextPlayers,
     playerHistory: nextHistory,
+    contracts: finalizedContracts,
     fixtures: nextFixtures,
   };
 

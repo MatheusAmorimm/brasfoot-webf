@@ -19,6 +19,11 @@ import {
   upgradeYouthAcademy,
 } from "@/application/use-cases/manage-youth-academy.use-case";
 import {
+  exerciseLoanBuyOption,
+  renewPlayerContractRealistic,
+  type RealisticRenewalInput,
+} from "@/application/use-cases/manage-contract.use-case";
+import {
   negotiateTransfer,
   type NegotiateTransferInput,
 } from "@/application/use-cases/negotiate-transfer.use-case";
@@ -185,6 +190,8 @@ interface GameStoreState {
     starterIds: readonly string[],
   ) => Promise<void>;
   renewContractClassic: (playerId: string) => Promise<void>;
+  renewContractRealistic: (input: RealisticRenewalInput) => Promise<boolean>;
+  exerciseLoanOption: (contractId: string) => Promise<boolean>;
   executeTransfer: (playerId: string, toClubId: string, fee: number) => Promise<boolean>;
   executeAdvancedTransfer: (input: NegotiateTransferInput) => Promise<boolean>;
   sellPlayer: (playerId: string) => Promise<boolean>;
@@ -206,7 +213,10 @@ interface GameStoreState {
 
   prepareNextMatch: () => void;
   closeLiveMatchWithoutCommit: () => void;
-  commitLiveMatchday: (overrideMentality?: TacticalMentality) => Promise<void>;
+  commitLiveMatchday: (
+    overrideMentality?: TacticalMentality,
+    liveSubs?: ReadonlyArray<{ readonly playerId: string; readonly minute: number }>,
+  ) => Promise<void>;
 
   addOverride: (override: TransferOverride) => Promise<void>;
   removeOverride: (overrideId: string) => Promise<void>;
@@ -563,6 +573,32 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ toast: "Contrato renovado por 3 temporadas!" });
   },
 
+  renewContractRealistic: async (input) => {
+    const { activeSave } = get();
+    if (!activeSave) return false;
+    const res = renewPlayerContractRealistic(activeSave, input);
+    if (!res.ok) {
+      set({ error: res.error ?? "Renovação recusada." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Contrato renovado com novas cláusulas!" });
+    return true;
+  },
+
+  exerciseLoanOption: async (contractId) => {
+    const { activeSave } = get();
+    if (!activeSave) return false;
+    const res = exerciseLoanBuyOption(activeSave, contractId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível exercer a opção de compra." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Opção de compra exercida! Jogador contratado em definitivo." });
+    return true;
+  },
+
   executeTransfer: async (playerId, toClubId, fee) => {
     return get().executeAdvancedTransfer({
       playerId,
@@ -889,7 +925,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   closeLiveMatchWithoutCommit: () => set({ liveMatch: null }),
 
-  commitLiveMatchday: async (overrideMentality) => {
+  commitLiveMatchday: async (overrideMentality, liveSubs) => {
     const { liveMatch } = get();
     if (!liveMatch) return;
     let nextSave = liveMatch.simulatedRoundSave;
@@ -901,6 +937,64 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           : c,
       );
       nextSave = { ...nextSave, world: { ...nextSave.world, clubs } };
+    }
+
+    // Apply live substitutions to match log events & stamina recovery
+    if (liveSubs && liveSubs.length > 0 && nextSave.userClubId) {
+      const userClubId = nextSave.userClubId;
+      const playerById = new Map(nextSave.world.players.map((p) => [p.id, p]));
+      const subEvents: MatchEvent[] = liveSubs.map((sub) => {
+        const p = playerById.get(sub.playerId);
+        return {
+          minute: sub.minute,
+          type: "substitution" as const,
+          clubId: userClubId,
+          playerId: sub.playerId,
+          secondaryPlayerId: null,
+          description: `Substituição: ${p?.name ?? "Reserva"} entra em campo aos ${sub.minute}'.`,
+        };
+      });
+
+      const subIds = new Set(liveSubs.map((s) => s.playerId));
+      const userClub = nextSave.world.clubs.find((c) => c.id === userClubId);
+      const restedStarterIds = new Set(
+        (userClub?.tactics.starterIds ?? []).slice(-liveSubs.length),
+      );
+      const subMinutesById = new Map(
+        liveSubs.map((s) => [s.playerId, Math.max(1, 90 - s.minute)]),
+      );
+
+      const matchLogs = nextSave.world.matchLogs.map((log) => {
+        if (log.fixtureId !== liveMatch.fixture.id) return log;
+        return {
+          ...log,
+          events: [...log.events, ...subEvents].sort((a, b) => a.minute - b.minute),
+        };
+      });
+
+      const players = nextSave.world.players.map((p) => {
+        if (subIds.has(p.id)) {
+          const mins = subMinutesById.get(p.id) ?? 15;
+          return {
+            ...p,
+            stamina: Math.max(20, p.stamina - Math.round(mins * 0.14)),
+            seasonStats: {
+              ...p.seasonStats,
+              appearances: p.seasonStats.appearances + 1,
+              minutesPlayed: p.seasonStats.minutesPlayed + mins,
+            },
+          };
+        }
+        if (restedStarterIds.has(p.id)) {
+          return { ...p, stamina: Math.min(100, p.stamina + 8) };
+        }
+        return p;
+      });
+
+      nextSave = {
+        ...nextSave,
+        world: { ...nextSave.world, matchLogs, players },
+      };
     }
 
     // Advance any region whose fixtures are fully played

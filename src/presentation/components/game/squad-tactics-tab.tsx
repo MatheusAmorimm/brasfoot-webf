@@ -6,7 +6,9 @@ import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import type { TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+import { ContractRenewalModal } from "@/presentation/components/game/contract-renewal-modal";
 import { PlayerEditorModal } from "@/presentation/components/game/player-editor-modal";
+import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import {
   formatDatePtBr,
   formatMoney,
@@ -37,6 +39,9 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     open: false,
     player: null,
   });
+  const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
+  const [renewPlayer, setRenewPlayer] = useState<Player | null>(null);
+  const isRealistic = save.gameMode === "realistic";
 
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   if (!userClub) return null;
@@ -166,7 +171,15 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       {p.primaryPosition}
                     </span>
                   </td>
-                  <td className="py-2 font-semibold">{p.name}</td>
+                  <td className="py-2 font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setProfilePlayer(p)}
+                      className="text-left hover:text-[var(--accent-primary)] hover:underline"
+                    >
+                      {p.name}
+                    </button>
+                  </td>
                   <td className="py-2 text-center">{p.age}</td>
                   <td className="py-2 text-center font-black">{p.overall}</td>
                   <td className="py-2 text-center text-[var(--text-secondary)]">{p.potential}</td>
@@ -197,10 +210,12 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void renewContractClassic(p.id)}
+                        onClick={() =>
+                          isRealistic ? setRenewPlayer(p) : void renewContractClassic(p.id)
+                        }
                         className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
                       >
-                        Renovar +3a
+                        {isRealistic ? "Renovar" : "Renovar +3a"}
                       </button>
                     </div>
                   </td>
@@ -216,6 +231,21 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
           clubId={userClub.id}
           player={editorTarget.player}
           onClose={() => setEditorTarget({ open: false, player: null })}
+        />
+      )}
+
+      {profilePlayer && (
+        <PlayerProfileModal
+          save={save}
+          player={profilePlayer}
+          onClose={() => setProfilePlayer(null)}
+        />
+      )}
+
+      {renewPlayer && (
+        <ContractRenewalModal
+          player={renewPlayer}
+          onClose={() => setRenewPlayer(null)}
         />
       )}
     </div>

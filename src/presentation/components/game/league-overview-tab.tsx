@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { Newspaper, Trophy, Calendar } from "lucide-react";
+import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { formatDatePtBr } from "@/presentation/lib/format";
 
 interface LeagueOverviewTabProps {
@@ -12,6 +15,7 @@ interface LeagueOverviewTabProps {
 }
 
 export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabProps) {
+  const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   const activeLeagueId = userClub?.leagueId ?? userClub?.stateLeagueId ?? null;
   const userLeague = save.world.leagues.find((l) => l.id === activeLeagueId);
@@ -198,7 +202,13 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
                 <li key={p.id} className="flex items-center justify-between">
                   <span className="truncate">
                     <span className="mr-1.5 text-[var(--text-secondary)]">{i + 1}.</span>
-                    <strong>{p.name}</strong>{" "}
+                    <button
+                      type="button"
+                      onClick={() => setProfilePlayer(p)}
+                      className="font-bold hover:text-[var(--accent-primary)] hover:underline"
+                    >
+                      {p.name}
+                    </button>{" "}
                     <span className="text-[var(--text-secondary)]">
                       ({clubById.get(p.clubId ?? "")?.name ?? ""})
                     </span>
@@ -225,6 +235,14 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
           </ul>
         </div>
       </div>
+
+      {profilePlayer && (
+        <PlayerProfileModal
+          save={save}
+          player={profilePlayer}
+          onClose={() => setProfilePlayer(null)}
+        />
+      )}
     </div>
   );
 }

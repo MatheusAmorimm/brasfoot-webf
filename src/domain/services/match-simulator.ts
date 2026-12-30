@@ -65,17 +65,34 @@ function computeAttackRating(starters: readonly Player[], chemistry: number, pit
   let ovrSum = 0;
   let physicalBonus = 0;
   let styleBonus = 0;
+  let leaderBonus = 0;
   for (const p of starters) {
     ovrSum += p.overall;
     if (p.attributes.kind === "outfield") physicalBonus += p.attributes.physical * 0.02;
-    if (p.playStyles.includes("clinical_finisher") || p.playStyles.includes("playmaker")) {
-      styleBonus += 0.6;
-    }
+    if (p.playStyles.includes("clinical_finisher")) styleBonus += 0.65;
+    if (p.playStyles.includes("finesse_shot")) styleBonus += 0.45;
+    if (p.playStyles.includes("playmaker")) styleBonus += 0.55;
+    if (p.playStyles.includes("dribbler")) styleBonus += 0.4;
+    if (p.playStyles.includes("aerial_threat")) styleBonus += 0.35;
+    if (p.playStyles.includes("dead_ball")) styleBonus += 0.35;
+    if (p.playStyles.includes("speedster")) styleBonus += 0.4;
+    if (p.playStyles.includes("leader")) leaderBonus += 0.35;
   }
   const avg = ovrSum / starters.length;
   const chemBonus = (chemistry - 50) * 0.08;
   const pitchPenalty = pitchCondition < 60 ? (60 - pitchCondition) * 0.05 : 0;
-  return avg + chemBonus + physicalBonus * 0.08 + styleBonus - pitchPenalty;
+  return avg + chemBonus + physicalBonus * 0.08 + styleBonus + Math.min(1.05, leaderBonus) - pitchPenalty;
+}
+
+function computeDefenseBonus(starters: readonly Player[]): number {
+  let bonus = 0;
+  for (const p of starters) {
+    if (p.playStyles.includes("ball_winner")) bonus += 0.07;
+    if (p.playStyles.includes("sweeper_keeper") && p.primaryPosition === "GOL") bonus += 0.1;
+    if (p.playStyles.includes("penalty_saver") && p.primaryPosition === "GOL") bonus += 0.05;
+    if (p.playStyles.includes("leader")) bonus += 0.04;
+  }
+  return Math.min(0.32, bonus);
 }
 
 function pickScorer(starters: readonly Player[], rng: SeededRng): Player | null {
@@ -83,7 +100,7 @@ function pickScorer(starters: readonly Player[], rng: SeededRng): Player | null 
   if (outfield.length === 0) return starters[0] ?? null;
   const weighted: Player[] = [];
   for (const p of outfield) {
-    const weight =
+    let weight =
       p.primaryPosition === "ATA" || p.primaryPosition === "SA"
         ? 5
         : p.primaryPosition === "PD" || p.primaryPosition === "PE" || p.primaryPosition === "MEI"
@@ -91,6 +108,11 @@ function pickScorer(starters: readonly Player[], rng: SeededRng): Player | null 
           : p.primaryPosition === "MC" || p.primaryPosition === "MD" || p.primaryPosition === "ME"
             ? 2
             : 1;
+    if (p.playStyles.includes("clinical_finisher")) weight += 2;
+    if (p.playStyles.includes("finesse_shot")) weight += 1;
+    if (p.playStyles.includes("aerial_threat")) weight += 1;
+    if (p.playStyles.includes("dead_ball")) weight += 1;
+    if (p.playStyles.includes("speedster")) weight += 1;
     for (let i = 0; i < weight; i++) weighted.push(p);
   }
   return rng.pick(weighted);
@@ -99,7 +121,17 @@ function pickScorer(starters: readonly Player[], rng: SeededRng): Player | null 
 function pickAssister(starters: readonly Player[], scorerId: string | null, rng: SeededRng): Player | null {
   const candidates = starters.filter((p) => p.id !== scorerId && p.primaryPosition !== "GOL");
   if (candidates.length === 0) return null;
-  return rng.chance(0.72) ? rng.pick(candidates) : null;
+  if (!rng.chance(0.72)) return null;
+  const weighted: Player[] = [];
+  for (const p of candidates) {
+    let weight = p.primaryPosition === "MEI" || p.primaryPosition === "PD" || p.primaryPosition === "PE" ? 3 : 1;
+    if (p.playStyles.includes("playmaker")) weight += 3;
+    if (p.playStyles.includes("dribbler")) weight += 2;
+    if (p.playStyles.includes("dead_ball")) weight += 2;
+    if (p.playStyles.includes("speedster")) weight += 1;
+    for (let i = 0; i < weight; i++) weighted.push(p);
+  }
+  return rng.pick(weighted);
 }
 
 export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutput {
@@ -114,6 +146,8 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
 
   const homePower = computeAttackRating(homeStarters, homeChem, homeClub.pitchCondition);
   const awayPower = computeAttackRating(awayStarters, awayChem, homeClub.pitchCondition);
+  const homeDefBonus = computeDefenseBonus(homeStarters);
+  const awayDefBonus = computeDefenseBonus(awayStarters);
 
   const mentalityShift = (m: Club["tactics"]["mentality"]): number =>
     m === "attacking" ? 0.14 : m === "defensive" ? -0.14 : 0;
@@ -125,12 +159,12 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
     weather.modifiers.passAccuracyDelta * 0.3;
 
   const homeXg = clamp(
-    1.38 + homeDiff + 0.24 + mentalityShift(homeClub.tactics.mentality) + weatherNoise,
+    1.38 + homeDiff + 0.24 + mentalityShift(homeClub.tactics.mentality) + weatherNoise - awayDefBonus,
     0.25,
     4.2,
   );
   const awayXg = clamp(
-    1.08 - homeDiff + mentalityShift(awayClub.tactics.mentality) + weatherNoise,
+    1.08 - homeDiff + mentalityShift(awayClub.tactics.mentality) + weatherNoise - homeDefBonus,
     0.2,
     3.8,
   );
@@ -161,8 +195,12 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
       const minute = rng.int(1, 90);
       const scorer = pickScorer(starters, rng);
       const assister = pickAssister(starters, scorer?.id ?? null, rng);
+      const stylePuskasBonus =
+        scorer && (scorer.playStyles.includes("finesse_shot") || scorer.playStyles.includes("dead_ball"))
+          ? 0.9
+          : 0;
       const puskasScore = clamp(
-        Number((4 + rng.next() * 5.2 + weather.modifiers.longShotBonus * 4).toFixed(2)),
+        Number((4 + rng.next() * 5.2 + weather.modifiers.longShotBonus * 4 + stylePuskasBonus).toFixed(2)),
         1,
         10,
       );
@@ -270,7 +308,10 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
         10,
       );
       ratings[p.id] = rating;
-      const staminaLoss = Math.round(rng.int(8, 16) * weather.modifiers.staminaDrainMultiplier);
+      const engineFactor = p.playStyles.includes("engine") ? 0.75 : 1;
+      const staminaLoss = Math.round(
+        rng.int(8, 16) * weather.modifiers.staminaDrainMultiplier * engineFactor,
+      );
       const injured = rng.chance(injuryRisk);
       const injuryUntil = injured ? addDays(fixture.matchDate, rng.int(7, 35)) : null;
 

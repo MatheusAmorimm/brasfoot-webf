@@ -1,4 +1,9 @@
-import type { MandatoryBuyTrigger, TransferContract } from "@/domain/entities/economy";
+import type {
+  MandatoryBuyTrigger,
+  TransferContract,
+  TransferPerformanceBonus,
+} from "@/domain/entities/economy";
+import type { NewsHeadline } from "@/domain/entities/award";
 import type { GameSave } from "@/domain/entities/save";
 import { createSeededRng } from "@/domain/services/seeded-rng";
 
@@ -13,6 +18,10 @@ export interface NegotiateTransferInput {
   readonly buyOptionFee?: number | null;
   readonly releaseClauseDomestic?: number | null;
   readonly releaseClauseInternational?: number | null;
+  readonly goalBonus?: number;
+  readonly assistBonus?: number;
+  readonly autoRenewMinAppearances?: number | null;
+  readonly performanceBonus?: Omit<TransferPerformanceBonus, "paid"> | null;
   readonly mandatoryBuyTrigger?: Omit<
     MandatoryBuyTrigger,
     "currentAppearances" | "currentGoals"
@@ -84,9 +93,45 @@ export function negotiateTransfer(
           currentGoals: 0,
         }
       : null,
+    performanceBonus: input.performanceBonus
+      ? { ...input.performanceBonus, paid: false }
+      : null,
     status: remainingInstallments > 0 || input.contractType === "loan" ? "active" : "completed",
     createdDate: gameSave.currentDate,
   };
+
+  // Sell-on clause: if the selling club bought this player with a sell-on % owed to a former club
+  let sellOnClubId: string | null = null;
+  let sellOnPayout = 0;
+  const sellOnNews: NewsHeadline[] = [];
+  if (input.contractType === "permanent" && fromClubId && upfront > 0) {
+    const prevContract = [...gameSave.world.contracts]
+      .reverse()
+      .find(
+        (c) =>
+          c.playerId === player.id &&
+          c.contractType === "permanent" &&
+          c.toClubId === fromClubId &&
+          c.fromClubId !== null &&
+          c.fromClubId !== buyer.id &&
+          c.sellOnPercentage > 0,
+      );
+    if (prevContract && prevContract.fromClubId) {
+      sellOnClubId = prevContract.fromClubId;
+      sellOnPayout = Math.round(upfront * (prevContract.sellOnPercentage / 100));
+      const beneficiary = gameSave.world.clubs.find((c) => c.id === sellOnClubId);
+      if (sellOnPayout > 0 && beneficiary) {
+        sellOnNews.push({
+          id: rng.uuid(),
+          publishedDate: gameSave.currentDate,
+          category: "transfer",
+          title: `Cláusula de revenda rende ${sellOnPayout.toLocaleString("pt-BR")} ao ${beneficiary.name}`,
+          body: `Pela venda de ${player.name}, ${beneficiary.name} recebeu ${prevContract.sellOnPercentage}% previstos em contrato.`,
+          relatedClubId: beneficiary.id,
+        });
+      }
+    }
+  }
 
   const clubs = gameSave.world.clubs.map((c) => {
     if (c.id === buyer.id) {
@@ -98,7 +143,13 @@ export function negotiateTransfer(
     if (fromClubId && c.id === fromClubId) {
       return {
         ...c,
-        finances: { ...c.finances, balance: c.finances.balance + upfront },
+        finances: { ...c.finances, balance: c.finances.balance + (upfront - sellOnPayout) },
+      };
+    }
+    if (sellOnClubId && c.id === sellOnClubId && sellOnPayout > 0) {
+      return {
+        ...c,
+        finances: { ...c.finances, balance: c.finances.balance + sellOnPayout },
       };
     }
     return c;
@@ -119,6 +170,12 @@ export function negotiateTransfer(
         input.releaseClauseInternational !== undefined
           ? input.releaseClauseInternational
           : p.releaseClauseInternational,
+      goalBonus: input.goalBonus !== undefined ? input.goalBonus : p.goalBonus,
+      assistBonus: input.assistBonus !== undefined ? input.assistBonus : p.assistBonus,
+      autoRenewMinAppearances:
+        input.autoRenewMinAppearances !== undefined
+          ? input.autoRenewMinAppearances
+          : p.autoRenewMinAppearances,
     };
   });
 
@@ -146,6 +203,7 @@ export function negotiateTransfer(
             body: `Negociação registrada no valor de ${input.fee.toLocaleString("pt-BR")}.`,
             relatedClubId: buyer.id,
           },
+          ...sellOnNews,
         ].slice(-150),
       },
     },

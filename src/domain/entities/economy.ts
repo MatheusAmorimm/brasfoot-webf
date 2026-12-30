@@ -8,6 +8,13 @@ export interface MandatoryBuyTrigger {
   readonly currentGoals: number;
 }
 
+export interface TransferPerformanceBonus {
+  readonly minAppearances?: number;
+  readonly minGoals?: number;
+  readonly bonusFee: number;
+  readonly paid: boolean;
+}
+
 export interface TransferContract {
   readonly id: string;
   readonly playerId: string;
@@ -21,6 +28,7 @@ export interface TransferContract {
   readonly wageSplitPercentage: number; // % paid by receiving club
   readonly buyOptionFee: number | null;
   readonly mandatoryBuyTrigger: MandatoryBuyTrigger | null;
+  readonly performanceBonus?: TransferPerformanceBonus | null;
   readonly status: "active" | "triggered" | "completed" | "cancelled";
   readonly createdDate: string;
 }

@@ -1,14 +1,18 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { FileText } from "lucide-react";
+import type { Fixture } from "@/domain/entities/fixture";
 import { WEATHER_LABELS_PT } from "@/domain/types/enums";
 import type { GameSave } from "@/domain/entities/save";
 import { CupBracketView } from "@/presentation/components/game/cup-bracket-view";
+import { MatchLogModal } from "@/presentation/components/game/match-log-modal";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
 
 export function CalendarTab({ save }: { readonly save: GameSave }) {
   const [compFilter, setCompFilter] = useState("ALL");
+  const [selectedFixture, setSelectedFixture] = useState<Fixture | null>(null);
   const clubById = useMemo(
     () => new Map(save.world.clubs.map((c) => [c.id, c])),
     [save.world.clubs],
@@ -88,6 +92,7 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
               <th className="py-2 text-center">Placar</th>
               <th className="py-2">Visitante</th>
               <th className="py-2">Clima</th>
+              <th className="py-2 text-right">Súmula</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border-subtle)]/50">
@@ -95,8 +100,15 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
               const home = clubById.get(f.homeClubId);
               const away = clubById.get(f.awayClubId);
               const comp = leagueById.get(f.leagueId);
+              const hasLog =
+                f.status === "played" &&
+                save.world.matchLogs.some((l) => l.fixtureId === f.id);
               return (
-                <tr key={f.id} className="hover:bg-[var(--bg-elevated)]/40">
+                <tr
+                  key={f.id}
+                  onClick={() => hasLog && setSelectedFixture(f)}
+                  className={`${hasLog ? "cursor-pointer" : ""} hover:bg-[var(--bg-elevated)]/40`}
+                >
                   <td className="py-2 text-[var(--text-secondary)]">{formatDatePtBr(f.matchDate)}</td>
                   <td className="py-2">{comp?.name ?? "Competição"}</td>
                   <td className={`py-2 text-right ${f.homeClubId === save.userClubId ? "font-bold text-[var(--accent-primary)]" : ""}`}>
@@ -111,6 +123,16 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
                   <td className="py-2 text-[var(--text-secondary)]">
                     {f.weather ? `${WEATHER_LABELS_PT[f.weather.type]} (${f.weather.temperatureC}°C)` : "—"}
                   </td>
+                  <td className="py-2 text-right">
+                    {hasLog ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-secondary)]">
+                        <FileText className="h-3 w-3" />
+                        Ver
+                      </span>
+                    ) : (
+                      <span className="text-[var(--text-secondary)]">—</span>
+                    )}
+                  </td>
                 </tr>
               );
             })}
@@ -118,6 +140,18 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
         </table>
       </div>
     </div>
+
+      {selectedFixture && (() => {
+        const log = save.world.matchLogs.find((l) => l.fixtureId === selectedFixture.id);
+        return log ? (
+          <MatchLogModal
+            save={save}
+            fixture={selectedFixture}
+            matchLog={log}
+            onClose={() => setSelectedFixture(null)}
+          />
+        ) : null;
+      })()}
     </div>
   );
 }

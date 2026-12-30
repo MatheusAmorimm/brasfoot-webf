@@ -4,6 +4,7 @@ import {
   calculateGlobalAwards,
   calculateLeagueSeasonAwards,
 } from "@/domain/services/award-calculator";
+import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
 import {
   transitionRegionSeason,
   type SanityCheckResult,
@@ -96,6 +97,20 @@ export function advanceRegionSeason(
       relatedClubId: a.winnerClubId,
     }));
 
+  const existingIntl = transition.world.internationalTournaments ?? [];
+  const internationalTournaments =
+    includeGlobalAwards && existingIntl.every((t) => t.status === "completed")
+      ? [
+          ...existingIntl.slice(-6),
+          ...createInitialInternationalTournaments(
+            transition.world.regions,
+            transition.world.players,
+            nextYear,
+            rng,
+          ),
+        ]
+      : existingIntl;
+
   return {
     save: {
       ...gameSave,
@@ -103,6 +118,7 @@ export function advanceRegionSeason(
       snapshotVersion: gameSave.snapshotVersion + 1,
       world: {
         ...transition.world,
+        internationalTournaments,
         news: [...gameSave.world.news, ...awardHeadlines, ...transition.news].slice(-150),
       },
     },

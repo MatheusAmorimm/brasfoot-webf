@@ -62,6 +62,10 @@ export interface Player {
   readonly contractEndDate: string;
   readonly releaseClauseDomestic: number | null;
   readonly releaseClauseInternational: number | null;
+  readonly goalBonus?: number;
+  readonly assistBonus?: number;
+  readonly autoRenewMinAppearances?: number | null;
+  readonly autoRenewTriggeredSeason?: number | null;
   readonly morale: number; // 0-100
   readonly stamina: number; // 0-100
   readonly injuredUntil: string | null;

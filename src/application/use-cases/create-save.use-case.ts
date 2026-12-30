@@ -16,6 +16,7 @@ import {
   getSeasonDateRange,
 } from "@/domain/services/calendar-scheduler";
 import { selectBestStarters } from "@/domain/services/chemistry-calculator";
+import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
 import { runSeasonSanityCheck } from "@/domain/services/season-transition-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
 import type {
@@ -198,7 +199,9 @@ export function createSaveFromCatalog(
   }
 
   const conmebolPool: string[] = [];
+  const conmebolSudaPool: string[] = [];
   const uefaPool: string[] = [];
+  const uefaEuropaPool: string[] = [];
   const regionByCode = new Map<string, Region>();
 
   // Determine which Brazilian state(s) to instantiate with full tiers from brasil-2026.properties
@@ -283,6 +286,9 @@ export function createSaveFromCatalog(
         if (cfg.division === 1 && divClubIds.length <= 4) {
           if (region.confederation === "CONMEBOL") conmebolPool.push(rc.id);
           if (region.confederation === "UEFA") uefaPool.push(rc.id);
+        } else if (cfg.division === 1 && divClubIds.length <= 8) {
+          if (region.confederation === "CONMEBOL") conmebolSudaPool.push(rc.id);
+          if (region.confederation === "UEFA") uefaEuropaPool.push(rc.id);
         }
         const built = buildClubAndPlayers(rc, region, league.id, null, baseYear, range.startDate, rng);
         clubMap.set(rc.id, built.club);
@@ -462,13 +468,31 @@ export function createSaveFromCatalog(
     fixtures.push(...generateKnockoutOpeningFixtures(league, seasonId, participants, range.startDate, rng));
   };
 
-  addContinental("Copa Libertadores", conmebolPool, regionByCode.get("BRA") ?? regions.find((r) => r.confederation === "CONMEBOL"));
-  addContinental("UEFA Champions League", uefaPool, regionByCode.get("ING") ?? regions.find((r) => r.confederation === "UEFA"));
+  const conmebolAnchor = regionByCode.get("BRA") ?? regions.find((r) => r.confederation === "CONMEBOL");
+  const uefaAnchor = regionByCode.get("ING") ?? regions.find((r) => r.confederation === "UEFA");
+  addContinental("Copa Libertadores", conmebolPool, conmebolAnchor);
+  addContinental(
+    "Copa Sul-Americana",
+    conmebolSudaPool.filter((id) => !conmebolPool.slice(0, 16).includes(id)),
+    conmebolAnchor,
+  );
+  addContinental("UEFA Champions League", uefaPool, uefaAnchor);
+  addContinental(
+    "UEFA Europa League",
+    uefaEuropaPool.filter((id) => !uefaPool.slice(0, 16).includes(id)),
+    uefaAnchor,
+  );
 
   const clubs = [...clubMap.values()];
   const validClubIds = new Set(clubs.map((c) => c.id));
   const safeOverrides = overrides.filter((o) => o.toClubId === null || validClubIds.has(o.toClubId));
   const patchedPlayers = applyTransferOverrides(players, safeOverrides);
+  const internationalTournaments = createInitialInternationalTournaments(
+    regions,
+    patchedPlayers,
+    baseYear,
+    rng,
+  );
 
   const userClubFinal = clubMap.get(userCatalogClub.id);
   const userStateName = userClubFinal?.stateLeagueId
@@ -506,6 +530,7 @@ export function createSaveFromCatalog(
     ],
     scoutMissions: [],
     scoutedPlayerIds: [],
+    internationalTournaments,
   };
 
   for (const region of regions) {

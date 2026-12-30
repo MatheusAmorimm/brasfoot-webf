@@ -34,7 +34,7 @@ export function MatchLiveModal() {
   const [showPitch, setShowPitch] = useState(true);
   const [muted, setMuted] = useState(false);
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
-  const [subsUsed, setSubsUsed] = useState<string[]>([]);
+  const [subsUsed, setSubsUsed] = useState<Array<{ playerId: string; minute: number; name: string }>>([]);
   const playedKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -92,8 +92,18 @@ export function MatchLiveModal() {
 
   const visibleEvents = useMemo(() => {
     if (!liveMatch) return [];
-    return liveMatch.events.filter((e) => e.minute <= minute).reverse();
-  }, [liveMatch, minute]);
+    const subEvents = subsUsed.map((s) => ({
+      minute: s.minute,
+      type: "substitution" as const,
+      clubId: activeSave?.userClubId ?? null,
+      playerId: s.playerId,
+      secondaryPlayerId: null,
+      description: `Substituição: ${s.name} entra em campo aos ${s.minute}'.`,
+    }));
+    return [...liveMatch.events, ...subEvents]
+      .filter((e) => e.minute <= minute)
+      .sort((a, b) => b.minute - a.minute);
+  }, [liveMatch, minute, subsUsed, activeSave?.userClubId]);
 
   const { currentHomeGoals, currentAwayGoals, recentGoal, attackingSide } = useMemo(() => {
     if (!liveMatch) {
@@ -122,12 +132,13 @@ export function MatchLiveModal() {
   if (!liveMatch || !activeSave) return null;
 
   const userClub = activeSave.world.clubs.find((c) => c.id === activeSave.userClubId);
+  const usedSubIds = new Set(subsUsed.map((s) => s.playerId));
   const bench = activeSave.world.players
     .filter(
       (p) =>
         p.clubId === activeSave.userClubId &&
         !(userClub?.tactics.starterIds.includes(p.id) ?? false) &&
-        !subsUsed.includes(p.id),
+        !usedSubIds.has(p.id),
     )
     .slice(0, 6);
 
@@ -328,11 +339,13 @@ export function MatchLiveModal() {
                           ? "bg-emerald-500/20 font-bold text-emerald-200"
                           : e.type === "penalty_shootout"
                             ? "bg-sky-500/20 font-bold text-sky-200"
-                            : e.type === "red_card"
-                              ? "bg-rose-500/20 text-rose-200"
-                              : e.type === "yellow_card"
-                                ? "bg-amber-500/15 text-amber-200"
-                                : "bg-[var(--bg-surface)]/70"
+                            : e.type === "substitution"
+                              ? "bg-indigo-500/20 text-indigo-200"
+                              : e.type === "red_card"
+                                ? "bg-rose-500/20 text-rose-200"
+                                : e.type === "yellow_card"
+                                  ? "bg-amber-500/15 text-amber-200"
+                                  : "bg-[var(--bg-surface)]/70"
                       }`}
                     >
                       <span className="mr-2 font-mono font-bold text-[var(--text-secondary)]">{e.minute}&apos;</span>
@@ -355,7 +368,12 @@ export function MatchLiveModal() {
                     key={p.id}
                     type="button"
                     disabled={subsUsed.length >= 5 || minute >= 90}
-                    onClick={() => setSubsUsed((prev) => [...prev, p.id])}
+                    onClick={() =>
+                      setSubsUsed((prev) => [
+                        ...prev,
+                        { playerId: p.id, minute: Math.max(1, minute), name: p.name },
+                      ])
+                    }
                     className="flex w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left hover:border-[var(--accent-primary)] disabled:opacity-40"
                   >
                     <span className="truncate font-medium">{p.name}</span>
@@ -392,7 +410,12 @@ export function MatchLiveModal() {
           <button
             type="button"
             disabled={minute < 90}
-            onClick={() => void commitLiveMatchday(mentality)}
+            onClick={() =>
+              void commitLiveMatchday(
+                mentality,
+                subsUsed.map(({ playerId, minute: m }) => ({ playerId, minute: m })),
+              )
+            }
             className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"
           >
             Concluir Rodada

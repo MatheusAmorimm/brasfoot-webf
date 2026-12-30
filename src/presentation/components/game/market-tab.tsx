@@ -10,6 +10,7 @@ import {
   isPlayerKnown,
 } from "@/domain/services/scouting-service";
 import { ALL_POSITIONS } from "@/domain/types/enums";
+import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
@@ -19,12 +20,14 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
   const executeTransfer = useGameStore((s) => s.executeTransfer);
   const sellPlayer = useGameStore((s) => s.sellPlayer);
   const quickScoutPlayer = useGameStore((s) => s.quickScoutPlayer);
+  const exerciseLoanOption = useGameStore((s) => s.exerciseLoanOption);
 
   const [query, setQuery] = useState("");
   const [posFilter, setPosFilter] = useState("ALL");
   const [minOvr, setMinOvr] = useState(65);
   const [maxPrice, setMaxPrice] = useState(100_000_000);
   const [negotiatingPlayer, setNegotiatingPlayer] = useState<Player | null>(null);
+  const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
 
   const isRealistic = save.gameMode === "realistic";
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
@@ -172,7 +175,13 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                         </span>
                       </td>
                       <td className="py-2">
-                        <p className="font-semibold">{p.name}</p>
+                        <button
+                          type="button"
+                          onClick={() => setProfilePlayer(p)}
+                          className="text-left font-semibold hover:text-[var(--accent-primary)] hover:underline"
+                        >
+                          {p.name}
+                        </button>
                         <p className="text-[10px] text-[var(--text-secondary)]">
                           {p.age} anos · POT {formatScoutedRange(potRange)}
                         </p>
@@ -291,6 +300,33 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                       `· ${c.mandatoryBuyTrigger.currentGoals}/${c.mandatoryBuyTrigger.minGoals} gols`}
                   </p>
                 )}
+                {c.sellOnPercentage > 0 && (
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    Revenda futura: {c.sellOnPercentage}%
+                  </p>
+                )}
+                {c.performanceBonus && (
+                  <p
+                    className={`mt-1 text-[11px] ${c.performanceBonus.paid ? "text-emerald-400" : "text-sky-300"}`}
+                  >
+                    Bônus meta: {formatMoney(c.performanceBonus.bonusFee)}{" "}
+                    {c.performanceBonus.paid ? "(Pago)" : "(Pendente)"}
+                  </p>
+                )}
+                {c.contractType === "loan" &&
+                  c.status === "active" &&
+                  c.toClubId === save.userClubId &&
+                  c.buyOptionFee !== null &&
+                  c.buyOptionFee > 0 && (
+                    <button
+                      type="button"
+                      disabled={transferbanActive || userClub.finances.balance < c.buyOptionFee}
+                      onClick={() => void exerciseLoanOption(c.id)}
+                      className="mt-2 w-full rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
+                    >
+                      Exercer Compra ({formatMoney(c.buyOptionFee)})
+                    </button>
+                  )}
               </div>
             ))}
           </div>
@@ -302,6 +338,14 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
           save={save}
           player={negotiatingPlayer}
           onClose={() => setNegotiatingPlayer(null)}
+        />
+      )}
+
+      {profilePlayer && (
+        <PlayerProfileModal
+          save={save}
+          player={profilePlayer}
+          onClose={() => setProfilePlayer(null)}
         />
       )}
     </div>
