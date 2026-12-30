@@ -10,6 +10,8 @@ import {
   type Position,
   type PreferredFoot,
 } from "@/domain/types/enums";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
+import { CustomSlider } from "@/presentation/components/ui/custom-slider";
 import { PLAY_STYLE_LABELS_PT } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -171,27 +173,25 @@ export function PlayerEditorModal({ clubId, player, onClose }: PlayerEditorModal
             </div>
             <div>
               <label className="text-[var(--text-secondary)]">Posição Principal</label>
-              <select
+              <CustomSelect
                 value={position}
-                onChange={(e) => setPosition(e.target.value as Position)}
-                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
-              >
-                {ALL_POSITIONS.map((pos) => (
-                  <option key={pos} value={pos}>{pos}</option>
-                ))}
-              </select>
+                onChange={(v) => setPosition(v as Position)}
+                className="mt-1 w-full"
+                options={ALL_POSITIONS.map((pos) => ({ value: pos, label: pos }))}
+              />
             </div>
             <div>
               <label className="text-[var(--text-secondary)]">Pé Preferido</label>
-              <select
+              <CustomSelect
                 value={preferredFoot}
-                onChange={(e) => setPreferredFoot(e.target.value as PreferredFoot)}
-                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
-              >
-                <option value="right">Destro</option>
-                <option value="left">Canhoto</option>
-                <option value="both">Ambidestro</option>
-              </select>
+                onChange={(v) => setPreferredFoot(v as PreferredFoot)}
+                className="mt-1 w-full"
+                options={[
+                  { value: "right", label: "Destro" },
+                  { value: "left", label: "Canhoto" },
+                  { value: "both", label: "Ambidestro" },
+                ]}
+              />
             </div>
             <div>
               <label className="text-[var(--text-secondary)]">Idade</label>
@@ -226,13 +226,12 @@ export function PlayerEditorModal({ clubId, player, onClose }: PlayerEditorModal
                     <span>{s.label}</span>
                     <strong>{s.val}</strong>
                   </div>
-                  <input
-                    type="range"
+                  <CustomSlider
                     min={1}
                     max={99}
                     value={s.val}
-                    onChange={(e) => s.set(Number(e.target.value))}
-                    className="w-full accent-[var(--accent-primary)]"
+                    label={s.label}
+                    onChange={s.set}
                   />
                 </div>
               ))}

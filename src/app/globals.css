@@ -2,42 +2,113 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #0b1120;
-  --bg-surface: #111827;
+  --bg-canvas: #070d19;
+  --bg-surface: #0f172a;
   --bg-elevated: #1e293b;
-  --border-subtle: #334155;
+  --bg-glass: rgba(15, 23, 42, 0.84);
+  --border-subtle: #2e3d54;
+  --border-strong: #475569;
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --accent-primary: #10b981;
   --accent-secondary: #38bdf8;
+  --accent-contrast: #020617;
+  --scrollbar-track: #0b1220;
+  --scrollbar-thumb: #334155;
+  --scrollbar-thumb-hover: #10b981;
   --pitch-primary: #15803d;
   --pitch-stripe: #166534;
 }
 
 [data-theme="classic"] {
-  --bg-canvas: #0e3a20;
-  --bg-surface: #144d2a;
-  --bg-elevated: #1d6438;
-  --border-subtle: #2e854e;
+  --bg-canvas: #0a2d18;
+  --bg-surface: #114325;
+  --bg-elevated: #185832;
+  --bg-glass: rgba(17, 67, 37, 0.86);
+  --border-subtle: #277646;
+  --border-strong: #3aa062;
   --text-primary: #fefce8;
-  --text-secondary: #d9f99d;
+  --text-secondary: #bef264;
   --accent-primary: #facc15;
   --accent-secondary: #4ade80;
+  --accent-contrast: #052e16;
+  --scrollbar-track: #0c351c;
+  --scrollbar-thumb: #2b824d;
+  --scrollbar-thumb-hover: #facc15;
   --pitch-primary: #16a34a;
   --pitch-stripe: #15803d;
 }
 
 [data-theme="light"] {
-  --bg-canvas: #f1f5f9;
+  --bg-canvas: #edf2f7;
   --bg-surface: #ffffff;
   --bg-elevated: #e2e8f0;
+  --bg-glass: rgba(255, 255, 255, 0.88);
   --border-subtle: #cbd5e1;
+  --border-strong: #94a3b8;
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --accent-primary: #059669;
   --accent-secondary: #0284c7;
+  --accent-contrast: #ffffff;
+  --scrollbar-track: #e2e8f0;
+  --scrollbar-thumb: #94a3b8;
+  --scrollbar-thumb-hover: #059669;
   --pitch-primary: #16a34a;
   --pitch-stripe: #15803d;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 2px solid var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--scrollbar-track);
+}
+
+/* Remove browser-default number spinners & apply crisp custom focus */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+button,
+input,
+textarea {
+  outline: none;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-primary);
 }
 
 body {
@@ -46,3 +117,7 @@ body {
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+.hud-glass {
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+}

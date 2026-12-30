@@ -5,6 +5,7 @@ import { Globe } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT } from "@/presentation/lib/format";
 
 export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
@@ -51,28 +52,27 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <select
+          <CustomSelect
             value={regionId}
-            onChange={(e) => handleRegionChange(e.target.value)}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-          >
-            {sortedRegions.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} ({r.calendarType === "annual" ? "Anual" : "Europeu"})
-              </option>
-            ))}
-          </select>
-          <select
+            onChange={handleRegionChange}
+            searchable
+            className="w-52"
+            options={sortedRegions.map((r) => ({
+              value: r.id,
+              label: r.name,
+              hint: r.calendarType === "annual" ? "Calendário Anual" : "Calendário Europeu",
+            }))}
+          />
+          <CustomSelect
             value={effectiveLeague?.id ?? ""}
-            onChange={(e) => setLeagueId(e.target.value)}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-          >
-            {regionLeagues.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name} ({COMPETITION_LABELS_PT[l.competitionType] ?? l.competitionType})
-              </option>
-            ))}
-          </select>
+            onChange={setLeagueId}
+            className="w-60"
+            options={regionLeagues.map((l) => ({
+              value: l.id,
+              label: l.name,
+              hint: COMPETITION_LABELS_PT[l.competitionType] ?? l.competitionType,
+            }))}
+          />
         </div>
       </div>
 

@@ -16,6 +16,7 @@ import {
 import { BarChart3, TrendingUp } from "lucide-react";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 
 const COLORS = ["#10b981", "#38bdf8", "#f59e0b"] as const;
@@ -115,19 +116,20 @@ export function AnalyticsTab({ save }: { readonly save: GameSave }) {
               { value: id2, setter: setId2, label: "Jogador 2" },
               { value: id3, setter: setId3, label: "Jogador 3 (opcional)" },
             ].map((slot) => (
-              <select
+              <CustomSelect
                 key={slot.label}
                 value={slot.value}
-                onChange={(e) => slot.setter(e.target.value)}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
-              >
-                <option value="">{slot.label}</option>
-                {squad.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.primaryPosition} · {p.overall})
-                  </option>
-                ))}
-              </select>
+                onChange={slot.setter}
+                searchable
+                className="w-52"
+                options={[
+                  { value: "", label: slot.label },
+                  ...squad.map((p) => ({
+                    value: p.id,
+                    label: `${p.name} (${p.primaryPosition} · ${p.overall})`,
+                  })),
+                ]}
+              />
             ))}
           </div>
         </div>
@@ -186,17 +188,16 @@ export function AnalyticsTab({ save }: { readonly save: GameSave }) {
               </p>
             </div>
           </div>
-          <select
+          <CustomSelect
             value={evoId}
-            onChange={(e) => setEvoId(e.target.value)}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs"
-          >
-            {squad.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.primaryPosition} · {p.overall})
-              </option>
-            ))}
-          </select>
+            onChange={setEvoId}
+            searchable
+            className="w-60"
+            options={squad.map((p) => ({
+              value: p.id,
+              label: `${p.name} (${p.primaryPosition} · ${p.overall})`,
+            }))}
+          />
         </div>
 
         <div className="h-64 w-full">

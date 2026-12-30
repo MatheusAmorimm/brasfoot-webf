@@ -25,10 +25,13 @@ export function evaluateBoardStatus(save: GameSave): BoardEvaluation {
     };
   }
 
-  const league = save.world.leagues.find((l) => l.id === userClub.leagueId);
-  const season = save.world.seasons.find(
-    (s) => s.leagueId === userClub.leagueId && s.status === "active",
-  );
+  const primaryLeagueId = userClub.leagueId ?? userClub.stateLeagueId ?? null;
+  const league = primaryLeagueId
+    ? save.world.leagues.find((l) => l.id === primaryLeagueId)
+    : undefined;
+  const season = primaryLeagueId
+    ? save.world.seasons.find((s) => s.leagueId === primaryLeagueId && s.status === "active")
+    : undefined;
   const standings = season ? sortStandings(season.standings) : [];
   const position = standings.findIndex((r) => r.clubId === userClub.id) + 1;
   const row = standings.find((r) => r.clubId === userClub.id);

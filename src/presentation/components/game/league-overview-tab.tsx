@@ -13,10 +13,12 @@ interface LeagueOverviewTabProps {
 
 export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabProps) {
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
-  const userLeague = save.world.leagues.find((l) => l.id === userClub?.leagueId);
+  const activeLeagueId = userClub?.leagueId ?? userClub?.stateLeagueId ?? null;
+  const userLeague = save.world.leagues.find((l) => l.id === activeLeagueId);
   const activeSeason = save.world.seasons.find(
     (s) => s.leagueId === userLeague?.id && s.status === "active",
   );
+  const isStateOnly = userClub?.leagueId === null;
   const clubById = new Map(save.world.clubs.map((c) => [c.id, c]));
   const standings = activeSeason ? sortStandings(activeSeason.standings) : [];
 
@@ -34,7 +36,9 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
     : undefined;
 
   const leagueClubIds = new Set(
-    save.world.clubs.filter((c) => c.leagueId === userLeague?.id).map((c) => c.id),
+    save.world.clubs
+      .filter((c) => (isStateOnly ? c.stateLeagueId === userLeague?.id : c.leagueId === userLeague?.id))
+      .map((c) => c.id),
   );
   const topScorers = save.world.players
     .filter((p) => p.clubId !== null && leagueClubIds.has(p.clubId) && p.seasonStats.goals > 0)
@@ -50,10 +54,12 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold">
-              {userLeague?.name ?? "Liga Nacional"} {activeSeason ? `· ${activeSeason.label}` : ""}
+              {userLeague?.name ?? "Competição"} {activeSeason ? `· ${activeSeason.label}` : ""}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Classificação atual da sua divisão
+              {isStateOnly
+                ? "Sem Divisão Nacional · Busque vaga na Série D pelo Estadual"
+                : userLeague?.ruleLabel || "Classificação atual da sua divisão"}
             </p>
           </div>
           <Trophy className="h-5 w-5 text-[var(--accent-primary)]" />

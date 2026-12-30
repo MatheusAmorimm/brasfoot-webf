@@ -11,8 +11,10 @@ import type {
 } from "@/infrastructure/catalog/catalog-loader";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthBar } from "@/presentation/components/auth-bar";
+import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -102,9 +104,15 @@ export function TransferManagerView() {
   }
 
   return (
+    <AuthGate>
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-4">
+      <header className="relative overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35"
+          style={{ backgroundImage: "url('/assets/backgrounds/transfer-room.jpg')" }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/80 to-[var(--bg-surface)]/95" />
+        <div className="relative z-10 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-5">
           <div className="flex items-center gap-3">
             <Link
               href="/"
@@ -134,18 +142,16 @@ export function TransferManagerView() {
         <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
           <h2 className="text-sm font-bold">1. Selecionar Jogador (103k na base)</h2>
           <div className="flex gap-2">
-            <select
+            <CustomSelect
               value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
-            >
-              <option value="ALL">Todos</option>
-              {regions.map((r) => (
-                <option key={r.countryCode} value={r.countryCode}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+              onChange={setCountry}
+              searchable
+              className="w-40"
+              options={[
+                { value: "ALL", label: "Todos" },
+                ...regions.map((r) => ({ value: r.countryCode, label: r.name })),
+              ]}
+            />
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-secondary)]" />
               <input
@@ -209,15 +215,16 @@ export function TransferManagerView() {
 
               <div>
                 <label className="text-xs font-medium text-[var(--text-secondary)]">Tipo de Operação</label>
-                <select
+                <CustomSelect
                   value={overrideType}
-                  onChange={(e) => setOverrideType(e.target.value as TransferOverride["overrideType"])}
-                  className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-                >
-                  <option value="transfer">Transferir para outro clube</option>
-                  <option value="free_agent">Tornar Agente Livre</option>
-                  <option value="attribute_update">Atualizar Overall / Idade / Potencial</option>
-                </select>
+                  onChange={(v) => setOverrideType(v as TransferOverride["overrideType"])}
+                  className="mt-1 w-full"
+                  options={[
+                    { value: "transfer", label: "Transferir para outro clube" },
+                    { value: "free_agent", label: "Tornar Agente Livre" },
+                    { value: "attribute_update", label: "Atualizar Overall / Idade / Potencial" },
+                  ]}
+                />
               </div>
 
               {overrideType === "transfer" && (
@@ -372,6 +379,7 @@ export function TransferManagerView() {
 
       <AppToast />
     </div>
+    </AuthGate>
   );
 }
 

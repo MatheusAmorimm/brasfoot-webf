@@ -22,6 +22,7 @@ import {
   type NegotiateTransferInput,
 } from "@/application/use-cases/negotiate-transfer.use-case";
 import {
+  repairStadiumPitch,
   scheduleStadiumEvent,
   type ScheduleStadiumEventInput,
 } from "@/application/use-cases/schedule-stadium-event.use-case";
@@ -132,6 +133,7 @@ interface GameStoreState {
   theme: ThemeId;
   supabaseEnabled: boolean;
   authUser: AuthUserSummary | null;
+  guestAccessGranted: boolean;
   saves: readonly GameSave[];
   activeSave: GameSave | null;
   activeTab: GameTab;
@@ -151,6 +153,7 @@ interface GameStoreState {
   signIn: (email: string, password: string) => Promise<boolean>;
   signUp: (email: string, password: string) => Promise<boolean>;
   signOut: () => Promise<void>;
+  enterAsGuest: () => void;
   syncLocalSavesToCloud: () => Promise<void>;
 
   createNewSave: (input: {
@@ -177,6 +180,7 @@ interface GameStoreState {
   repayLoan: (loanId: string) => Promise<boolean>;
   signSponsor: (offer: SponsorOffer) => Promise<boolean>;
   scheduleEvent: (input: Omit<ScheduleStadiumEventInput, "clubId">) => Promise<boolean>;
+  repairPitch: () => Promise<boolean>;
   dispatchScout: (input: Omit<DispatchScoutInput, "clubId">) => Promise<boolean>;
   quickScoutPlayer: (playerId: string) => Promise<boolean>;
 
@@ -199,6 +203,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   theme: "dark",
   supabaseEnabled: false,
   authUser: null,
+  guestAccessGranted: false,
   saves: [],
   activeSave: null,
   activeTab: "overview",
@@ -330,11 +335,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     ]);
     set({
       authUser: null,
+      guestAccessGranted: false,
       activeSave: null,
       saves,
       transferOverrides,
-      toast: "Sessão encerrada. Modo Visitante ativo.",
+      toast: "Sessão encerrada.",
     });
+  },
+
+  enterAsGuest: () => {
+    set({ guestAccessGranted: true, error: null });
   },
 
   syncLocalSavesToCloud: async () => {
@@ -569,6 +579,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     await get().persistActiveSave(res.save);
     set({ toast: `Evento "${input.eventName}" agendado!` });
+    return true;
+  },
+
+  repairPitch: async () => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = repairStadiumPitch(activeSave, activeSave.userClubId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível reformar o gramado." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Gramado reformado (+25%)!" });
     return true;
   },
 

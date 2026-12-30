@@ -7,6 +7,7 @@ import type { GameSave } from "@/domain/entities/save";
 import { calculateScoutMissionCost } from "@/application/use-cases/dispatch-scout.use-case";
 import { ALL_POSITIONS, type Position } from "@/domain/types/enums";
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -60,44 +61,40 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
 
           <div>
             <label className="text-xs text-[var(--text-secondary)]">Região / País</label>
-            <select
+            <CustomSelect
               value={countryCode}
-              onChange={(e) => setCountryCode(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-            >
-              {sortedRegions.map((r) => (
-                <option key={r.countryCode} value={r.countryCode}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+              onChange={setCountryCode}
+              searchable
+              className="mt-1 w-full"
+              options={sortedRegions.map((r) => ({ value: r.countryCode, label: r.name }))}
+            />
           </div>
 
           <div>
             <label className="text-xs text-[var(--text-secondary)]">Posição Alvo</label>
-            <select
+            <CustomSelect
               value={targetPosition}
-              onChange={(e) => setTargetPosition(e.target.value as Position | "ALL")}
-              className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-            >
-              <option value="ALL">Todas as posições</option>
-              {ALL_POSITIONS.map((pos) => (
-                <option key={pos} value={pos}>{pos}</option>
-              ))}
-            </select>
+              onChange={(v) => setTargetPosition(v as Position | "ALL")}
+              className="mt-1 w-full"
+              options={[
+                { value: "ALL", label: "Todas as posições" },
+                ...ALL_POSITIONS.map((pos) => ({ value: pos, label: pos })),
+              ]}
+            />
           </div>
 
           <div>
             <label className="text-xs text-[var(--text-secondary)]">Duração da Missão</label>
-            <select
-              value={durationDays}
-              onChange={(e) => setDurationDays(Number(e.target.value) as 14 | 30 | 60)}
-              className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-            >
-              <option value={14}>14 dias ({formatMoney(calculateScoutMissionCost(14))})</option>
-              <option value={30}>30 dias ({formatMoney(calculateScoutMissionCost(30))})</option>
-              <option value={60}>60 dias ({formatMoney(calculateScoutMissionCost(60))})</option>
-            </select>
+            <CustomSelect
+              value={String(durationDays)}
+              onChange={(v) => setDurationDays(Number(v) as 14 | 30 | 60)}
+              className="mt-1 w-full"
+              options={[
+                { value: "14", label: `14 dias (${formatMoney(calculateScoutMissionCost(14))})` },
+                { value: "30", label: `30 dias (${formatMoney(calculateScoutMissionCost(30))})` },
+                { value: "60", label: `60 dias (${formatMoney(calculateScoutMissionCost(60))})` },
+              ]}
+            />
           </div>
 
           <button

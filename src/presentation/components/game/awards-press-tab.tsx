@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Award, CheckCircle2, Lock, Newspaper, Trophy } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -56,6 +57,18 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
 
   return (
     <div className="space-y-5">
+      <div className="relative overflow-hidden rounded-2xl border border-white/10 px-6 py-5 shadow-lg">
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-35"
+          style={{ backgroundImage: "url('/assets/backgrounds/trophy-tunnel.jpg')" }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/60 to-transparent" />
+        <div className="relative z-10">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-amber-400">Galeria Oficial</p>
+          <h2 className="text-xl font-black text-white">Prêmios, Imprensa &amp; Conquistas</h2>
+        </div>
+      </div>
+
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Global Awards */}
         <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
@@ -177,18 +190,19 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
             <Newspaper className="h-4 w-4 text-[var(--accent-secondary)]" />
             <h2 className="text-sm font-bold">Imprensa Dinâmica</h2>
           </div>
-          <select
+          <CustomSelect
             value={newsFilter}
-            onChange={(e) => setNewsFilter(e.target.value)}
-            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs"
-          >
-            <option value="ALL">Todas as categorias</option>
-            <option value="award">Premiações</option>
-            <option value="transfer">Transferências</option>
-            <option value="transferban">Transferban / FFP</option>
-            <option value="extreme_weather">Clima Extremo</option>
-            <option value="season_transition">Temporada</option>
-          </select>
+            onChange={setNewsFilter}
+            className="w-52"
+            options={[
+              { value: "ALL", label: "Todas as categorias" },
+              { value: "award", label: "Premiações" },
+              { value: "transfer", label: "Transferências" },
+              { value: "transferban", label: "Transferban / FFP" },
+              { value: "extreme_weather", label: "Clima Extremo" },
+              { value: "season_transition", label: "Temporada" },
+            ]}
+          />
         </div>
 
         <div className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">

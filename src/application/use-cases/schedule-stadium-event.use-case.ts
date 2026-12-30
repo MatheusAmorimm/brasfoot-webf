@@ -1,6 +1,7 @@
 import type { StadiumEvent } from "@/domain/entities/economy";
 import type { GameSave } from "@/domain/entities/save";
-import { createSeededRng } from "@/domain/services/seeded-rng";
+import { getPitchRepairCost } from "@/domain/services/realistic-offers-service";
+import { clamp, createSeededRng } from "@/domain/services/seeded-rng";
 import type { StadiumEventType } from "@/domain/types/enums";
 
 export interface ScheduleStadiumEventInput {
@@ -8,6 +9,8 @@ export interface ScheduleStadiumEventInput {
   readonly eventName: string;
   readonly eventType: StadiumEventType;
   readonly eventDate: string;
+  readonly revenueMultiplier?: number;
+  readonly pitchWear?: number;
 }
 
 export interface ScheduleStadiumEventResult {
@@ -47,9 +50,11 @@ export function scheduleStadiumEvent(
 
   const rng = createSeededRng(gameSave.rngState);
   const multiplier =
-    input.eventType === "festival" ? 1.55 : input.eventType === "concert" ? 1.15 : 0.7;
+    input.revenueMultiplier ??
+    (input.eventType === "festival" ? 1.55 : input.eventType === "concert" ? 1.15 : 0.7);
   const pitchWear =
-    input.eventType === "festival" ? 20 : input.eventType === "concert" ? 14 : 5;
+    input.pitchWear ??
+    (input.eventType === "festival" ? 20 : input.eventType === "concert" ? 14 : 5);
   const revenue = Math.round(club.stadiumCapacity * 32 * multiplier);
 
   const event: StadiumEvent = {
@@ -75,5 +80,31 @@ export function scheduleStadiumEvent(
       },
     },
   };
+}
+
+export function repairStadiumPitch(
+  gameSave: GameSave,
+  clubId: string,
+): { ok: boolean; error?: string; save: GameSave } {
+  const club = gameSave.world.clubs.find((c) => c.id === clubId);
+  if (!club) return { ok: false, error: "Clube não encontrado.", save: gameSave };
+  if (club.pitchCondition >= 100) {
+    return { ok: false, error: "O gramado já está em perfeitas condições (100%).", save: gameSave };
+  }
+  const cost = getPitchRepairCost(club);
+  if (club.finances.balance < cost) {
+    return { ok: false, error: "Saldo insuficiente para reformar o gramado.", save: gameSave };
+  }
+
+  const clubs = gameSave.world.clubs.map((c) =>
+    c.id === clubId
+      ? {
+          ...c,
+          pitchCondition: clamp(c.pitchCondition + 25, 0, 100),
+          finances: { ...c.finances, balance: c.finances.balance - cost },
+        }
+      : c,
+  );
+  return { ok: true, save: { ...gameSave, world: { ...gameSave.world, clubs } } };
 }
 

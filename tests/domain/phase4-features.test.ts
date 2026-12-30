@@ -83,8 +83,8 @@ function buildSave(): GameSave {
     snapshotVersion: 1,
     world: {
       regions: [{ id: club.regionId, countryCode: "BRA", name: "Brasil", confederation: "CONMEBOL", calendarType: "annual", climateZone: "tropical", hemisphere: "south" }],
-      leagues: [{ id: club.leagueId, regionId: club.regionId, name: "Série A", competitionType: "league", division: 1, clubCount: 2, promotedCount: 0, relegatedCount: 0, doubleRoundRobin: true, stateCode: null, seasonStartMonth: 1, seasonEndMonth: 12 }],
-      seasons: [{ id: "60000000-0000-4000-8000-000000000001", leagueId: club.leagueId, seasonNumber: 1, label: "2026", startDate: "2026-01-18", endDate: "2026-12-08", status: "active", championClubId: null, standings: [{ clubId: club.id, played: 5, won: 4, drawn: 1, lost: 0, goalsFor: 12, goalsAgainst: 3, points: 13, pointDeduction: 0 }] }],
+      leagues: [{ id: club.leagueId!, regionId: club.regionId, name: "Série A", competitionType: "league", division: 1, clubCount: 2, promotedCount: 0, relegatedCount: 0, doubleRoundRobin: true, stateCode: null, seasonStartMonth: 1, seasonEndMonth: 12 }],
+      seasons: [{ id: "60000000-0000-4000-8000-000000000001", leagueId: club.leagueId!, seasonNumber: 1, label: "2026", startDate: "2026-01-18", endDate: "2026-12-08", status: "active", championClubId: null, standings: [{ clubId: club.id, played: 5, won: 4, drawn: 1, lost: 0, goalsFor: 12, goalsAgainst: 3, points: 13, pointDeduction: 0 }] }],
       clubs: [club],
       players: [star],
       playerHistory: [],
@@ -93,7 +93,7 @@ function buildSave(): GameSave {
       loans: [],
       stadiumEvents: [],
       fixtures: [
-        { id: "70000000-0000-4000-8000-000000000001", leagueId: club.leagueId, seasonId: "60000000-0000-4000-8000-000000000001", round: 1, stage: "regular", matchDate: "2026-03-01", homeClubId: club.id, awayClubId: club.id, homeGoals: 2, awayGoals: 0, weather: null, status: "played" },
+        { id: "70000000-0000-4000-8000-000000000001", leagueId: club.leagueId!, seasonId: "60000000-0000-4000-8000-000000000001", round: 1, stage: "regular", matchDate: "2026-03-01", homeClubId: club.id, awayClubId: club.id, homeGoals: 2, awayGoals: 0, weather: null, status: "played" },
       ],
       matchLogs: [],
       awards: [{ id: "80000000-0000-4000-8000-000000000001", seasonId: null, leagueId: null, awardType: "ballon_dor", periodLabel: "2026", awardedDate: "2026-03-20", winnerPlayerId: star.id, winnerClubId: club.id, winnerName: star.name }],
@@ -107,7 +107,7 @@ describe("Phase 4 Features", () => {
     const save = buildSave();
     const rng = createSeededRng(10);
     const potm = calculatePotm(
-      save.world.clubs[0]!.leagueId,
+      save.world.clubs[0]!.leagueId!,
       "03/2026",
       "2026-04-01",
       new Set([save.world.clubs[0]!.id]),

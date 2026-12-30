@@ -5,6 +5,7 @@ import { CloudRain, FastForward, Pause, Play, RefreshCw, Eye, EyeOff } from "luc
 import { WEATHER_LABELS_PT, type TacticalMentality } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { MatchPitchCanvas } from "@/presentation/components/match/match-pitch-canvas";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function MatchLiveModal() {
@@ -171,15 +172,16 @@ export function MatchLiveModal() {
           </div>
 
           <div className="flex items-center gap-2">
-            <select
+            <CustomSelect
               value={mentality}
-              onChange={(e) => setMentality(e.target.value as TacticalMentality)}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-xs"
-            >
-              <option value="defensive">Defensiva</option>
-              <option value="balanced">Equilibrada</option>
-              <option value="attacking">Ofensiva</option>
-            </select>
+              onChange={(v) => setMentality(v as TacticalMentality)}
+              className="w-36"
+              options={[
+                { value: "defensive", label: "Defensiva" },
+                { value: "balanced", label: "Equilibrada" },
+                { value: "attacking", label: "Ofensiva" },
+              ]}
+            />
             <button
               type="button"
               onClick={() => setShowPitch((v) => !v)}

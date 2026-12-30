@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { WEATHER_LABELS_PT } from "@/domain/types/enums";
 import type { GameSave } from "@/domain/entities/save";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
 
 export function CalendarTab({ save }: { readonly save: GameSave }) {
@@ -41,18 +42,19 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
             {userFixtures.length} partida(s) listada(s) do seu clube
           </p>
         </div>
-        <select
+        <CustomSelect
           value={compFilter}
-          onChange={(e) => setCompFilter(e.target.value)}
-          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
-        >
-          <option value="ALL">Todas as competições</option>
-          {userCompetitions.map((l) => (
-            <option key={l.id} value={l.id}>
-              {l.name} ({COMPETITION_LABELS_PT[l.competitionType] ?? l.competitionType})
-            </option>
-          ))}
-        </select>
+          onChange={setCompFilter}
+          className="w-64"
+          options={[
+            { value: "ALL", label: "Todas as competições" },
+            ...userCompetitions.map((l) => ({
+              value: l.id,
+              label: l.name,
+              hint: COMPETITION_LABELS_PT[l.competitionType] ?? l.competitionType,
+            })),
+          ]}
+        />
       </div>
 
       <div className="max-h-[520px] overflow-y-auto">

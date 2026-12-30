@@ -96,9 +96,9 @@ export function simulateMatchday(
       },
     });
 
-    // Standings update
+    // Standings update (national leagues AND structured state leagues)
     const season = seasonMap.get(fixture.seasonId);
-    if (season && fixture.stage === "regular") {
+    if (season && (fixture.stage === "regular" || fixture.stage.startsWith("group_"))) {
       seasonMap.set(season.id, {
         ...season,
         standings: applyMatchToStandings(

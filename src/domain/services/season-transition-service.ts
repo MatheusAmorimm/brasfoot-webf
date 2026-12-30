@@ -10,6 +10,7 @@ import {
 import type { SaveWorldState } from "@/domain/entities/save";
 import {
   createInitialStandings,
+  generateGroupedRoundRobinFixtures,
   generateKnockoutOpeningFixtures,
   generateRoundRobinFixtures,
   getSeasonDateRange,
@@ -59,7 +60,44 @@ export function runSeasonSanityCheck(
     }
   }
 
+  // Validate state league tiers (exact even count, no duplicate club across tiers of the same state)
+  const stateLeagues = world.leagues.filter(
+    (l) => l.regionId === regionId && l.competitionType === "state_cup" && l.tier !== undefined,
+  );
+  const seenByState = new Map<string, Set<string>>();
+  for (const st of stateLeagues) {
+    const clubsInStateTier = world.clubs.filter((c) => c.stateLeagueId === st.id);
+    if (clubsInStateTier.length === 0) continue;
+    if (clubsInStateTier.length !== st.clubCount) {
+      errors.push(
+        `Estadual "${st.name}" deveria ter ${st.clubCount} clubes, mas possui ${clubsInStateTier.length}.`,
+      );
+    }
+    if (clubsInStateTier.length % 2 !== 0) {
+      errors.push(`Estadual "${st.name}" possui número ímpar de clubes (${clubsInStateTier.length}).`);
+    }
+    const key = st.stateCode ?? st.id;
+    const seen = seenByState.get(key) ?? new Set<string>();
+    for (const club of clubsInStateTier) {
+      if (seen.has(club.id)) {
+        errors.push(`Clube duplicado em duas divisões do estadual ${key}: "${club.name}".`);
+      }
+      seen.add(club.id);
+    }
+    seenByState.set(key, seen);
+  }
+
   const validClubIds = new Set(world.clubs.map((c) => c.id));
+  const validLeagueIds = new Set(world.leagues.map((l) => l.id));
+  for (const club of world.clubs) {
+    if (club.regionId !== regionId) continue;
+    if (club.leagueId === null && !club.stateLeagueId) {
+      errors.push(`Clube "${club.name}" está sem divisão nacional e sem divisão estadual.`);
+    }
+    if (club.leagueId !== null && !validLeagueIds.has(club.leagueId)) {
+      errors.push(`Clube "${club.name}" referencia leagueId inexistente ${club.leagueId}.`);
+    }
+  }
   for (const player of world.players) {
     if (!isValidUuid(player.id)) {
       errors.push(`Jogador "${player.name}" possui UUID inválido: ${player.id}.`);
@@ -195,6 +233,37 @@ export function transitionRegionSeason(
     for (const row of promoted) clubLeagueChanges.set(row.clubId, upper.id);
   }
 
+  // Promote and relegate between consecutive state championship tiers (e.g. Paulistão A1 <-> A2 <-> A3 <-> A4)
+  const stateCodes = new Set(
+    world.leagues
+      .filter((l) => l.regionId === region.id && l.competitionType === "state_cup" && l.tier !== undefined && l.stateCode)
+      .map((l) => l.stateCode as string),
+  );
+  const stateLeagueChanges = new Map<string, string>();
+  for (const sc of stateCodes) {
+    const tiers = world.leagues
+      .filter((l) => l.regionId === region.id && l.competitionType === "state_cup" && l.stateCode === sc && l.tier !== undefined)
+      .sort((a, b) => (a.tier ?? 1) - (b.tier ?? 1));
+    for (let i = 0; i < tiers.length - 1; i++) {
+      const upper = tiers[i];
+      const lower = tiers[i + 1];
+      if (!upper || !lower) continue;
+      const upperSeason = activeSeasonByLeague.get(upper.id);
+      const lowerSeason = activeSeasonByLeague.get(lower.id);
+      if (!upperSeason || !lowerSeason) continue;
+      const swapCount = Math.min(upper.relegatedCount, lower.promotedCount || upper.relegatedCount);
+      if (swapCount <= 0) continue;
+      const upperSorted = sortStandings(upperSeason.standings);
+      const lowerSorted = sortStandings(lowerSeason.standings);
+      for (const row of upperSorted.slice(-swapCount)) stateLeagueChanges.set(row.clubId, lower.id);
+      for (const row of lowerSorted.slice(0, swapCount)) stateLeagueChanges.set(row.clubId, upper.id);
+    }
+  }
+  for (const [clubId, newStateLeagueId] of stateLeagueChanges.entries()) {
+    const club = clubMap.get(clubId);
+    if (club) clubMap.set(clubId, { ...club, stateLeagueId: newStateLeagueId });
+  }
+
   for (const [clubId, newLeagueId] of clubLeagueChanges.entries()) {
     const club = clubMap.get(clubId);
     if (club) clubMap.set(clubId, { ...club, leagueId: newLeagueId });
@@ -227,10 +296,14 @@ export function transitionRegionSeason(
     const nextNumber = (prev?.seasonNumber ?? 0) + 1;
     const seasonId = rng.uuid();
     const clubsInLeague = [...clubMap.values()].filter((c) => c.leagueId === league.id);
+    const clubsInStateTier = [...clubMap.values()].filter((c) => c.stateLeagueId === league.id);
+    const isStructuredState = league.competitionType === "state_cup" && league.tier !== undefined;
     const participantIds =
       league.competitionType === "league"
         ? clubsInLeague.map((c) => c.id)
-        : [...clubMap.values()].filter((c) => c.regionId === region.id).map((c) => c.id);
+        : isStructuredState
+          ? clubsInStateTier.map((c) => c.id)
+          : [...clubMap.values()].filter((c) => c.regionId === region.id).slice(0, 32).map((c) => c.id);
 
     updatedSeasons.push({
       id: seasonId,
@@ -245,8 +318,25 @@ export function transitionRegionSeason(
     });
 
     const newFixtures =
-      league.competitionType === "league"
-        ? generateRoundRobinFixtures(league, seasonId, participantIds, range.startDate, range.endDate, rng)
+      league.competitionType === "league" || isStructuredState
+        ? (league.groupCount ?? 0) > 1
+          ? generateGroupedRoundRobinFixtures(
+              league,
+              seasonId,
+              participantIds,
+              league.groupCount ?? 1,
+              isStructuredState ? `${nextYear}-01-14` : range.startDate,
+              isStructuredState ? `${nextYear}-04-12` : range.endDate,
+              rng,
+            )
+          : generateRoundRobinFixtures(
+              league,
+              seasonId,
+              participantIds,
+              isStructuredState ? `${nextYear}-01-14` : range.startDate,
+              isStructuredState ? `${nextYear}-04-12` : range.endDate,
+              rng,
+            )
         : generateKnockoutOpeningFixtures(league, seasonId, participantIds, range.startDate, rng);
     nextFixtures.push(...newFixtures);
   }

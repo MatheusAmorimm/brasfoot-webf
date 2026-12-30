@@ -11,6 +11,7 @@ import {
 import { clamp } from "@/domain/services/seeded-rng";
 import type { PlayStyle, Position } from "@/domain/types/enums";
 import {
+  BRAZIL_STATE_CODES,
   COUNTRY_BY_CODE,
   getCountryMetadataById,
 } from "@/infrastructure/parsers/country-catalog";
@@ -60,6 +61,9 @@ const catalogClubSchema = z.object({
   stadiumCapacity: z.number().int().min(1000),
   coachName: z.string(),
   reputation: z.number().int().min(1).max(100),
+  rawStrength: z.number().int().min(0).max(30).default(10),
+  tierLevel: z.number().int().min(0).max(10).default(1),
+  stateCode: z.string().nullable().default(null),
   primaryColor: z.string(),
   secondaryColor: z.string(),
   players: z.array(
@@ -113,7 +117,13 @@ export const catalogSchema = z.object({
       division: z.number().int().min(1),
       clubCount: z.number().int().min(0),
       relegatedCount: z.number().int().min(0),
+      relegatedDirect: z.number().int().min(0).default(0),
+      promotedPlayoffSlots: z.number().int().min(0).default(0),
       doubleRoundRobin: z.boolean(),
+      formula: z.number().int().default(2),
+      groupCount: z.number().int().min(0).default(0),
+      knockoutCount: z.number().int().min(0).default(0),
+      relegationPlayoff: z.number().int().min(0).default(0),
     }),
   ),
   stateCompetitions: z.array(
@@ -122,8 +132,16 @@ export const catalogSchema = z.object({
       stateCode: z.string(),
       tier: z.number().int().min(1),
       name: z.string(),
+      mode: z.string().default("RR"),
       size: z.number().int(),
+      groups: z.number().int().min(0).default(0),
+      qualifyCount: z.number().int().min(0).default(0),
+      relegatedCount: z.number().int().min(0).default(0),
+      turns: z.number().int().min(1).max(2).default(1),
+      cross: z.boolean().default(false),
+      label: z.string().default(""),
       memberSlugs: z.array(z.string()),
+      memberAssetKeys: z.array(z.string()).default([]),
     }),
   ),
   clubs: z.array(catalogClubSchema),
@@ -246,7 +264,13 @@ export function parseClubBanFile(
   const rawSlug = str(root, "d", path.basename(filePath, ".ban"));
   const name = str(root, "e", rawSlug);
   const clubStrength = clamp(num(root, "c", 10), 1, 25);
-  const reputation = clamp(Math.round(clubStrength * 3.8 + num(root, "n", 2) * 1.5), 15, 98);
+  const tierLevel = clamp(num(root, "n", 1), 0, 10);
+  const stateIdx = num(root, "b", -1);
+  const stateCode =
+    country.code === "BRA" && stateIdx >= 0 && stateIdx < BRAZIL_STATE_CODES.length
+      ? (BRAZIL_STATE_CODES[stateIdx] ?? null)
+      : null;
+  const reputation = clamp(Math.round(clubStrength * 3.8 + tierLevel * 1.5), 15, 98);
   const clubUuid = deterministicUuidV5(`club:${country.code}:${normalizeKey(name)}`);
 
   const rawPlayers = Array.isArray(root.l) ? root.l : [];
@@ -300,6 +324,9 @@ export function parseClubBanFile(
     stadiumCapacity: Math.max(1000, num(root, "g", 12000)),
     coachName: str(root, "h", "Técnico"),
     reputation,
+    rawStrength: clubStrength,
+    tierLevel,
+    stateCode,
     primaryColor: str(root, "cor1", "#16a34a"),
     secondaryColor: str(root, "cor2", "#ffffff"),
     players,
@@ -327,7 +354,13 @@ export function parseCountryCfgFiles(dir: string): ImportedCatalog["leagues"] {
         division,
         clubCount: Math.max(0, num(item, "nTimes", 20)),
         relegatedCount: Math.max(0, num(item, "nRebaixados", 0)),
-        doubleRoundRobin: num(item, "doisTurnos", 1) === 1,
+        relegatedDirect: Math.max(0, num(item, "rebaixadosDireto", 0)),
+        promotedPlayoffSlots: Math.max(0, num(item, "vagasSobemPeloMataMata", 0)),
+        doubleRoundRobin: item.doisTurnos === true || num(item, "doisTurnos", 1) === 1,
+        formula: num(item, "formula", 2),
+        groupCount: Math.max(0, num(item, "nGrupos", 0)),
+        knockoutCount: Math.max(0, num(item, "numeroTimesMataMata", 0)),
+        relegationPlayoff: Math.max(0, num(item, "playoffRebaixamento", 0)),
       });
     }
   }
@@ -339,7 +372,24 @@ export function parseStatePropertiesFile(
 ): ImportedCatalog["stateCompetitions"] {
   if (!fs.existsSync(filePath)) return [];
   const text = fs.readFileSync(filePath, "utf8");
-  const grouped = new Map<string, { stateCode: string; tier: number; name?: string; size?: number; members?: string[] }>();
+  const grouped = new Map<
+    string,
+    {
+      stateCode: string;
+      tier: number;
+      name?: string;
+      mode?: string;
+      size?: number;
+      groups?: number;
+      qualifyCount?: number;
+      relegatedCount?: number;
+      turns?: number;
+      cross?: boolean;
+      label?: string;
+      members?: string[];
+      memberAssetKeys?: string[];
+    }
+  >();
 
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -348,18 +398,24 @@ export function parseStatePropertiesFile(
     if (eq === -1) continue;
     const key = line.slice(0, eq).trim();
     const value = line.slice(eq + 1).trim();
-    const match = key.match(/^([A-Z]{2})\.(\d+)\.(name|size|members)$/);
+    const match = key.match(/^([A-Z]{2})\.(\d+)\.(name|mode|size|groups|qualify|down|turns|cross|label|members)$/);
     if (!match) continue;
     const [, stateCode = "", tierStr = "1", prop = ""] = match;
     const gKey = `${stateCode}.${tierStr}`;
     const current = grouped.get(gKey) ?? { stateCode, tier: Number(tierStr) };
     if (prop === "name") current.name = value;
-    if (prop === "size") current.size = Number(value) || 0;
-    if (prop === "members") {
-      current.members = value
-        .split(",")
-        .map((s) => normalizeKey(s))
-        .filter(Boolean);
+    else if (prop === "mode") current.mode = value;
+    else if (prop === "size") current.size = Number(value) || 0;
+    else if (prop === "groups") current.groups = Number(value) || 0;
+    else if (prop === "qualify") current.qualifyCount = Number(value) || 0;
+    else if (prop === "down") current.relegatedCount = Number(value) || 0;
+    else if (prop === "turns") current.turns = Number(value) === 2 ? 2 : 1;
+    else if (prop === "cross") current.cross = value === "true";
+    else if (prop === "label") current.label = value;
+    else if (prop === "members") {
+      const rawList = value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+      current.memberAssetKeys = rawList;
+      current.members = rawList.map((s) => normalizeKey(s)).filter(Boolean);
     }
     grouped.set(gKey, current);
   }
@@ -371,8 +427,16 @@ export function parseStatePropertiesFile(
       stateCode: g.stateCode,
       tier: g.tier,
       name: g.name ?? `${g.stateCode} ${g.tier}`,
-      size: g.size ?? g.members?.length ?? 0,
+      mode: g.mode ?? "RR",
+      size: g.size ?? g.memberAssetKeys?.length ?? 0,
+      groups: g.groups ?? 0,
+      qualifyCount: g.qualifyCount ?? 0,
+      relegatedCount: g.relegatedCount ?? 0,
+      turns: g.turns ?? 1,
+      cross: g.cross ?? false,
+      label: g.label ?? "",
       memberSlugs: g.members ?? [],
+      memberAssetKeys: g.memberAssetKeys ?? [],
     }));
 }
 
@@ -387,8 +451,10 @@ export interface ImportOptions {
  */
 export function importBrasfootCatalog(options: ImportOptions): ImportedCatalog {
   const leagues = parseCountryCfgFiles(path.join(options.ref2Dir, "conf_ligas_nacionais"));
+  const ref2StateFile = path.join(options.ref2Dir, "conf_estadual", "brasil-2026.properties");
+  const ref1StateFile = path.join(options.ref1Dir, "conf_estadual", "brasil-2026.properties");
   const stateCompetitions = parseStatePropertiesFile(
-    path.join(options.ref1Dir, "conf_estadual", "brasil-2026.properties"),
+    fs.existsSync(ref2StateFile) ? ref2StateFile : ref1StateFile,
   );
 
   const clubMap = new Map<string, ImportedCatalog["clubs"][number]>();

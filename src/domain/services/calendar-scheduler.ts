@@ -173,6 +173,36 @@ export function generateRoundRobinFixtures(
   return fixtures.sort((a, b) => a.matchDate.localeCompare(b.matchDate));
 }
 
+export function generateGroupedRoundRobinFixtures(
+  league: League,
+  seasonId: string,
+  clubIds: readonly string[],
+  groupCount: number,
+  startDate: string,
+  endDate: string,
+  rng: SeededRng,
+): Fixture[] {
+  const safeGroups = Math.max(1, groupCount);
+  if (safeGroups <= 1 || clubIds.length < 4) {
+    return generateRoundRobinFixtures(league, seasonId, clubIds, startDate, endDate, rng);
+  }
+  const groups: string[][] = Array.from({ length: safeGroups }, () => []);
+  clubIds.forEach((id, idx) => {
+    const g = groups[idx % safeGroups];
+    if (g) g.push(id);
+  });
+
+  const all: Fixture[] = [];
+  groups.forEach((groupIds, gIdx) => {
+    if (groupIds.length < 2) return;
+    const sub = generateRoundRobinFixtures(league, seasonId, groupIds, startDate, endDate, rng);
+    for (const f of sub) {
+      all.push({ ...f, stage: `group_${gIdx + 1}` });
+    }
+  });
+  return all.sort((a, b) => a.matchDate.localeCompare(b.matchDate));
+}
+
 export function generateKnockoutOpeningFixtures(
   league: League,
   seasonId: string,

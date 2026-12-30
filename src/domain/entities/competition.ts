@@ -29,6 +29,11 @@ export interface League {
   readonly stateCode: string | null;
   readonly seasonStartMonth: number; // 1-12
   readonly seasonEndMonth: number; // 1-12
+  readonly tier?: number;
+  readonly groupCount?: number;
+  readonly qualifyCount?: number;
+  readonly knockoutCount?: number;
+  readonly ruleLabel?: string;
 }
 
 export interface StandingRow {

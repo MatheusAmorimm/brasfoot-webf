@@ -19,7 +19,8 @@ export interface ClubFinances {
 export interface Club {
   readonly id: string;
   readonly regionId: string;
-  readonly leagueId: string;
+  readonly leagueId: string | null;
+  readonly stateLeagueId?: string | null;
   readonly stateCode: string | null;
   readonly slug: string;
   readonly assetKey?: string;

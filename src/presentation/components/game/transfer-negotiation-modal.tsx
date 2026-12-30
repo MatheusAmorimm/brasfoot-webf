@@ -10,6 +10,8 @@ import {
   getScoutedRange,
   isPlayerKnown,
 } from "@/domain/services/scouting-service";
+import { CustomCheckbox } from "@/presentation/components/ui/custom-checkbox";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatMoney } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -156,16 +158,17 @@ export function TransferNegotiationModal({
             </div>
             <div>
               <label className="text-[var(--text-secondary)]">Parcelamento</label>
-              <select
-                value={installments}
-                onChange={(e) => setInstallments(Number(e.target.value))}
-                className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2"
-              >
-                <option value={1}>À vista</option>
-                <option value={3}>3x (40% entrada)</option>
-                <option value={6}>6x (40% entrada)</option>
-                <option value={12}>12x (40% entrada)</option>
-              </select>
+              <CustomSelect
+                value={String(installments)}
+                onChange={(v) => setInstallments(Number(v))}
+                className="mt-1 w-full"
+                options={[
+                  { value: "1", label: "À vista" },
+                  { value: "3", label: "3x (40% entrada)" },
+                  { value: "6", label: "6x (40% entrada)" },
+                  { value: "12", label: "12x (40% entrada)" },
+                ]}
+              />
             </div>
             <div>
               <label className="text-[var(--text-secondary)]">% Revenda Futura (0–30%)</label>
@@ -225,14 +228,11 @@ export function TransferNegotiationModal({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 font-semibold">
-              <input
-                type="checkbox"
-                checked={enableTrigger}
-                onChange={(e) => setEnableTrigger(e.target.checked)}
-              />
-              Ativar Obrigação de Compra com Gatilho Automático
-            </label>
+            <CustomCheckbox
+              checked={enableTrigger}
+              onChange={setEnableTrigger}
+              label="Ativar Obrigação de Compra com Gatilho Automático"
+            />
 
             {enableTrigger ? (
               <div className="grid gap-2 rounded-xl border border-[var(--accent-secondary)]/30 bg-[var(--accent-secondary)]/10 p-3 sm:grid-cols-3">

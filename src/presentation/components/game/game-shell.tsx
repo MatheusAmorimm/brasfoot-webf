@@ -20,6 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import { AppToast } from "@/presentation/components/app-toast";
+import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { AnalyticsTab } from "@/presentation/components/game/analytics-tab";
 import { AwardsPressTab } from "@/presentation/components/game/awards-press-tab";
@@ -88,7 +89,15 @@ export function GameShell() {
   }
 
   const userClub = activeSave.world.clubs.find((c) => c.id === activeSave.userClubId);
-  const userLeague = activeSave.world.leagues.find((l) => l.id === userClub?.leagueId);
+  const natLeague = userClub?.leagueId
+    ? activeSave.world.leagues.find((l) => l.id === userClub.leagueId)
+    : null;
+  const stateLeague = userClub?.stateLeagueId
+    ? activeSave.world.leagues.find((l) => l.id === userClub.stateLeagueId)
+    : null;
+  const leagueBadgeLabel = natLeague
+    ? `${natLeague.name}${stateLeague ? ` · ${stateLeague.name}` : ""}`
+    : `Sem Divisão · ${stateLeague?.name ?? "Estadual"}`;
   const visibleTabs = BASE_TABS.filter(
     (t) => !t.realisticOnly || activeSave.gameMode === "realistic",
   );
@@ -99,9 +108,15 @@ export function GameShell() {
     userClub.finances.transferbanUntil >= activeSave.currentDate;
 
   return (
+    <AuthGate>
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-3">
+      <header className="sticky top-0 z-30 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div
+          className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-25"
+          style={{ backgroundImage: "url('/assets/backgrounds/pitch-tactics.jpg')" }}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/80 to-[var(--bg-surface)]/95" />
+        <div className="relative z-10 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-3">
           <div className="flex items-center gap-3">
             <ClubBadge
               assetKey={userClub?.assetKey}
@@ -124,7 +139,7 @@ export function GameShell() {
                 )}
               </div>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                {userLeague?.name ?? "Liga"} · {formatDatePtBr(activeSave.currentDate)} ·{" "}
+                {leagueBadgeLabel} · {formatDatePtBr(activeSave.currentDate)} ·{" "}
                 <strong className="text-[var(--accent-primary)]">
                   {formatMoney(userClub?.finances.balance ?? 0)}
                 </strong>{" "}
@@ -161,7 +176,7 @@ export function GameShell() {
           </div>
         </div>
 
-        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-5 pb-2">
+        <nav className="relative z-10 mx-auto flex max-w-7xl gap-1 overflow-x-auto px-5 pb-2">
           {visibleTabs.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -206,6 +221,7 @@ export function GameShell() {
       <MatchLiveModal />
       <AppToast />
     </div>
+    </AuthGate>
   );
 }
 

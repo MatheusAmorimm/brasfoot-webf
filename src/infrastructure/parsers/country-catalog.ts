@@ -72,6 +72,15 @@ export const COUNTRY_BY_CODE = new Map<string, CountryMetadata>(
 
 export const ALL_COUNTRY_METADATA = COUNTRIES;
 
+/**
+ * Exact alphabetical Brazilian UF mapping used by Brasfoot .ban field `b` (0..26).
+ */
+export const BRAZIL_STATE_CODES: readonly string[] = [
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO",
+  "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
+  "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+] as const;
+
 export function getCountryMetadataById(numericId: number): CountryMetadata {
   return (
     COUNTRY_BY_NUMERIC_ID.get(numericId) ?? {

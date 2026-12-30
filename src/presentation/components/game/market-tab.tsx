@@ -11,6 +11,7 @@ import {
 } from "@/domain/services/scouting-service";
 import { ALL_POSITIONS } from "@/domain/types/enums";
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -112,16 +113,15 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                 className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 pl-8 pr-3 text-xs outline-none focus:border-[var(--accent-primary)]"
               />
             </div>
-            <select
+            <CustomSelect
               value={posFilter}
-              onChange={(e) => setPosFilter(e.target.value)}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
-            >
-              <option value="ALL">Todas posições</option>
-              {ALL_POSITIONS.map((pos) => (
-                <option key={pos} value={pos}>{pos}</option>
-              ))}
-            </select>
+              onChange={setPosFilter}
+              className="w-40"
+              options={[
+                { value: "ALL", label: "Todas posições" },
+                ...ALL_POSITIONS.map((pos) => ({ value: pos, label: pos })),
+              ]}
+            />
             <input
               type="number"
               min={40}
@@ -131,17 +131,18 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
               className="w-20 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
               title="OVR mínimo"
             />
-            <select
-              value={maxPrice}
-              onChange={(e) => setMaxPrice(Number(e.target.value))}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
-            >
-              <option value={5_000_000}>Até R$ 5M</option>
-              <option value={15_000_000}>Até R$ 15M</option>
-              <option value={40_000_000}>Até R$ 40M</option>
-              <option value={100_000_000}>Até R$ 100M</option>
-              <option value={500_000_000}>Sem limite</option>
-            </select>
+            <CustomSelect
+              value={String(maxPrice)}
+              onChange={(v) => setMaxPrice(Number(v))}
+              className="w-36"
+              options={[
+                { value: "5000000", label: "Até R$ 5M" },
+                { value: "15000000", label: "Até R$ 15M" },
+                { value: "40000000", label: "Até R$ 40M" },
+                { value: "100000000", label: "Até R$ 100M" },
+                { value: "500000000", label: "Sem limite" },
+              ]}
+            />
           </div>
 
           <div className="max-h-[460px] overflow-y-auto">

@@ -9,6 +9,7 @@ import type {
   CatalogRegionSummary,
 } from "@/infrastructure/catalog/catalog-loader";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 interface NewGameWizardProps {
@@ -101,14 +102,19 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
-          <div>
-            <h2 className="text-xl font-bold">Nova Carreira</h2>
+        <div className="relative flex items-center justify-between overflow-hidden border-b border-[var(--border-subtle)] px-6 py-5">
+          <div
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-30"
+            style={{ backgroundImage: "url('/assets/backgrounds/trophy-tunnel.jpg')" }}
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/80 to-transparent" />
+          <div className="relative z-10">
+            <h2 className="text-xl font-black">Nova Carreira</h2>
             <p className="text-xs text-[var(--text-secondary)]">
               Escolha o modo de jogo, as ligas ativas e o seu clube inicial.
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar">
+          <button type="button" onClick={onClose} aria-label="Fechar" className="relative z-10">
             <X className="h-5 w-5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />
           </button>
         </div>
@@ -217,18 +223,19 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
           {/* Club Picker */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
-              <select
+              <CustomSelect
                 value={clubCountry}
-                onChange={(e) => setClubCountry(e.target.value)}
-                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
-              >
-                <option value="ALL">Todos os países</option>
-                {regions.map((r) => (
-                  <option key={r.countryCode} value={r.countryCode}>
-                    {r.name} ({r.clubCount})
-                  </option>
-                ))}
-              </select>
+                onChange={setClubCountry}
+                searchable
+                className="w-56"
+                options={[
+                  { value: "ALL", label: "Todos os países" },
+                  ...regions.map((r) => ({
+                    value: r.countryCode,
+                    label: `${r.name} (${r.clubCount})`,
+                  })),
+                ]}
+              />
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--text-secondary)]" />
                 <input

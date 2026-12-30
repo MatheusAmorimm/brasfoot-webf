@@ -49,10 +49,14 @@ function main(): void {
     path.join(ref2Dir, "sons"),
     path.join(assetDest, "sons"),
   );
+  const copiedImg = copyDirIfExists(
+    path.join(ref2Dir, "img"),
+    path.join(assetDest, "img"),
+  );
 
   console.log("Importação concluída:", catalog.stats);
   console.log(
-    `Assets sincronizados (gitignored): escudos=${copiedEscudos}, camisas=${copiedCamisas}, trofeus=${copiedTrofeus}, sons=${copiedSons}`,
+    `Assets sincronizados (gitignored): escudos=${copiedEscudos}, camisas=${copiedCamisas}, trofeus=${copiedTrofeus}, sons=${copiedSons}, img=${copiedImg}`,
   );
   console.log(`Catálogo salvo em: ${outPath}`);
 }

@@ -10,6 +10,7 @@ import {
 import type { GameSave, SaveWorldState, TransferOverride } from "@/domain/entities/save";
 import {
   createInitialStandings,
+  generateGroupedRoundRobinFixtures,
   generateKnockoutOpeningFixtures,
   generateRoundRobinFixtures,
   getSeasonDateRange,
@@ -35,6 +36,8 @@ export interface CreateSaveInput {
   readonly baseYear?: number;
   readonly seed?: number;
 }
+
+type RawClub = ImportedCatalog["clubs"][number];
 
 function toPlayerAttributes(raw: Record<string, string | number>): PlayerAttributes {
   if (raw.kind === "goalkeeper") {
@@ -65,11 +68,100 @@ function evenSlice<T>(items: readonly T[], targetCount: number): T[] {
   return even >= 4 ? items.slice(0, even) : [];
 }
 
+function rankClubsLikeBrasfoot(list: readonly RawClub[]): RawClub[] {
+  return [...list].sort(
+    (a, b) =>
+      (b.rawStrength ?? 0) - (a.rawStrength ?? 0) ||
+      (b.tierLevel ?? 0) - (a.tierLevel ?? 0) ||
+      a.name.localeCompare(b.name, "pt-BR"),
+  );
+}
+
+function buildClubAndPlayers(
+  rc: RawClub,
+  region: Region,
+  leagueId: string | null,
+  stateLeagueId: string | null,
+  baseYear: number,
+  startDate: string,
+  rng: ReturnType<typeof createSeededRng>,
+): { club: Club; clubPlayers: Player[] } {
+  const clubPlayers: Player[] = rc.players.map((rp) => ({
+    id: rp.id,
+    clubId: rc.id,
+    name: rp.name,
+    age: rp.age,
+    nationalityCode: rp.nationalityCode,
+    primaryPosition: rp.primaryPosition as Position,
+    secondaryPositions: rp.secondaryPositions as Position[],
+    preferredFoot: rp.preferredFoot,
+    attributes: toPlayerAttributes(rp.attributes),
+    overall: rp.overall,
+    potential: rp.potential,
+    playStyles: rp.playStyles as PlayStyle[],
+    marketValue: rp.marketValue,
+    wage: rp.wage,
+    contractEndDate: `${baseYear + rng.int(1, 4)}-12-31`,
+    releaseClauseDomestic: rp.marketValue * 2,
+    releaseClauseInternational: rp.marketValue * 3,
+    morale: 76,
+    stamina: 100,
+    injuredUntil: null,
+    suspendedMatches: 0,
+    isYouth: false,
+    isStarter: rp.isStarter,
+    seasonsAtClub: rng.int(1, 3),
+    seasonStats: createEmptySeasonStats(),
+    loanFromClubId: null,
+  }));
+  const starters = selectBestStarters(clubPlayers, "4-3-3", startDate);
+  const monthlyWageBill = clubPlayers.reduce((sum, p) => sum + p.wage, 0);
+
+  return {
+    club: {
+      id: rc.id,
+      regionId: region.id,
+      leagueId,
+      stateLeagueId,
+      stateCode: rc.stateCode ?? null,
+      slug: rc.slug,
+      assetKey: rc.assetKey ?? rc.slug,
+      name: rc.name,
+      primaryColor: rc.primaryColor,
+      secondaryColor: rc.secondaryColor,
+      stadiumName: rc.stadiumName,
+      stadiumCapacity: rc.stadiumCapacity,
+      stadiumNamingRights: null,
+      pitchCondition: 95,
+      coachName: rc.coachName,
+      reputation: rc.reputation,
+      youthLevel: Math.max(40, Math.min(95, rc.reputation)),
+      cohesion: 68,
+      finances: {
+        balance: Math.round(1_200_000 + rc.reputation * 380_000),
+        totalDebt: 0,
+        monthlyWageBill,
+        missedPayments: 0,
+        transferbanUntil: null,
+        ffpPointsDeducted: 0,
+      },
+      tactics: {
+        formation: "4-3-3",
+        mentality: "balanced",
+        starterIds: starters.map((s) => s.id),
+        captainId: starters[0]?.id ?? null,
+      },
+    },
+    clubPlayers,
+  };
+}
+
 /**
- * Builds a complete, sanity-checked GameSave from the imported catalog.
- * - Classic mode activates only selectedCountryCodes (always including user club's country).
- * - Realistic mode activates ALL 44 countries under the hood (FIFA-style).
- * Always creates National Cups, State Cup (Brazil), and Continental Cups (Libertadores / Champions).
+ * Builds a complete GameSave respecting ALL real rules from _referencias-2:
+ * - Exact club ranking by rawStrength (c) -> tierLevel (n) -> name.
+ * - Full national divisions from .cfg for user's country & Brazil (Série A 20, B 20, C 20, D 96).
+ * - Clubs below the lowest national division (e.g. Juventus-SP) remain leagueId: null
+ *   and compete in their EXACT state tier from brasil-2026.properties (Paulistão A2!).
  */
 export function createSaveFromCatalog(
   catalog: ImportedCatalog,
@@ -91,12 +183,14 @@ export function createSaveFromCatalog(
   const regions: Region[] = [];
   const leagues: League[] = [];
   const seasons: Season[] = [];
-  const clubs: Club[] = [];
+  const clubMap = new Map<string, Club>();
   const players: Player[] = [];
   const fixtures: Fixture[] = [];
 
-  const clubsByCountry = new Map<string, ImportedCatalog["clubs"]>();
+  const clubsByCountry = new Map<string, RawClub[]>();
+  const clubByAssetKey = new Map<string, RawClub>();
   for (const c of catalog.clubs) {
+    clubByAssetKey.set((c.assetKey ?? c.slug).toLowerCase(), c);
     if (!activeCodeSet.has(c.countryCode)) continue;
     const arr = clubsByCountry.get(c.countryCode) ?? [];
     arr.push(c);
@@ -107,11 +201,12 @@ export function createSaveFromCatalog(
   const uefaPool: string[] = [];
   const regionByCode = new Map<string, Region>();
 
+  // Determine which Brazilian state(s) to instantiate with full tiers from brasil-2026.properties
+  const userStateCode = userCatalogClub.countryCode === "BRA" ? (userCatalogClub.stateCode ?? "SP") : "SP";
+
   for (const rawRegion of catalog.regions) {
     if (!activeCodeSet.has(rawRegion.countryCode)) continue;
-    const countryClubs = [...(clubsByCountry.get(rawRegion.countryCode) ?? [])].sort(
-      (a, b) => b.reputation - a.reputation,
-    );
+    const countryClubs = rankClubsLikeBrasfoot(clubsByCountry.get(rawRegion.countryCode) ?? []);
     if (countryClubs.length < 4) continue;
 
     const region: Region = {
@@ -126,146 +221,72 @@ export function createSaveFromCatalog(
     regions.push(region);
     regionByCode.set(region.countryCode, region);
 
-    const isPrimary =
-      rawRegion.countryCode === userCatalogClub.countryCode ||
-      ["BRA", "ING", "ESP", "ITA", "ALE", "FRA", "POR", "ARG"].includes(rawRegion.countryCode);
-    const maxDivisions = input.gameMode === "classic" || rawRegion.countryCode === userCatalogClub.countryCode ? 2 : isPrimary ? 2 : 1;
-    const maxDivSize = input.gameMode === "realistic" && !isPrimary ? 8 : isPrimary ? 16 : 12;
-
-    const div1Size = evenSlice(countryClubs, maxDivSize).length;
-    if (div1Size < 4) continue;
-
-    const div1Raw = countryClubs.slice(0, div1Size);
-    const remaining = countryClubs.slice(div1Size);
-    const div2Size = maxDivisions >= 2 ? evenSlice(remaining, Math.min(maxDivSize, remaining.length)).length : 0;
-    const div2Raw = div2Size >= 4 ? remaining.slice(0, div2Size) : [];
-
-    // Guarantee user's chosen club is included inside its country's active divisions
-    if (rawRegion.countryCode === userCatalogClub.countryCode) {
-      const inDiv1 = div1Raw.some((c) => c.id === userCatalogClub.id);
-      const inDiv2 = div2Raw.some((c) => c.id === userCatalogClub.id);
-      if (!inDiv1 && !inDiv2) {
-        if (div2Raw.length >= 4) div2Raw[div2Raw.length - 1] = userCatalogClub;
-        else div1Raw[div1Raw.length - 1] = userCatalogClub;
-      }
-    }
-
+    const isUserCountry = rawRegion.countryCode === userCatalogClub.countryCode;
+    const isBrazil = rawRegion.countryCode === "BRA";
+    const isMajor = ["BRA", "ING", "ESP", "ITA", "ALE", "FRA", "POR", "ARG"].includes(rawRegion.countryCode);
     const rawCfg = catalog.leagues
       .filter((l) => l.countryCode === rawRegion.countryCode)
       .sort((a, b) => a.division - b.division);
     const range = getSeasonDateRange(region.calendarType, baseYear);
 
-    const divDefs: Array<{ division: number; rawClubs: typeof div1Raw; name: string; promoted: number; relegated: number }> = [
-      {
-        division: 1,
-        rawClubs: div1Raw,
-        name: rawCfg[0]?.name ?? `${region.name} Série A`,
-        promoted: 0,
-        relegated: div2Raw.length >= 4 ? 2 : 0,
-      },
-    ];
-    if (div2Raw.length >= 4) {
-      divDefs.push({
-        division: 2,
-        rawClubs: div2Raw,
-        name: rawCfg[1]?.name ?? `${region.name} Série B`,
-        promoted: 2,
-        relegated: 0,
-      });
-    }
+    const useFullCfg = isUserCountry || isBrazil;
+    const cfgList = useFullCfg
+      ? rawCfg
+      : rawCfg.slice(0, input.gameMode === "classic" || isMajor ? 2 : 1);
 
+    let cursor = 0;
     const regionClubIds: string[] = [];
-    for (const def of divDefs) {
+
+    for (const cfg of cfgList) {
+      const remaining = countryClubs.slice(cursor);
+      const targetSize = useFullCfg
+        ? cfg.clubCount
+        : Math.min(cfg.clubCount, input.gameMode === "realistic" && !isMajor ? 8 : 16);
+      const chosen = evenSlice(remaining, targetSize);
+      if (chosen.length < 4) break;
+      cursor += chosen.length;
+
+      const groupCount =
+        cfg.groupCount && cfg.groupCount > 1 && chosen.length / cfg.groupCount >= 4
+          ? cfg.groupCount
+          : chosen.length > 24
+            ? Math.max(2, Math.floor(chosen.length / 8))
+            : 0;
+
       const league: League = {
         id: rng.uuid(),
         regionId: region.id,
-        name: def.name,
+        name: cfg.name,
         competitionType: "league",
-        division: def.division,
-        clubCount: def.rawClubs.length,
-        promotedCount: def.promoted,
-        relegatedCount: def.relegated,
-        doubleRoundRobin: true,
+        division: cfg.division,
+        clubCount: chosen.length,
+        promotedCount: cfg.division > 1 ? Math.max(2, rawCfg[cfg.division - 2]?.relegatedCount ?? 2) : 0,
+        relegatedCount: cfg.division < cfgList.length ? cfg.relegatedCount : 0,
+        doubleRoundRobin: cfg.doubleRoundRobin,
         stateCode: null,
         seasonStartMonth: region.calendarType === "annual" ? 1 : 8,
         seasonEndMonth: region.calendarType === "annual" ? 12 : 5,
+        tier: cfg.division,
+        groupCount,
+        knockoutCount: cfg.knockoutCount ?? 0,
+        ruleLabel:
+          groupCount > 1
+            ? `${chosen.length} clubes · ${groupCount} grupos`
+            : `${chosen.length} clubes · ${cfg.doubleRoundRobin ? "Turno e returno" : "Turno único"}`,
       };
       leagues.push(league);
 
       const divClubIds: string[] = [];
-      for (const rc of def.rawClubs) {
+      for (const rc of chosen) {
         divClubIds.push(rc.id);
         regionClubIds.push(rc.id);
-        if (def.division === 1 && divClubIds.length <= 4) {
+        if (cfg.division === 1 && divClubIds.length <= 4) {
           if (region.confederation === "CONMEBOL") conmebolPool.push(rc.id);
           if (region.confederation === "UEFA") uefaPool.push(rc.id);
         }
-
-        const clubPlayers: Player[] = rc.players.map((rp) => ({
-          id: rp.id,
-          clubId: rc.id,
-          name: rp.name,
-          age: rp.age,
-          nationalityCode: rp.nationalityCode,
-          primaryPosition: rp.primaryPosition as Position,
-          secondaryPositions: rp.secondaryPositions as Position[],
-          preferredFoot: rp.preferredFoot,
-          attributes: toPlayerAttributes(rp.attributes),
-          overall: rp.overall,
-          potential: rp.potential,
-          playStyles: rp.playStyles as PlayStyle[],
-          marketValue: rp.marketValue,
-          wage: rp.wage,
-          contractEndDate: `${baseYear + rng.int(1, 4)}-12-31`,
-          releaseClauseDomestic: rp.marketValue * 2,
-          releaseClauseInternational: rp.marketValue * 3,
-          morale: 76,
-          stamina: 100,
-          injuredUntil: null,
-          suspendedMatches: 0,
-          isYouth: false,
-          isStarter: rp.isStarter,
-          seasonsAtClub: rng.int(1, 3),
-          seasonStats: createEmptySeasonStats(),
-          loanFromClubId: null,
-        }));
-        const starters = selectBestStarters(clubPlayers, "4-3-3", range.startDate);
-        const monthlyWageBill = clubPlayers.reduce((sum, p) => sum + p.wage, 0);
-
-        clubs.push({
-          id: rc.id,
-          regionId: region.id,
-          leagueId: league.id,
-          stateCode: rawRegion.countryCode === "BRA" ? "SP" : null,
-          slug: rc.slug,
-          assetKey: rc.assetKey ?? rc.slug,
-          name: rc.name,
-          primaryColor: rc.primaryColor,
-          secondaryColor: rc.secondaryColor,
-          stadiumName: rc.stadiumName,
-          stadiumCapacity: rc.stadiumCapacity,
-          stadiumNamingRights: null,
-          pitchCondition: 95,
-          coachName: rc.coachName,
-          reputation: rc.reputation,
-          youthLevel: Math.max(40, Math.min(95, rc.reputation)),
-          cohesion: 68,
-          finances: {
-            balance: Math.round(2_000_000 + rc.reputation * 350_000),
-            totalDebt: 0,
-            monthlyWageBill,
-            missedPayments: 0,
-            transferbanUntil: null,
-            ffpPointsDeducted: 0,
-          },
-          tactics: {
-            formation: "4-3-3",
-            mentality: "balanced",
-            starterIds: starters.map((s) => s.id),
-            captainId: starters[0]?.id ?? null,
-          },
-        });
-        players.push(...clubPlayers);
+        const built = buildClubAndPlayers(rc, region, league.id, null, baseYear, range.startDate, rng);
+        clubMap.set(rc.id, built.club);
+        players.push(...built.clubPlayers);
       }
 
       const seasonId = rng.uuid();
@@ -280,74 +301,133 @@ export function createSaveFromCatalog(
         championClubId: null,
         standings: createInitialStandings(divClubIds),
       });
-      fixtures.push(...generateRoundRobinFixtures(league, seasonId, divClubIds, range.startDate, range.endDate, rng));
+
+      const leagueFixtures =
+        groupCount > 1
+          ? generateGroupedRoundRobinFixtures(league, seasonId, divClubIds, groupCount, range.startDate, range.endDate, rng)
+          : generateRoundRobinFixtures(league, seasonId, divClubIds, range.startDate, range.endDate, rng);
+      fixtures.push(...leagueFixtures);
+    }
+
+    // Brazil State Championship tiers from brasil-2026.properties (EXACT members & rules!)
+    if (isBrazil) {
+      const stateDefs = catalog.stateCompetitions
+        .filter((s) => s.stateCode === userStateCode)
+        .sort((a, b) => a.tier - b.tier);
+
+      for (const st of stateDefs) {
+        const assetKeys = st.memberAssetKeys.length > 0 ? st.memberAssetKeys : st.memberSlugs;
+        const memberClubs: RawClub[] = [];
+        const seenMembers = new Set<string>();
+        for (const key of assetKeys) {
+          const found = clubByAssetKey.get(key.toLowerCase());
+          if (found && !seenMembers.has(found.id)) {
+            seenMembers.add(found.id);
+            memberClubs.push(found);
+          }
+        }
+        const validMembers = evenSlice(memberClubs, memberClubs.length);
+        if (validMembers.length < 4) continue;
+
+        const stateLeague: League = {
+          id: rng.uuid(),
+          regionId: region.id,
+          name: st.name,
+          competitionType: "state_cup",
+          division: st.tier,
+          tier: st.tier,
+          clubCount: validMembers.length,
+          promotedCount: st.tier > 1 ? Math.max(2, stateDefs[st.tier - 2]?.relegatedCount ?? 2) : 0,
+          relegatedCount: st.relegatedCount,
+          doubleRoundRobin: st.turns === 2,
+          stateCode: st.stateCode,
+          seasonStartMonth: 1,
+          seasonEndMonth: 4,
+          groupCount: st.groups,
+          qualifyCount: st.qualifyCount,
+          ruleLabel: st.label,
+        };
+        leagues.push(stateLeague);
+
+        const stateMemberIds: string[] = [];
+        for (const rc of validMembers) {
+          stateMemberIds.push(rc.id);
+          const existing = clubMap.get(rc.id);
+          if (existing) {
+            clubMap.set(rc.id, { ...existing, stateLeagueId: stateLeague.id, stateCode: st.stateCode });
+          } else {
+            // Club WITHOUT national division (e.g. Juventus-SP in Paulistão A2!)
+            const built = buildClubAndPlayers(rc, region, null, stateLeague.id, baseYear, `${baseYear}-01-14`, rng);
+            clubMap.set(rc.id, built.club);
+            players.push(...built.clubPlayers);
+            regionClubIds.push(rc.id);
+          }
+        }
+
+        const stSeasonId = rng.uuid();
+        seasons.push({
+          id: stSeasonId,
+          leagueId: stateLeague.id,
+          seasonNumber: 1,
+          label: `${baseYear}`,
+          startDate: `${baseYear}-01-14`,
+          endDate: `${baseYear}-04-12`,
+          status: "active",
+          championClubId: null,
+          standings: createInitialStandings(stateMemberIds),
+        });
+
+        const stFixtures =
+          st.groups > 1 && validMembers.length / st.groups >= 4
+            ? generateGroupedRoundRobinFixtures(stateLeague, stSeasonId, stateMemberIds, st.groups, `${baseYear}-01-14`, `${baseYear}-04-12`, rng)
+            : generateRoundRobinFixtures(stateLeague, stSeasonId, stateMemberIds, `${baseYear}-01-14`, `${baseYear}-04-12`, rng);
+        fixtures.push(...stFixtures);
+      }
+    }
+
+    // Ensure user's chosen club is present even if from a country/state outside configured slices
+    if (isUserCountry && !clubMap.has(userCatalogClub.id)) {
+      const built = buildClubAndPlayers(userCatalogClub, region, null, null, baseYear, range.startDate, rng);
+      clubMap.set(userCatalogClub.id, built.club);
+      players.push(...built.clubPlayers);
+      regionClubIds.push(userCatalogClub.id);
     }
 
     // National Cup
-    const cupLeague: League = {
-      id: rng.uuid(),
-      regionId: region.id,
-      name: `Copa ${region.name}`,
-      competitionType: "national_cup",
-      division: 1,
-      clubCount: regionClubIds.length,
-      promotedCount: 0,
-      relegatedCount: 0,
-      doubleRoundRobin: false,
-      stateCode: null,
-      seasonStartMonth: region.calendarType === "annual" ? 2 : 9,
-      seasonEndMonth: region.calendarType === "annual" ? 11 : 5,
-    };
-    const cupSeasonId = rng.uuid();
-    leagues.push(cupLeague);
-    seasons.push({
-      id: cupSeasonId,
-      leagueId: cupLeague.id,
-      seasonNumber: 1,
-      label: range.label,
-      startDate: range.startDate,
-      endDate: range.endDate,
-      status: "active",
-      championClubId: null,
-      standings: createInitialStandings(regionClubIds),
-    });
-    fixtures.push(...generateKnockoutOpeningFixtures(cupLeague, cupSeasonId, regionClubIds, range.startDate, rng));
-
-    // State Championship for Brazil
-    if (rawRegion.countryCode === "BRA" && regionClubIds.length >= 8) {
-      const statePool = regionClubIds.slice(0, Math.min(16, regionClubIds.length));
-      const stateLeague: League = {
+    const cupPool = evenSlice(regionClubIds, 32);
+    if (cupPool.length >= 4) {
+      const cupLeague: League = {
         id: rng.uuid(),
         regionId: region.id,
-        name: "Campeonato Estadual",
-        competitionType: "state_cup",
+        name: `Copa ${region.name}`,
+        competitionType: "national_cup",
         division: 1,
-        clubCount: statePool.length,
+        clubCount: cupPool.length,
         promotedCount: 0,
         relegatedCount: 0,
         doubleRoundRobin: false,
-        stateCode: "SP",
-        seasonStartMonth: 1,
-        seasonEndMonth: 4,
+        stateCode: null,
+        seasonStartMonth: region.calendarType === "annual" ? 2 : 9,
+        seasonEndMonth: region.calendarType === "annual" ? 11 : 5,
       };
-      const stateSeasonId = rng.uuid();
-      leagues.push(stateLeague);
+      const cupSeasonId = rng.uuid();
+      leagues.push(cupLeague);
       seasons.push({
-        id: stateSeasonId,
-        leagueId: stateLeague.id,
+        id: cupSeasonId,
+        leagueId: cupLeague.id,
         seasonNumber: 1,
-        label: `${baseYear}`,
-        startDate: `${baseYear}-01-20`,
-        endDate: `${baseYear}-04-12`,
+        label: range.label,
+        startDate: range.startDate,
+        endDate: range.endDate,
         status: "active",
         championClubId: null,
-        standings: createInitialStandings(statePool),
+        standings: createInitialStandings(cupPool),
       });
-      fixtures.push(...generateKnockoutOpeningFixtures(stateLeague, stateSeasonId, statePool, `${baseYear}-01-20`, rng));
+      fixtures.push(...generateKnockoutOpeningFixtures(cupLeague, cupSeasonId, cupPool, range.startDate, rng));
     }
   }
 
-  // Continental Cups (Libertadores & Champions League)
+  // Continental Cups
   const addContinental = (name: string, pool: readonly string[], anchorRegion: Region | undefined): void => {
     const participants = evenSlice(pool, 16);
     if (participants.length < 4 || !anchorRegion) return;
@@ -385,10 +465,18 @@ export function createSaveFromCatalog(
   addContinental("Copa Libertadores", conmebolPool, regionByCode.get("BRA") ?? regions.find((r) => r.confederation === "CONMEBOL"));
   addContinental("UEFA Champions League", uefaPool, regionByCode.get("ING") ?? regions.find((r) => r.confederation === "UEFA"));
 
-  // Apply manual transfer overrides from the Transfer Manager screen
+  const clubs = [...clubMap.values()];
   const validClubIds = new Set(clubs.map((c) => c.id));
   const safeOverrides = overrides.filter((o) => o.toClubId === null || validClubIds.has(o.toClubId));
   const patchedPlayers = applyTransferOverrides(players, safeOverrides);
+
+  const userClubFinal = clubMap.get(userCatalogClub.id);
+  const userStateName = userClubFinal?.stateLeagueId
+    ? leagues.find((l) => l.id === userClubFinal.stateLeagueId)?.name
+    : undefined;
+  const userNatName = userClubFinal?.leagueId
+    ? leagues.find((l) => l.id === userClubFinal.leagueId)?.name
+    : undefined;
 
   const world: SaveWorldState = {
     regions,
@@ -410,13 +498,14 @@ export function createSaveFromCatalog(
         publishedDate: `${baseYear}-01-10`,
         category: "season_transition",
         title: `Carreira iniciada no ${userCatalogClub.name}!`,
-        body:
-          input.gameMode === "realistic"
-            ? `Modo Realista ativo com ${regions.length} países e todas as copas rodando em paralelo.`
-            : `Modo Clássico ativo com ${regions.length} país(es) selecionado(s). Boa temporada!`,
+        body: userNatName
+          ? `Disputando ${userNatName}${userStateName ? ` e ${userStateName}` : ""}.`
+          : `Disputando ${userStateName ?? "competição estadual"} (Sem Divisão Nacional — busque vaga na Série D!).`,
         relatedClubId: userCatalogClub.id,
       },
     ],
+    scoutMissions: [],
+    scoutedPlayerIds: [],
   };
 
   for (const region of regions) {
@@ -442,4 +531,3 @@ export function createSaveFromCatalog(
     world,
   };
 }
-
