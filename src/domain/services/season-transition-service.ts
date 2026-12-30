@@ -1,0 +1,368 @@
+import type { NewsHeadline } from "@/domain/entities/award";
+import type { Club } from "@/domain/entities/club";
+import type { Region, Season } from "@/domain/entities/competition";
+import type { Fixture } from "@/domain/entities/fixture";
+import {
+  createEmptySeasonStats,
+  type Player,
+  type PlayerHistorySnapshot,
+} from "@/domain/entities/player";
+import type { SaveWorldState } from "@/domain/entities/save";
+import {
+  createInitialStandings,
+  generateKnockoutOpeningFixtures,
+  generateRoundRobinFixtures,
+  getSeasonDateRange,
+  sortStandings,
+} from "@/domain/services/calendar-scheduler";
+import {
+  calculateMarketValue,
+  calculateMonthlyWage,
+  calculateOverall,
+} from "@/domain/services/overall-calculator";
+import { clamp, isValidUuid, type SeededRng } from "@/domain/services/seeded-rng";
+import type { Position } from "@/domain/types/enums";
+
+export interface SanityCheckResult {
+  readonly ok: boolean;
+  readonly errors: readonly string[];
+}
+
+export function runSeasonSanityCheck(
+  world: SaveWorldState,
+  regionId: string,
+): SanityCheckResult {
+  const errors: string[] = [];
+  const regionLeagues = world.leagues.filter(
+    (l) => l.regionId === regionId && l.competitionType === "league",
+  );
+  const seenClubsInRegion = new Set<string>();
+
+  for (const league of regionLeagues) {
+    const clubsInLeague = world.clubs.filter((c) => c.leagueId === league.id);
+    if (clubsInLeague.length !== league.clubCount) {
+      errors.push(
+        `Liga "${league.name}" deveria ter ${league.clubCount} clubes, mas possui ${clubsInLeague.length}.`,
+      );
+    }
+    if (clubsInLeague.length % 2 !== 0) {
+      errors.push(`Liga "${league.name}" possui número ímpar de clubes (${clubsInLeague.length}).`);
+    }
+    for (const club of clubsInLeague) {
+      if (!isValidUuid(club.id)) {
+        errors.push(`Clube "${club.name}" possui ID inválido: ${club.id}.`);
+      }
+      if (seenClubsInRegion.has(club.id)) {
+        errors.push(`Clube duplicado em duas divisões nacionais: "${club.name}" (${club.id}).`);
+      }
+      seenClubsInRegion.add(club.id);
+    }
+  }
+
+  const validClubIds = new Set(world.clubs.map((c) => c.id));
+  for (const player of world.players) {
+    if (!isValidUuid(player.id)) {
+      errors.push(`Jogador "${player.name}" possui UUID inválido: ${player.id}.`);
+    }
+    if (player.clubId !== null && !validClubIds.has(player.clubId)) {
+      errors.push(`Jogador órfão "${player.name}" referencia clubId inexistente ${player.clubId}.`);
+    }
+  }
+
+  for (const fixture of world.fixtures) {
+    if (!validClubIds.has(fixture.homeClubId) || !validClubIds.has(fixture.awayClubId)) {
+      errors.push(`Partida órfã ${fixture.id} referencia clube inexistente.`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+function generateRegen(
+  club: Club,
+  nationalityCode: string,
+  position: Position,
+  currentYear: number,
+  rng: SeededRng,
+): Player {
+  const base = clamp(Math.round(48 + club.youthLevel * 0.22 + rng.int(-5, 6)), 42, 74);
+  const potential = clamp(base + rng.int(10, 26), base + 4, 95);
+  const attrs =
+    position === "GOL"
+      ? ({
+          kind: "goalkeeper",
+          diving: clamp(base + rng.int(-3, 4), 35, 90),
+          handling: clamp(base + rng.int(-3, 4), 35, 90),
+          kicking: clamp(base + rng.int(-5, 4), 35, 90),
+          reflexes: clamp(base + rng.int(-2, 5), 35, 90),
+          speed: clamp(base + rng.int(-8, 3), 30, 85),
+          positioning: clamp(base + rng.int(-4, 4), 35, 90),
+        } as const)
+      : ({
+          kind: "outfield",
+          pace: clamp(base + rng.int(-4, 8), 35, 92),
+          shooting: clamp(base + rng.int(-8, 6), 30, 90),
+          passing: clamp(base + rng.int(-6, 6), 30, 90),
+          dribbling: clamp(base + rng.int(-6, 7), 30, 90),
+          defending: clamp(base + rng.int(-8, 6), 30, 90),
+          physical: clamp(base + rng.int(-6, 5), 30, 90),
+        } as const);
+
+  const overall = calculateOverall(position, attrs);
+  const age = rng.int(17, 19);
+  const firstNames = ["Lucas", "Mateus", "Gabriel", "Rafael", "Pedro", "Enzo", "Arthur", "Thiago", "Bruno", "Caio"];
+  const lastNames = ["Silva", "Santos", "Oliveira", "Costa", "Pereira", "Almeida", "Gomes", "Ribeiro", "Mendes", "Souza"];
+
+  return {
+    id: rng.uuid(),
+    clubId: club.id,
+    name: `${rng.pick(firstNames)} ${rng.pick(lastNames)}`,
+    age,
+    nationalityCode,
+    primaryPosition: position,
+    secondaryPositions: [],
+    preferredFoot: rng.chance(0.25) ? "left" : "right",
+    attributes: attrs,
+    overall,
+    potential,
+    playStyles: [],
+    marketValue: calculateMarketValue(overall, age, potential, club.reputation),
+    wage: calculateMonthlyWage(overall, club.reputation),
+    contractEndDate: `${currentYear + 4}-12-31`,
+    releaseClauseDomestic: null,
+    releaseClauseInternational: null,
+    morale: 78,
+    stamina: 100,
+    injuredUntil: null,
+    suspendedMatches: 0,
+    isYouth: false,
+    isStarter: false,
+    seasonsAtClub: 0,
+    seasonStats: createEmptySeasonStats(),
+    loanFromClubId: null,
+  };
+}
+
+export interface RegionalTransitionResult {
+  readonly world: SaveWorldState;
+  readonly sanity: SanityCheckResult;
+  readonly news: readonly NewsHeadline[];
+}
+
+export function transitionRegionSeason(
+  world: SaveWorldState,
+  region: Region,
+  nextYear: number,
+  currentDate: string,
+  rng: SeededRng,
+): RegionalTransitionResult {
+  const snapshot = world;
+  const nationalLeagues = world.leagues
+    .filter((l) => l.regionId === region.id && l.competitionType === "league")
+    .sort((a, b) => a.division - b.division);
+
+  const clubMap = new Map(world.clubs.map((c) => [c.id, c]));
+  const updatedSeasons: Season[] = [];
+  const nextFixtures: Fixture[] = [...world.fixtures];
+  const news: NewsHeadline[] = [];
+  const clubLeagueChanges = new Map<string, string>();
+  const regionClubIds = new Set(world.clubs.filter((c) => c.regionId === region.id).map((c) => c.id));
+
+  // Map active seasons for quick lookup
+  const activeSeasonByLeague = new Map<string, Season>();
+  for (const s of world.seasons) {
+    if (s.status === "active") activeSeasonByLeague.set(s.leagueId, s);
+  }
+
+  // Promote and relegate between consecutive divisions
+  for (let i = 0; i < nationalLeagues.length - 1; i++) {
+    const upper = nationalLeagues[i];
+    const lower = nationalLeagues[i + 1];
+    if (!upper || !lower) continue;
+    const upperSeason = activeSeasonByLeague.get(upper.id);
+    const lowerSeason = activeSeasonByLeague.get(lower.id);
+    if (!upperSeason || !lowerSeason) continue;
+
+    const swapCount = Math.min(upper.relegatedCount, lower.promotedCount);
+    if (swapCount <= 0) continue;
+
+    const upperSorted = sortStandings(upperSeason.standings);
+    const lowerSorted = sortStandings(lowerSeason.standings);
+    const relegated = upperSorted.slice(-swapCount);
+    const promoted = lowerSorted.slice(0, swapCount);
+
+    for (const row of relegated) clubLeagueChanges.set(row.clubId, lower.id);
+    for (const row of promoted) clubLeagueChanges.set(row.clubId, upper.id);
+  }
+
+  for (const [clubId, newLeagueId] of clubLeagueChanges.entries()) {
+    const club = clubMap.get(clubId);
+    if (club) clubMap.set(clubId, { ...club, leagueId: newLeagueId });
+  }
+
+  // Close old seasons & spawn next season for all competitions in this region
+  const regionLeaguesAll = world.leagues.filter((l) => l.regionId === region.id);
+  const regionLeagueIds = new Set(regionLeaguesAll.map((l) => l.id));
+
+  for (const season of world.seasons) {
+    if (!regionLeagueIds.has(season.leagueId)) {
+      updatedSeasons.push(season);
+      continue;
+    }
+    if (season.status === "active") {
+      const sorted = sortStandings(season.standings);
+      updatedSeasons.push({
+        ...season,
+        status: "completed",
+        championClubId: sorted[0]?.clubId ?? season.championClubId,
+      });
+    } else {
+      updatedSeasons.push(season);
+    }
+  }
+
+  const range = getSeasonDateRange(region.calendarType, nextYear);
+  for (const league of regionLeaguesAll) {
+    const prev = activeSeasonByLeague.get(league.id);
+    const nextNumber = (prev?.seasonNumber ?? 0) + 1;
+    const seasonId = rng.uuid();
+    const clubsInLeague = [...clubMap.values()].filter((c) => c.leagueId === league.id);
+    const participantIds =
+      league.competitionType === "league"
+        ? clubsInLeague.map((c) => c.id)
+        : [...clubMap.values()].filter((c) => c.regionId === region.id).map((c) => c.id);
+
+    updatedSeasons.push({
+      id: seasonId,
+      leagueId: league.id,
+      seasonNumber: nextNumber,
+      label: range.label,
+      startDate: range.startDate,
+      endDate: range.endDate,
+      status: "active",
+      championClubId: null,
+      standings: createInitialStandings(participantIds),
+    });
+
+    const newFixtures =
+      league.competitionType === "league"
+        ? generateRoundRobinFixtures(league, seasonId, participantIds, range.startDate, range.endDate, rng)
+        : generateKnockoutOpeningFixtures(league, seasonId, participantIds, range.startDate, rng);
+    nextFixtures.push(...newFixtures);
+  }
+
+  // Age players, evolve stats, retire veterans, add regens, record history snapshots
+  const nextPlayers: Player[] = [];
+  const nextHistory: PlayerHistorySnapshot[] = [...world.playerHistory];
+  const squadCounts = new Map<string, number>();
+
+  for (const player of world.players) {
+    if (!player.clubId || !regionClubIds.has(player.clubId)) {
+      nextPlayers.push(player);
+      continue;
+    }
+
+    const age = player.age + 1;
+    const retireChance = age >= 38 ? 0.85 : age >= 35 ? 0.35 : age >= 33 ? 0.1 : 0;
+    if (rng.chance(retireChance)) continue;
+
+    const playedRatio = clamp(player.seasonStats.minutesPlayed / 1800, 0, 1);
+    const growth =
+      age <= 22
+        ? Math.round((player.potential > player.overall ? 1 : 0) + playedRatio * 2.2)
+        : age <= 26
+          ? Math.round(playedRatio * 0.8)
+          : age >= 31
+            ? -rng.int(1, 2)
+            : 0;
+
+    const bump = (v: number): number => clamp(v + growth, 30, 99);
+    const nextAttrs =
+      player.attributes.kind === "goalkeeper"
+        ? {
+            ...player.attributes,
+            diving: bump(player.attributes.diving),
+            handling: bump(player.attributes.handling),
+            kicking: bump(player.attributes.kicking),
+            reflexes: bump(player.attributes.reflexes),
+            speed: bump(player.attributes.speed),
+            positioning: bump(player.attributes.positioning),
+          }
+        : {
+            ...player.attributes,
+            pace: bump(player.attributes.pace),
+            shooting: bump(player.attributes.shooting),
+            passing: bump(player.attributes.passing),
+            dribbling: bump(player.attributes.dribbling),
+            defending: bump(player.attributes.defending),
+            physical: bump(player.attributes.physical),
+          };
+
+    const nextOverall = calculateOverall(player.primaryPosition, nextAttrs);
+    const club = clubMap.get(player.clubId);
+    const marketValue = calculateMarketValue(nextOverall, age, player.potential, club?.reputation ?? 50);
+
+    nextHistory.push({
+      id: rng.uuid(),
+      playerId: player.id,
+      recordedDate: currentDate,
+      overall: nextOverall,
+      marketValue,
+    });
+
+    nextPlayers.push({
+      ...player,
+      age,
+      attributes: nextAttrs,
+      overall: nextOverall,
+      marketValue,
+      wage: calculateMonthlyWage(nextOverall, club?.reputation ?? 50),
+      stamina: 100,
+      injuredUntil: null,
+      suspendedMatches: 0,
+      seasonsAtClub: player.seasonsAtClub + 1,
+      seasonStats: createEmptySeasonStats(),
+    });
+    squadCounts.set(player.clubId, (squadCounts.get(player.clubId) ?? 0) + 1);
+  }
+
+  // Ensure every club in this region maintains at least 16 players via youth academy regens
+  for (const club of clubMap.values()) {
+    if (club.regionId !== region.id) continue;
+    const count = squadCounts.get(club.id) ?? 0;
+    const needed = Math.max(0, 16 - count);
+    const positions: readonly Position[] = ["GOL", "ZAG", "LD", "LE", "VOL", "MC", "MEI", "PD", "PE", "ATA"];
+    for (let i = 0; i < needed; i++) {
+      const pos = i === 0 && count < 2 ? "GOL" : rng.pick(positions);
+      nextPlayers.push(generateRegen(club, region.countryCode, pos, nextYear, rng));
+    }
+    // Recover pitch slightly during off-season
+    clubMap.set(club.id, { ...club, pitchCondition: clamp(club.pitchCondition + 35, 0, 100) });
+  }
+
+  const nextWorld: SaveWorldState = {
+    ...world,
+    seasons: updatedSeasons,
+    clubs: [...clubMap.values()],
+    players: nextPlayers,
+    playerHistory: nextHistory,
+    fixtures: nextFixtures,
+  };
+
+  const sanity = runSeasonSanityCheck(nextWorld, region.id);
+  if (!sanity.ok) {
+    return { world: snapshot, sanity, news };
+  }
+
+  news.push({
+    id: rng.uuid(),
+    publishedDate: currentDate,
+    category: "season_transition",
+    title: `Nova temporada iniciada: ${region.name} (${range.label})`,
+    body: `Promoções, rebaixamentos e renovação de elencos concluídos com verificação de integridade aprovada.`,
+    relatedClubId: null,
+  });
+
+  return { world: nextWorld, sanity, news };
+}
+

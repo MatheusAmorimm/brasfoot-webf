@@ -1,2 +1,28 @@
+# Reference legacy datasets (never commit binaries)
 /_referencia
 /_referencias-2
+
+# Generated catalogs and synced reference assets
+/data/generated/
+/public/assets/ref/
+
+# Dependencies & build output
+/node_modules/
+/.next/
+/out/
+/coverage/
+/dist/
+
+# Environment & secrets
+.env
+.env*.local
+!.env.example
+
+# TypeScript incremental cache
+*.tsbuildinfo
+
+# Misc / logs
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

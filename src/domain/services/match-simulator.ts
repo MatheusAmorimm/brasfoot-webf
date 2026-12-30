@@ -1,0 +1,335 @@
+import type { Club } from "@/domain/entities/club";
+import type {
+  Fixture,
+  MatchEvent,
+  MatchLog,
+  MatchWeatherSnapshot,
+} from "@/domain/entities/fixture";
+import type { Player } from "@/domain/entities/player";
+import {
+  calculateTeamChemistry,
+  selectBestStarters,
+} from "@/domain/services/chemistry-calculator";
+import { generateMatchWeather } from "@/domain/services/climate-engine";
+import { addDays, clamp, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
+import { WEATHER_LABELS_PT, type ClimateZone, type Hemisphere } from "@/domain/types/enums";
+
+export interface MatchSimulationInput {
+  readonly fixture: Fixture;
+  readonly homeClub: Club;
+  readonly awayClub: Club;
+  readonly homeSquad: readonly Player[];
+  readonly awaySquad: readonly Player[];
+  readonly climateZone: ClimateZone;
+  readonly hemisphere: Hemisphere;
+  readonly rng: SeededRng;
+}
+
+export interface PlayerMatchDelta {
+  readonly playerId: string;
+  readonly minutesPlayed: number;
+  readonly goals: number;
+  readonly assists: number;
+  readonly yellowCards: number;
+  readonly redCards: number;
+  readonly cleanSheet: boolean;
+  readonly goalsConceded: number;
+  readonly rating: number;
+  readonly staminaLoss: number;
+  readonly injuryUntil: string | null;
+  readonly bestGoalScore: number;
+}
+
+export interface MatchSimulationOutput {
+  readonly updatedFixture: Fixture;
+  readonly matchLog: MatchLog;
+  readonly weather: MatchWeatherSnapshot;
+  readonly playerDeltas: readonly PlayerMatchDelta[];
+  readonly homePitchWear: number;
+}
+
+function samplePoisson(lambda: number, rng: SeededRng): number {
+  const L = Math.exp(-Math.max(0.1, lambda));
+  let k = 0;
+  let p = 1;
+  do {
+    k += 1;
+    p *= rng.next();
+  } while (p > L && k < 10);
+  return k - 1;
+}
+
+function computeAttackRating(starters: readonly Player[], chemistry: number, pitchCondition: number): number {
+  if (starters.length === 0) return 55;
+  let ovrSum = 0;
+  let physicalBonus = 0;
+  let styleBonus = 0;
+  for (const p of starters) {
+    ovrSum += p.overall;
+    if (p.attributes.kind === "outfield") physicalBonus += p.attributes.physical * 0.02;
+    if (p.playStyles.includes("clinical_finisher") || p.playStyles.includes("playmaker")) {
+      styleBonus += 0.6;
+    }
+  }
+  const avg = ovrSum / starters.length;
+  const chemBonus = (chemistry - 50) * 0.08;
+  const pitchPenalty = pitchCondition < 60 ? (60 - pitchCondition) * 0.05 : 0;
+  return avg + chemBonus + physicalBonus * 0.08 + styleBonus - pitchPenalty;
+}
+
+function pickScorer(starters: readonly Player[], rng: SeededRng): Player | null {
+  const outfield = starters.filter((p) => p.primaryPosition !== "GOL");
+  if (outfield.length === 0) return starters[0] ?? null;
+  const weighted: Player[] = [];
+  for (const p of outfield) {
+    const weight =
+      p.primaryPosition === "ATA" || p.primaryPosition === "SA"
+        ? 5
+        : p.primaryPosition === "PD" || p.primaryPosition === "PE" || p.primaryPosition === "MEI"
+          ? 3
+          : p.primaryPosition === "MC" || p.primaryPosition === "MD" || p.primaryPosition === "ME"
+            ? 2
+            : 1;
+    for (let i = 0; i < weight; i++) weighted.push(p);
+  }
+  return rng.pick(weighted);
+}
+
+function pickAssister(starters: readonly Player[], scorerId: string | null, rng: SeededRng): Player | null {
+  const candidates = starters.filter((p) => p.id !== scorerId && p.primaryPosition !== "GOL");
+  if (candidates.length === 0) return null;
+  return rng.chance(0.72) ? rng.pick(candidates) : null;
+}
+
+export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutput {
+  const { fixture, homeClub, awayClub, homeSquad, awaySquad, climateZone, hemisphere, rng } = input;
+  const { month } = parseIsoDate(fixture.matchDate);
+  const weather = generateMatchWeather(climateZone, hemisphere, month, rng);
+
+  const homeStarters = selectBestStarters(homeSquad, homeClub.tactics.formation, fixture.matchDate);
+  const awayStarters = selectBestStarters(awaySquad, awayClub.tactics.formation, fixture.matchDate);
+  const homeChem = calculateTeamChemistry(homeClub, homeStarters);
+  const awayChem = calculateTeamChemistry(awayClub, awayStarters);
+
+  const homePower = computeAttackRating(homeStarters, homeChem, homeClub.pitchCondition);
+  const awayPower = computeAttackRating(awayStarters, awayChem, homeClub.pitchCondition);
+
+  const mentalityShift = (m: Club["tactics"]["mentality"]): number =>
+    m === "attacking" ? 0.14 : m === "defensive" ? -0.14 : 0;
+
+  const homeDiff = (homePower - awayPower) / 14;
+  const weatherNoise =
+    weather.modifiers.longShotBonus * 0.45 +
+    weather.modifiers.gkErrorDelta * 0.5 +
+    weather.modifiers.passAccuracyDelta * 0.3;
+
+  const homeXg = clamp(
+    1.38 + homeDiff + 0.24 + mentalityShift(homeClub.tactics.mentality) + weatherNoise,
+    0.25,
+    4.2,
+  );
+  const awayXg = clamp(
+    1.08 - homeDiff + mentalityShift(awayClub.tactics.mentality) + weatherNoise,
+    0.2,
+    3.8,
+  );
+
+  const homeGoals = samplePoisson(homeXg, rng);
+  const awayGoals = samplePoisson(awayXg, rng);
+
+  const events: MatchEvent[] = [];
+  if (weather.type !== "clear" && weather.type !== "cloudy") {
+    events.push({
+      minute: 1,
+      type: "weather_note",
+      clubId: null,
+      playerId: null,
+      secondaryPlayerId: null,
+      description: `Condição climática: ${WEATHER_LABELS_PT[weather.type]} (${weather.temperatureC}°C, vento ${weather.windKmh} km/h).`,
+    });
+  }
+
+  const goalsByPlayer = new Map<string, number>();
+  const assistsByPlayer = new Map<string, number>();
+  const yellowsByPlayer = new Map<string, number>();
+  const redsByPlayer = new Map<string, number>();
+  const bestGoalByPlayer = new Map<string, number>();
+
+  const registerGoals = (count: number, club: Club, starters: readonly Player[]): void => {
+    for (let i = 0; i < count; i++) {
+      const minute = rng.int(1, 90);
+      const scorer = pickScorer(starters, rng);
+      const assister = pickAssister(starters, scorer?.id ?? null, rng);
+      const puskasScore = clamp(
+        Number((4 + rng.next() * 5.2 + weather.modifiers.longShotBonus * 4).toFixed(2)),
+        1,
+        10,
+      );
+      if (scorer) {
+        goalsByPlayer.set(scorer.id, (goalsByPlayer.get(scorer.id) ?? 0) + 1);
+        const prev = bestGoalByPlayer.get(scorer.id) ?? 0;
+        if (puskasScore > prev) bestGoalByPlayer.set(scorer.id, puskasScore);
+      }
+      if (assister) {
+        assistsByPlayer.set(assister.id, (assistsByPlayer.get(assister.id) ?? 0) + 1);
+      }
+      events.push({
+        minute,
+        type: "goal",
+        clubId: club.id,
+        playerId: scorer?.id ?? null,
+        secondaryPlayerId: assister?.id ?? null,
+        description: assister
+          ? `GOL do ${club.name}! ${scorer?.name ?? "Atacante"} marca com assistência de ${assister.name}.`
+          : `GOL do ${club.name}! ${scorer?.name ?? "Atacante"} balança as redes!`,
+        puskasScore,
+      });
+    }
+  };
+
+  registerGoals(homeGoals, homeClub, homeStarters);
+  registerGoals(awayGoals, awayClub, awayStarters);
+
+  const registerCards = (club: Club, starters: readonly Player[]): void => {
+    const numYellows = rng.int(0, 3);
+    for (let i = 0; i < numYellows; i++) {
+      const p = starters.length > 0 ? rng.pick(starters) : null;
+      if (!p) continue;
+      yellowsByPlayer.set(p.id, (yellowsByPlayer.get(p.id) ?? 0) + 1);
+      events.push({
+        minute: rng.int(8, 89),
+        type: "yellow_card",
+        clubId: club.id,
+        playerId: p.id,
+        secondaryPlayerId: null,
+        description: `Cartão amarelo para ${p.name} (${club.name}).`,
+      });
+    }
+    if (rng.chance(0.06) && starters.length > 0) {
+      const p = rng.pick(starters);
+      redsByPlayer.set(p.id, 1);
+      events.push({
+        minute: rng.int(25, 88),
+        type: "red_card",
+        clubId: club.id,
+        playerId: p.id,
+        secondaryPlayerId: null,
+        description: `Cartão vermelho! ${p.name} (${club.name}) é expulso!`,
+      });
+    }
+  };
+
+  registerCards(homeClub, homeStarters);
+  registerCards(awayClub, awayStarters);
+
+  events.sort((a, b) => a.minute - b.minute);
+
+  const homePossession = clamp(Math.round(50 + (homePower - awayPower) * 1.4 + rng.int(-5, 5)), 30, 70);
+  const homeShots = Math.max(homeGoals + 2, Math.round(homeXg * 6 + rng.int(1, 5)));
+  const awayShots = Math.max(awayGoals + 2, Math.round(awayXg * 6 + rng.int(1, 5)));
+
+  const occupancy = clamp(0.42 + homeClub.reputation / 210 + (weather.type === "heavy_rain" ? -0.14 : 0), 0.2, 0.98);
+  const attendance = Math.round(homeClub.stadiumCapacity * occupancy);
+  const ticketPrice = Math.max(25, Math.round(25 + homeClub.reputation * 0.95));
+  const gateRevenue = attendance * ticketPrice;
+
+  const ratings: Record<string, number> = {};
+  const playerDeltas: PlayerMatchDelta[] = [];
+
+  const recordTeamDeltas = (
+    starters: readonly Player[],
+    goalsFor: number,
+    goalsAgainst: number,
+  ): void => {
+    const won = goalsFor > goalsAgainst;
+    const drew = goalsFor === goalsAgainst;
+    const resultDelta = won ? 0.5 : drew ? 0 : -0.4;
+    const injuryRisk = homeClub.pitchCondition < 55 ? 0.032 : 0.012;
+
+    for (const p of starters) {
+      const goals = goalsByPlayer.get(p.id) ?? 0;
+      const assists = assistsByPlayer.get(p.id) ?? 0;
+      const yellowCards = yellowsByPlayer.get(p.id) ?? 0;
+      const redCards = redsByPlayer.get(p.id) ?? 0;
+      const cleanSheet = p.primaryPosition === "GOL" && goalsAgainst === 0;
+      const rating = clamp(
+        Number(
+          (
+            6.3 +
+            resultDelta +
+            goals * 1.15 +
+            assists * 0.7 +
+            (cleanSheet ? 0.9 : 0) -
+            yellowCards * 0.25 -
+            redCards * 1.4 +
+            (rng.next() - 0.5) * 0.8
+          ).toFixed(2),
+        ),
+        3.5,
+        10,
+      );
+      ratings[p.id] = rating;
+      const staminaLoss = Math.round(rng.int(8, 16) * weather.modifiers.staminaDrainMultiplier);
+      const injured = rng.chance(injuryRisk);
+      const injuryUntil = injured ? addDays(fixture.matchDate, rng.int(7, 35)) : null;
+
+      if (injured) {
+        events.push({
+          minute: rng.int(15, 85),
+          type: "injury",
+          clubId: p.clubId,
+          playerId: p.id,
+          secondaryPlayerId: null,
+          description: `${p.name} sentiu lesão e precisou deixar o gramado.`,
+        });
+      }
+
+      playerDeltas.push({
+        playerId: p.id,
+        minutesPlayed: redCards > 0 ? rng.int(35, 78) : 90,
+        goals,
+        assists,
+        yellowCards,
+        redCards,
+        cleanSheet,
+        goalsConceded: p.primaryPosition === "GOL" ? goalsAgainst : 0,
+        rating,
+        staminaLoss,
+        injuryUntil,
+        bestGoalScore: bestGoalByPlayer.get(p.id) ?? 0,
+      });
+    }
+  };
+
+  recordTeamDeltas(homeStarters, homeGoals, awayGoals);
+  recordTeamDeltas(awayStarters, awayGoals, homeGoals);
+
+  const homePitchWear = weather.type === "heavy_rain" ? 7 : weather.type === "snow" ? 6 : weather.type === "rain" ? 4 : 2;
+
+  return {
+    updatedFixture: {
+      ...fixture,
+      homeGoals,
+      awayGoals,
+      weather,
+      status: "played",
+    },
+    matchLog: {
+      id: rng.uuid(),
+      fixtureId: fixture.id,
+      homeXg: Number(homeXg.toFixed(2)),
+      awayXg: Number(awayXg.toFixed(2)),
+      homePossession,
+      homeShots,
+      awayShots,
+      events,
+      playerRatings: ratings,
+      attendance,
+      gateRevenue,
+    },
+    weather,
+    playerDeltas,
+    homePitchWear,
+  };
+}
+

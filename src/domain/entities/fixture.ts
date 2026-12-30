@@ -1,0 +1,70 @@
+import type { TimeOfDay, WeatherType } from "@/domain/types/enums";
+
+export interface WeatherModifiers {
+  readonly ballSpeed: number; // e.g. 1.15 wet, 0.82 snow
+  readonly passAccuracyDelta: number; // negative reduces accuracy
+  readonly longShotBonus: number; // positive increases long shot danger
+  readonly gkErrorDelta: number; // positive increases GK mistakes
+  readonly staminaDrainMultiplier: number; // >1 drains faster (heat/heavy rain)
+  readonly physicalWeightMultiplier: number; // >1 favors FIS (snow/mud)
+  readonly crossAccuracyDelta: number; // negative reduces cross accuracy (wind)
+}
+
+export interface MatchWeatherSnapshot {
+  readonly type: WeatherType;
+  readonly temperatureC: number;
+  readonly windKmh: number;
+  readonly visibility: number; // 0-100
+  readonly timeOfDay: TimeOfDay;
+  readonly modifiers: WeatherModifiers;
+}
+
+export type MatchEventType =
+  | "goal"
+  | "yellow_card"
+  | "red_card"
+  | "injury"
+  | "substitution"
+  | "big_chance"
+  | "penalty_saved"
+  | "weather_note";
+
+export interface MatchEvent {
+  readonly minute: number;
+  readonly type: MatchEventType;
+  readonly clubId: string | null;
+  readonly playerId: string | null;
+  readonly secondaryPlayerId: string | null;
+  readonly description: string;
+  readonly puskasScore?: number;
+}
+
+export interface MatchLog {
+  readonly id: string;
+  readonly fixtureId: string;
+  readonly homeXg: number;
+  readonly awayXg: number;
+  readonly homePossession: number;
+  readonly homeShots: number;
+  readonly awayShots: number;
+  readonly events: readonly MatchEvent[];
+  readonly playerRatings: Readonly<Record<string, number>>;
+  readonly attendance: number;
+  readonly gateRevenue: number;
+}
+
+export interface Fixture {
+  readonly id: string;
+  readonly leagueId: string;
+  readonly seasonId: string;
+  readonly round: number;
+  readonly stage: string; // "regular", "round_of_16", "quarter", "semi", "final"
+  readonly matchDate: string; // YYYY-MM-DD
+  readonly homeClubId: string;
+  readonly awayClubId: string;
+  readonly homeGoals: number | null;
+  readonly awayGoals: number | null;
+  readonly weather: MatchWeatherSnapshot | null;
+  readonly status: "scheduled" | "played";
+}
+

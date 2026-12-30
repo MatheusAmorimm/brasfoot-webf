@@ -1,0 +1,57 @@
+import type {
+  CalendarType,
+  ClimateZone,
+  CompetitionType,
+  Confederation,
+  Hemisphere,
+} from "@/domain/types/enums";
+
+export interface Region {
+  readonly id: string;
+  readonly countryCode: string;
+  readonly name: string;
+  readonly confederation: Confederation;
+  readonly calendarType: CalendarType;
+  readonly climateZone: ClimateZone;
+  readonly hemisphere: Hemisphere;
+}
+
+export interface League {
+  readonly id: string;
+  readonly regionId: string;
+  readonly name: string;
+  readonly competitionType: CompetitionType;
+  readonly division: number;
+  readonly clubCount: number;
+  readonly promotedCount: number;
+  readonly relegatedCount: number;
+  readonly doubleRoundRobin: boolean;
+  readonly stateCode: string | null;
+  readonly seasonStartMonth: number; // 1-12
+  readonly seasonEndMonth: number; // 1-12
+}
+
+export interface StandingRow {
+  readonly clubId: string;
+  readonly played: number;
+  readonly won: number;
+  readonly drawn: number;
+  readonly lost: number;
+  readonly goalsFor: number;
+  readonly goalsAgainst: number;
+  readonly points: number;
+  readonly pointDeduction: number;
+}
+
+export interface Season {
+  readonly id: string;
+  readonly leagueId: string;
+  readonly seasonNumber: number;
+  readonly label: string;
+  readonly startDate: string; // YYYY-MM-DD
+  readonly endDate: string; // YYYY-MM-DD
+  readonly status: "upcoming" | "active" | "completed";
+  readonly championClubId: string | null;
+  readonly standings: readonly StandingRow[];
+}
+

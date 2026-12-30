@@ -4,13 +4,17 @@
 Jogo de gerenciamento de futebol para navegador focado em **leveza, simulação rápida e estabilidade na passagem de temporada**, inspirado na dinâmica clássica do Brasfoot, mas com gestão moderna, calendário fiel à vida real, premiações e motor gráfico 2D/2.5D leve com clima dinâmico.
 
 - **Referência de Dados:**
-  - `/_referencia`: estrutura base de times, ligas e elencos da instalação original do Brasfoot.
-  - `/_referencias-2`: base expandida contendo mais times, competições e ligas adicionais.
-  - *Regra de importação:* Ambas as pastas servem apenas para mapeamento de estrutura e consolidação de dados (sem uso de código legado Java). O parser deve mesclar e deduplicar clubes e competições por nome/região normalizados, gerando IDs UUID limpos.
-- **Frontend / Fullstack Web:** Next.js (App Router) + TypeScript (strict mode) + Tailwind CSS + Recharts (gráficos de evolução).
-- **Camada Gráfica da Partida:** HTML5 Canvas 2D (ou PixiJS) para renderização leve com texturas procedurais, sombras projetadas e sistema de partículas climáticas.
+  - `/_referencia/_referencias-2`: **fonte prioritária** (base expandida e mais atualizada de times, elencos, competições e ligas).
+  - `/_referencia`: fonte complementar (estrutura base original do Brasfoot usada para preencher eventuais clubes/ligas ausentes).
+  - *Regra de importação:* Ambas as pastas servem apenas para mapeamento de estrutura, consolidação de dados e sincronização local de assets (`escudos/`, `camisas/`, `trofeus/`, `sons/`) via script, sem uso de código legado Java e sem commitar arquivos binários de referência no Git. O parser deve priorizar `_referencias-2`, mesclar e deduplicar clubes/competições por nome e país normalizados, gerando IDs UUIDv5 determinísticos.
+- **Tela Gerencial de Transferências & Atualização de Base:**
+  - Interface dedicada para o usuário registrar manualmente novas transferências reais, dispensas/agentes livres, ajustes de elenco e contratos, mantendo o jogo atualizado mesmo após novas janelas do futebol real.
+  - As alterações manuais ficam persistidas como *overrides* (`catalog_transfer_overrides` no Supabase ou armazenamento local no modo visitante) e são aplicadas sobre o catálogo importado ao criar novos saves.
+- **Frontend / Fullstack Web:** Next.js (App Router) + TypeScript (strict mode) + Tailwind CSS + Recharts (gráficos de evolução). Foco inicial em **navegador desktop** (PWA e layout mobile aprimorados em fase posterior).
+- **Temas Visuais:** Suporte a múltiplos temas selecionáveis (Dark Moderno, Clássico Brasfoot e Light Limpo) via tokens CSS.
+- **Camada Gráfica da Partida:** HTML5 Canvas 2D leve com texturas procedurais, sombras projetadas e sistema de partículas climáticas integrado/alternável à tela de partida clássica.
 - **Estado & Simulação no Cliente:** Zustand + Web Workers (opcional, para não travar a UI na virada de temporada).
-- **Banco de Dados & Persistência:** **Supabase (PostgreSQL)** para saves na nuvem, autenticação, histórico de conquistas e banco de dados de elencos/ligas compartilháveis.
+- **Banco de Dados & Persistência:** **Supabase (PostgreSQL)** com RLS estrita para saves na nuvem, autenticação opcional (com **Modo Visitante / Guest** local seguro), histórico de conquistas e banco de dados de elencos/ligas compartilháveis.
 - **Arquitetura:** **Clean Architecture**, **Clean Code** e princípios **SOLID**:
   - `src/domain/`: Entidades, Value Objects, regras de negócio puras (cálculo de Overall, química, simulação de partida com física climática, calendário regional, premiações e transição de temporada) e interfaces de repositórios. Zero dependência de frameworks ou Supabase.
   - `src/application/`: Casos de uso (ex: `SimulateMatchdayUseCase`, `AdvanceSeasonUseCase`, `CalculateAwardsUseCase`, `NegotiateTransferUseCase`, `ScheduleStadiumEventUseCase`).
@@ -23,12 +27,14 @@ Jogo de gerenciamento de futebol para navegador focado em **leveza, simulação 
 O usuário escolhe o modo ao criar um novo save (configuração travada para aquele save):
 
 ### 2.1. Modo Padrão (Clássico Brasfoot)
+- O jogador **escolhe quais países/ligas ativar** ao criar o save (deixando o jogo ainda mais leve e rápido).
 - Economia simplificada (saldo único, bilheteria e premiação).
 - Mercado de transferências direto (pagou o valor, levou o jogador).
 - Contratos simples com renovação em 1 clique.
 - Foco total em velocidade de simulação e disputa rápida de temporadas.
 
 ### 2.2. Modo Realista (Gestão Profunda)
+- **Mundo Global Ativo:** Todos os 44 países/ligas e todas as copas rodam juntos em segundo plano (estilo FIFA), respeitando o calendário real de cada região.
 - **Sistema Bancário & Dívidas:** Empréstimos com bancos (prazos, taxas de juros e parcelas mensais) para cobrir fluxo de caixa ou contratar jogadores.
 - **Fair Play Financeiro & Punições:**
   - *Transferban:* Bloqueio de registro de novos jogadores por X janelas caso o clube atrase parcelas de transferências, salários ou empréstimos bancários.
@@ -53,6 +59,7 @@ O usuário escolhe o modo ao criar um novo save (configuração travada para aqu
 Cada liga segue o calendário real do seu país/confederação em uma linha do tempo global unificada:
 - **Calendário Anual (ex: Brasil, América do Sul, Japão, MLS):** Temporada inicia entre janeiro/fevereiro e encerra em dezembro (com estaduais/pré-temporada e janelas locais).
 - **Calendário Europeu (ex: Inglaterra, Espanha, Itália, Alemanha, França, Portugal):** Temporada inicia em julho/agosto e encerra em maio/junho.
+- **Todas as Copas desde o início:** Estaduais (ex: `brasil-2026.properties`), Copas Nacionais, Copas Continentais (Libertadores, Sul-Americana, Champions, Europa League, etc.) e estrutura de Seleções Nacionais.
 - A simulação avança dia a dia / semana a semana em segundo plano, disparando o início, fim e virada de cada liga exatamente na data real da sua região.
 
 ### 3.2. Foco na Própria Liga (Aba "Outras Ligas")
@@ -73,8 +80,9 @@ O sistema calcula e armazena prêmios individuais e coletivos com histórico por
 
 ## 5. Melhoria Gráfica & Clima Dinâmico Regional
 
-### 5.1. Visual da Partida & Interface (Canvas 2D / 2.5D)
-- **Texturas:** Gramado com faixas de corte, textura de desgaste (influenciada por chuva e eventos no estádio), marcações nítidas e uniformes com cores/padrões do clube.
+### 5.1. Visual da Partida & Interface (Fiel ao Brasfoot + Canvas 2D)
+- **Layout Principal Fiel ao Brasfoot (Opção B):** Placar em destaque, barra de tempo/progresso, feed de lances e narração ao vivo, cartões/gols/lesões e substituições/ajustes táticos rápidos, com o **campo 2D/2.5D em Canvas integrado/alternável** e múltiplos temas de tela (Dark Moderno, Clássico Brasfoot, Light Limpo).
+- **Texturas:** Gramado com faixas de corte, textura de desgaste (influenciada por chuva e eventos no estádio), marcações nítidas e uniformes com cores/padrões do clube (ou camisas/escudos importados de referência).
 - **Sombras Projetadas:** Sombras suaves sob jogadores, trave e bola (variando levemente conforme horário do jogo — dia, entardecer ou noite com refletores).
 - **Partículas:** Respingos de água/lama em carrinhos na chuva, flocos de neve, poeira ou confete em finais/títulos.
 
@@ -130,6 +138,9 @@ Tabelas principais (todas com `id` UUID):
 - `fixtures` & `match_logs` (calendário, clima sorteado da partida, placares, eventos, notas dos jogadores)
 - `awards` (Bola de Ouro, The Best, TOTW, POTM, TOTS, artilharia)
 - `news_headlines` (imprensa dinâmica)
+- `catalog_transfer_overrides` (transferências e ajustes manuais da Tela Gerencial de Atualização de Base)
+
+> **Segurança & Acesso:** Todas as tabelas possuem **Row Level Security (RLS)** habilitada com políticas explícitas `TO authenticated` usando `(select auth.uid()) = user_id` (sem uso de `auth.role()` ou `user_metadata`). O jogo também funciona em **Modo Visitante (Guest)** com persistência local validada por `zod`, permitindo sincronização opcional na nuvem ao fazer login.
 
 ---
 
@@ -138,3 +149,11 @@ Tabelas principais (todas com `id` UUID):
 2. **Sanity Check de Transição de Temporada (por região):** Antes de virar o ano de cada liga, validar número exato e par de clubes por divisão, ausência de clubes duplicados e limpeza segura de aposentados/órfãos.
 3. **Transação & Snapshot:** Backup de estado antes de avançar a temporada.
 4. **Testes Automatizados (Domain Headless):** Suite em Vitest simulando **10 temporadas seguidas** (com múltiplas regiões e calendários) para validar economia, gatilhos de empréstimo, premiações, clima regional e viradas de ano sem travamentos.
+
+---
+
+## 10. Roadmap em Fases
+1. **Fase 1 (Fundação & Domínio):** Setup Next.js + TS strict + Tailwind + Vitest, parser/deduplicador binário (`.ban`, `.cfg`, `.ces`, `.properties`) priorizando `_referencias-2`, migrations SQL Supabase com RLS, núcleo de domínio completo (Overall, química, clima regional, simulação, calendário dual, economia realista, premiações e transição de temporada), casos de uso, adaptadores Guest/Supabase e teste *headless* de 10 temporadas.
+2. **Fase 2 (UI Jogável — Modo Padrão + Copa/Partida):** Criação de save (com seleção de ligas no Modo Padrão e 44 países no Modo Realista), temas visuais, elenco, tática, mercado, calendário, aba "Outras Ligas", tela de partida fiel ao Brasfoot + Canvas 2D com clima e Tela Gerencial de Transferências & Atualização de Base.
+3. **Fase 3 (UI Completa — Modo Realista):** Bancos/empréstimos, painel de Fair Play Financeiro & *Transferban*, patrocínios, *naming rights*, agenda de eventos no estádio, rede de olheiros com atributos em faixa e negociações com parcelas/gatilhos automáticos.
+4. **Fase 4 (Profundidade, Nuvem & Polimento):** Premiações visuais (Bola de Ouro, TOTW, POTM, TOTS), Imprensa, Diretoria, Base/Gráficos Recharts, Editor de Jogadores, Conquistas, Auth + sincronização Supabase, PWA e responsividade mobile.

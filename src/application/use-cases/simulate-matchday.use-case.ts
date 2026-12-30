@@ -1,0 +1,238 @@
+import type { NewsHeadline } from "@/domain/entities/award";
+import type { Club } from "@/domain/entities/club";
+import type { MatchLog } from "@/domain/entities/fixture";
+import type { Player } from "@/domain/entities/player";
+import type { GameSave } from "@/domain/entities/save";
+import { calculateTotw } from "@/domain/services/award-calculator";
+import { applyMatchToStandings } from "@/domain/services/calendar-scheduler";
+import {
+  evaluateMandatoryBuyTriggers,
+  processDueStadiumEvents,
+  processMonthlyEconomy,
+} from "@/domain/services/economy-service";
+import { simulateMatch } from "@/domain/services/match-simulator";
+import {
+  clamp,
+  createSeededRng,
+  parseIsoDate,
+} from "@/domain/services/seeded-rng";
+
+export interface SimulateMatchdayResult {
+  readonly save: GameSave;
+  readonly simulatedMatches: number;
+  readonly matchLogs: readonly MatchLog[];
+}
+
+export function simulateMatchday(
+  gameSave: GameSave,
+  upToDate: string,
+): SimulateMatchdayResult {
+  const rng = createSeededRng(gameSave.rngState);
+  const { world } = gameSave;
+  const prevMonth = parseIsoDate(gameSave.currentDate).month;
+  const nextMonth = parseIsoDate(upToDate).month;
+
+  const regionById = new Map(world.regions.map((r) => [r.id, r]));
+  const leagueById = new Map(world.leagues.map((l) => [l.id, l]));
+  const clubMap = new Map(world.clubs.map((c) => [c.id, c]));
+  const seasonMap = new Map(world.seasons.map((s) => [s.id, s]));
+  const playerMap = new Map(world.players.map((p) => [p.id, p]));
+
+  const dueFixtures = world.fixtures.filter(
+    (f) => f.status === "scheduled" && f.matchDate <= upToDate,
+  );
+  const dueFixtureIds = new Set(dueFixtures.map((f) => f.id));
+
+  const newLogs: MatchLog[] = [];
+  const news: NewsHeadline[] = [...world.news];
+  const appearanceDeltas = new Map<string, number>();
+  const goalDeltas = new Map<string, number>();
+  const ratingsByLeague = new Map<string, Record<string, number>>();
+  const updatedFixturesById = new Map<string, (typeof world.fixtures)[number]>();
+
+  // Group players by clubId for fast lookup
+  const playersByClub = new Map<string, Player[]>();
+  const rebuildPlayersByClub = (): void => {
+    playersByClub.clear();
+    for (const p of playerMap.values()) {
+      if (!p.clubId) continue;
+      const list = playersByClub.get(p.clubId) ?? [];
+      list.push(p);
+      playersByClub.set(p.clubId, list);
+    }
+  };
+  rebuildPlayersByClub();
+
+  for (const fixture of dueFixtures) {
+    const homeClub = clubMap.get(fixture.homeClubId);
+    const awayClub = clubMap.get(fixture.awayClubId);
+    const league = leagueById.get(fixture.leagueId);
+    const region = league ? regionById.get(league.regionId) : undefined;
+    if (!homeClub || !awayClub || !league || !region) continue;
+
+    const output = simulateMatch({
+      fixture,
+      homeClub,
+      awayClub,
+      homeSquad: playersByClub.get(homeClub.id) ?? [],
+      awaySquad: playersByClub.get(awayClub.id) ?? [],
+      climateZone: region.climateZone,
+      hemisphere: region.hemisphere,
+      rng,
+    });
+
+    updatedFixturesById.set(fixture.id, output.updatedFixture);
+    newLogs.push(output.matchLog);
+
+    // Gate revenue & pitch wear
+    clubMap.set(homeClub.id, {
+      ...homeClub,
+      pitchCondition: clamp(homeClub.pitchCondition - output.homePitchWear, 20, 100),
+      finances: {
+        ...homeClub.finances,
+        balance: homeClub.finances.balance + output.matchLog.gateRevenue,
+      },
+    });
+
+    // Standings update
+    const season = seasonMap.get(fixture.seasonId);
+    if (season && fixture.stage === "regular") {
+      seasonMap.set(season.id, {
+        ...season,
+        standings: applyMatchToStandings(
+          season.standings,
+          fixture.homeClubId,
+          fixture.awayClubId,
+          output.updatedFixture.homeGoals ?? 0,
+          output.updatedFixture.awayGoals ?? 0,
+        ),
+      });
+    }
+
+    // Player stats & ratings
+    const leagueRatings = ratingsByLeague.get(league.id) ?? {};
+    for (const delta of output.playerDeltas) {
+      const p = playerMap.get(delta.playerId);
+      if (!p) continue;
+      leagueRatings[p.id] = delta.rating;
+      appearanceDeltas.set(p.id, (appearanceDeltas.get(p.id) ?? 0) + 1);
+      if (delta.goals > 0) {
+        goalDeltas.set(p.id, (goalDeltas.get(p.id) ?? 0) + delta.goals);
+      }
+      playerMap.set(p.id, {
+        ...p,
+        stamina: clamp(p.stamina - delta.staminaLoss, 15, 100),
+        injuredUntil: delta.injuryUntil ?? p.injuredUntil,
+        seasonStats: {
+          appearances: p.seasonStats.appearances + 1,
+          minutesPlayed: p.seasonStats.minutesPlayed + delta.minutesPlayed,
+          goals: p.seasonStats.goals + delta.goals,
+          assists: p.seasonStats.assists + delta.assists,
+          yellowCards: p.seasonStats.yellowCards + delta.yellowCards,
+          redCards: p.seasonStats.redCards + delta.redCards,
+          cleanSheets: p.seasonStats.cleanSheets + (delta.cleanSheet ? 1 : 0),
+          goalsConceded: p.seasonStats.goalsConceded + delta.goalsConceded,
+          ratingSum: p.seasonStats.ratingSum + delta.rating,
+          ratingCount: p.seasonStats.ratingCount + 1,
+          bestGoalScore: Math.max(p.seasonStats.bestGoalScore, delta.bestGoalScore),
+        },
+      });
+    }
+    ratingsByLeague.set(league.id, leagueRatings);
+
+    if (output.weather.type === "snow" || output.weather.type === "heavy_rain") {
+      news.push({
+        id: rng.uuid(),
+        publishedDate: fixture.matchDate,
+        category: "extreme_weather",
+        title: `Clima extremo marca ${homeClub.name} x ${awayClub.name}`,
+        body: `Partida disputada sob ${output.weather.type === "snow" ? "neve intensa" : "chuva forte"} (${output.weather.temperatureC}°C).`,
+        relatedClubId: homeClub.id,
+      });
+    }
+  }
+
+  // Slight stamina recovery between matchdays
+  for (const [id, p] of playerMap.entries()) {
+    if (!appearanceDeltas.has(id)) {
+      playerMap.set(id, { ...p, stamina: clamp(p.stamina + 10, 0, 100) });
+    }
+  }
+
+  let clubs: Club[] = [...clubMap.values()];
+  let players: Player[] = [...playerMap.values()];
+  let loans = [...world.loans];
+  let contracts = [...world.contracts];
+  let stadiumEvents = [...world.stadiumEvents];
+  const awards = [...world.awards];
+
+  // Realistic Mode: due stadium events, mandatory-buy loan triggers & monthly finance tick
+  if (gameSave.gameMode === "realistic") {
+    const stadiumRes = processDueStadiumEvents(upToDate, clubs, stadiumEvents);
+    clubs = stadiumRes.clubs;
+    stadiumEvents = stadiumRes.events;
+
+    const triggerRes = evaluateMandatoryBuyTriggers(
+      upToDate,
+      contracts,
+      clubs,
+      players,
+      appearanceDeltas,
+      goalDeltas,
+      rng,
+    );
+    clubs = [...triggerRes.clubs];
+    players = [...triggerRes.players];
+    contracts = [...triggerRes.contracts];
+    news.push(...triggerRes.triggeredNews);
+
+    if (nextMonth !== prevMonth) {
+      const econRes = processMonthlyEconomy(
+        upToDate,
+        clubs,
+        loans,
+        world.sponsorships,
+        contracts,
+        rng,
+      );
+      clubs = [...econRes.clubs];
+      loans = [...econRes.loans];
+      contracts = [...econRes.contracts];
+      news.push(...econRes.news);
+    }
+  }
+
+  // Calculate TOTW for leagues with fixtures played
+  for (const [leagueId, ratings] of ratingsByLeague.entries()) {
+    const totw = calculateTotw(leagueId, `Rodada até ${upToDate}`, upToDate, players, ratings, rng);
+    if (totw) awards.push(totw);
+  }
+
+  const nextFixtures = world.fixtures.map((f) =>
+    dueFixtureIds.has(f.id) ? (updatedFixturesById.get(f.id) ?? f) : f,
+  );
+
+  return {
+    save: {
+      ...gameSave,
+      currentDate: upToDate,
+      rngState: rng.state,
+      world: {
+        ...world,
+        clubs,
+        players,
+        seasons: [...seasonMap.values()],
+        fixtures: nextFixtures,
+        matchLogs: [...world.matchLogs, ...newLogs],
+        loans,
+        contracts,
+        stadiumEvents,
+        awards,
+        news: news.slice(-150),
+      },
+    },
+    simulatedMatches: dueFixtures.length,
+    matchLogs: newLogs,
+  };
+}
+
