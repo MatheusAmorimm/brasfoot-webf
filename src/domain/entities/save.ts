@@ -9,6 +9,7 @@ import type {
 } from "@/domain/entities/economy";
 import type { Fixture, MatchLog } from "@/domain/entities/fixture";
 import type { Player, PlayerHistorySnapshot } from "@/domain/entities/player";
+import type { ScoutMission } from "@/domain/entities/scouting";
 import type { GameMode } from "@/domain/types/enums";
 
 export interface TransferOverride {
@@ -43,6 +44,8 @@ export interface SaveWorldState {
   readonly matchLogs: readonly MatchLog[];
   readonly awards: readonly AwardRecord[];
   readonly news: readonly NewsHeadline[];
+  readonly scoutMissions?: readonly ScoutMission[];
+  readonly scoutedPlayerIds?: readonly string[];
 }
 
 export interface GameSave {

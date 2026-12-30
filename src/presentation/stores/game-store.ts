@@ -2,12 +2,33 @@
 
 import { create } from "zustand";
 import { advanceRegionSeason } from "@/application/use-cases/advance-season.use-case";
-import { negotiateTransfer } from "@/application/use-cases/negotiate-transfer.use-case";
+import {
+  dispatchScoutMission,
+  scoutSinglePlayer,
+  type DispatchScoutInput,
+} from "@/application/use-cases/dispatch-scout.use-case";
+import {
+  negotiateTransfer,
+  type NegotiateTransferInput,
+} from "@/application/use-cases/negotiate-transfer.use-case";
+import {
+  scheduleStadiumEvent,
+  type ScheduleStadiumEventInput,
+} from "@/application/use-cases/schedule-stadium-event.use-case";
+import { signSponsorship } from "@/application/use-cases/sign-sponsorship.use-case";
 import { simulateMatchday } from "@/application/use-cases/simulate-matchday.use-case";
+import {
+  repayBankLoan,
+  takeBankLoan,
+} from "@/application/use-cases/take-bank-loan.use-case";
 import type { Club } from "@/domain/entities/club";
 import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
+import type {
+  BankLoanOffer,
+  SponsorOffer,
+} from "@/domain/services/realistic-offers-service";
 import { addDays, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import type {
@@ -27,7 +48,14 @@ import {
   isSupabaseConfigured,
 } from "@/infrastructure/supabase/client";
 
-export type GameTab = "overview" | "squad" | "market" | "calendar" | "other_leagues";
+export type GameTab =
+  | "overview"
+  | "squad"
+  | "market"
+  | "finances"
+  | "scouting"
+  | "calendar"
+  | "other_leagues";
 
 export interface LiveMatchSession {
   readonly fixture: Fixture;
@@ -117,7 +145,15 @@ interface GameStoreState {
   ) => Promise<void>;
   renewContractClassic: (playerId: string) => Promise<void>;
   executeTransfer: (playerId: string, toClubId: string, fee: number) => Promise<boolean>;
+  executeAdvancedTransfer: (input: NegotiateTransferInput) => Promise<boolean>;
   sellPlayer: (playerId: string) => Promise<boolean>;
+
+  takeLoan: (offer: BankLoanOffer) => Promise<boolean>;
+  repayLoan: (loanId: string) => Promise<boolean>;
+  signSponsor: (offer: SponsorOffer) => Promise<boolean>;
+  scheduleEvent: (input: Omit<ScheduleStadiumEventInput, "clubId">) => Promise<boolean>;
+  dispatchScout: (input: Omit<DispatchScoutInput, "clubId">) => Promise<boolean>;
+  quickScoutPlayer: (playerId: string) => Promise<boolean>;
 
   prepareNextMatch: () => void;
   closeLiveMatchWithoutCommit: () => void;
@@ -391,20 +427,113 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   executeTransfer: async (playerId, toClubId, fee) => {
-    const { activeSave } = get();
-    if (!activeSave) return false;
-    const res = negotiateTransfer(activeSave, {
+    return get().executeAdvancedTransfer({
       playerId,
       toClubId,
       contractType: "permanent",
       fee,
     });
+  },
+
+  executeAdvancedTransfer: async (input) => {
+    const { activeSave } = get();
+    if (!activeSave) return false;
+    const res = negotiateTransfer(activeSave, input);
     if (!res.ok) {
       set({ error: res.error ?? "Transferência recusada." });
       return false;
     }
     await get().persistActiveSave(res.save);
-    set({ toast: "Contratação concluída!" });
+    set({
+      toast:
+        input.contractType === "loan"
+          ? "Empréstimo registrado com sucesso!"
+          : "Contratação concluída!",
+    });
+    return true;
+  },
+
+  takeLoan: async (offer) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = takeBankLoan(activeSave, activeSave.userClubId, offer);
+    if (!res.ok) {
+      set({ error: res.error ?? "Empréstimo recusado." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `Empréstimo aprovado (${offer.bankName})!` });
+    return true;
+  },
+
+  repayLoan: async (loanId) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = repayBankLoan(activeSave, activeSave.userClubId, loanId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível quitar o empréstimo." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Empréstimo quitado com sucesso!" });
+    return true;
+  },
+
+  signSponsor: async (offer) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = signSponsorship(activeSave, activeSave.userClubId, offer);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível assinar o patrocínio." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `Contrato assinado com ${offer.sponsorName}!` });
+    return true;
+  },
+
+  scheduleEvent: async (input) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = scheduleStadiumEvent(activeSave, {
+      ...input,
+      clubId: activeSave.userClubId,
+    });
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível agendar o evento." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `Evento "${input.eventName}" agendado!` });
+    return true;
+  },
+
+  dispatchScout: async (input) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = dispatchScoutMission(activeSave, {
+      ...input,
+      clubId: activeSave.userClubId,
+    });
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível enviar o olheiro." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Olheiro enviado em missão!" });
+    return true;
+  },
+
+  quickScoutPlayer: async (playerId) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = scoutSinglePlayer(activeSave, activeSave.userClubId, playerId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Falha no relatório rápido." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Atributos exatos revelados!" });
     return true;
   },
 

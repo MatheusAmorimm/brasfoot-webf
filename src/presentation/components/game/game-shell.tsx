@@ -3,10 +3,13 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowLeftRight,
+  Binoculars,
   Calendar,
   Globe,
   Home,
+  Landmark,
   Play,
   Shield,
   ShoppingBag,
@@ -16,19 +19,23 @@ import {
 import { AppToast } from "@/presentation/components/app-toast";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { CalendarTab } from "@/presentation/components/game/calendar-tab";
+import { FinancesTab } from "@/presentation/components/game/finances-tab";
 import { LeagueOverviewTab } from "@/presentation/components/game/league-overview-tab";
 import { MarketTab } from "@/presentation/components/game/market-tab";
 import { OtherLeaguesTab } from "@/presentation/components/game/other-leagues-tab";
+import { ScoutingTab } from "@/presentation/components/game/scouting-tab";
 import { SquadTacticsTab } from "@/presentation/components/game/squad-tactics-tab";
 import { MatchLiveModal } from "@/presentation/components/match/match-live-modal";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 import { useGameStore, type GameTab } from "@/presentation/stores/game-store";
 
-const TABS: ReadonlyArray<{ id: GameTab; label: string; icon: typeof Trophy }> = [
+const BASE_TABS: ReadonlyArray<{ id: GameTab; label: string; icon: typeof Trophy; realisticOnly?: boolean }> = [
   { id: "overview", label: "Visão Geral", icon: Trophy },
   { id: "squad", label: "Elenco & Tática", icon: Users },
   { id: "market", label: "Mercado", icon: ShoppingBag },
+  { id: "finances", label: "Finanças & Estádio", icon: Landmark, realisticOnly: true },
+  { id: "scouting", label: "Olheiros", icon: Binoculars, realisticOnly: true },
   { id: "calendar", label: "Calendário & Copas", icon: Calendar },
   { id: "other_leagues", label: "Outras Ligas", icon: Globe },
 ];
@@ -73,6 +80,14 @@ export function GameShell() {
 
   const userClub = activeSave.world.clubs.find((c) => c.id === activeSave.userClubId);
   const userLeague = activeSave.world.leagues.find((l) => l.id === userClub?.leagueId);
+  const visibleTabs = BASE_TABS.filter(
+    (t) => !t.realisticOnly || activeSave.gameMode === "realistic",
+  );
+  const transferbanActive =
+    activeSave.gameMode === "realistic" &&
+    userClub?.finances.transferbanUntil !== null &&
+    userClub?.finances.transferbanUntil !== undefined &&
+    userClub.finances.transferbanUntil >= activeSave.currentDate;
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -92,6 +107,12 @@ export function GameShell() {
                 <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-secondary)]">
                   {activeSave.gameMode === "realistic" ? "Realista" : "Padrão"}
                 </span>
+                {transferbanActive && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-300">
+                    <AlertTriangle className="h-3 w-3" />
+                    Transferban
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 {userLeague?.name ?? "Liga"} · {formatDatePtBr(activeSave.currentDate)} ·{" "}
@@ -99,6 +120,7 @@ export function GameShell() {
                   {formatMoney(userClub?.finances.balance ?? 0)}
                 </strong>{" "}
                 · Diretoria {activeSave.boardConfidence}%
+                {userClub?.stadiumNamingRights ? ` · ${userClub.stadiumNamingRights}` : ""}
               </p>
             </div>
           </div>
@@ -131,7 +153,7 @@ export function GameShell() {
         </div>
 
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-5 pb-2">
-          {TABS.map((t) => {
+          {visibleTabs.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
             return (
@@ -159,6 +181,12 @@ export function GameShell() {
         )}
         {activeTab === "squad" && <SquadTacticsTab save={activeSave} />}
         {activeTab === "market" && <MarketTab save={activeSave} />}
+        {activeTab === "finances" && activeSave.gameMode === "realistic" && (
+          <FinancesTab save={activeSave} />
+        )}
+        {activeTab === "scouting" && activeSave.gameMode === "realistic" && (
+          <ScoutingTab save={activeSave} />
+        )}
         {activeTab === "calendar" && <CalendarTab save={activeSave} />}
         {activeTab === "other_leagues" && <OtherLeaguesTab save={activeSave} />}
       </main>

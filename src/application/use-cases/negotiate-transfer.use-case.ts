@@ -11,6 +11,8 @@ export interface NegotiateTransferInput {
   readonly sellOnPercentage?: number;
   readonly wageSplitPercentage?: number;
   readonly buyOptionFee?: number | null;
+  readonly releaseClauseDomestic?: number | null;
+  readonly releaseClauseInternational?: number | null;
   readonly mandatoryBuyTrigger?: Omit<
     MandatoryBuyTrigger,
     "currentAppearances" | "currentGoals"
@@ -109,6 +111,14 @@ export function negotiateTransfer(
       clubId: buyer.id,
       loanFromClubId: input.contractType === "loan" ? fromClubId : null,
       seasonsAtClub: 0,
+      releaseClauseDomestic:
+        input.releaseClauseDomestic !== undefined
+          ? input.releaseClauseDomestic
+          : p.releaseClauseDomestic,
+      releaseClauseInternational:
+        input.releaseClauseInternational !== undefined
+          ? input.releaseClauseInternational
+          : p.releaseClauseInternational,
     };
   });
 

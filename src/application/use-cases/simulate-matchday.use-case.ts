@@ -10,6 +10,7 @@ import {
   processDueStadiumEvents,
   processMonthlyEconomy,
 } from "@/domain/services/economy-service";
+import { processDueScoutMissions } from "@/domain/services/scouting-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import {
   clamp,
@@ -164,9 +165,11 @@ export function simulateMatchday(
   let loans = [...world.loans];
   let contracts = [...world.contracts];
   let stadiumEvents = [...world.stadiumEvents];
+  let scoutMissions = [...(world.scoutMissions ?? [])];
+  let scoutedPlayerIds = [...(world.scoutedPlayerIds ?? [])];
   const awards = [...world.awards];
 
-  // Realistic Mode: due stadium events, mandatory-buy loan triggers & monthly finance tick
+  // Realistic Mode: due stadium events, scout missions, mandatory-buy triggers & monthly finance tick
   if (gameSave.gameMode === "realistic") {
     const stadiumRes = processDueStadiumEvents(upToDate, clubs, stadiumEvents);
     clubs = stadiumRes.clubs;
@@ -200,6 +203,30 @@ export function simulateMatchday(
       contracts = [...econRes.contracts];
       news.push(...econRes.news);
     }
+
+    const scoutRes = processDueScoutMissions(
+      upToDate,
+      scoutMissions,
+      scoutedPlayerIds,
+      world.regions,
+      clubs,
+      players,
+      rng,
+    );
+    scoutMissions = [...scoutRes.missions];
+    scoutedPlayerIds = [...scoutRes.scoutedPlayerIds];
+    news.push(...scoutRes.news);
+
+    // Sync FFP point deductions onto active league standings
+    const clubDeductions = new Map(clubs.map((c) => [c.id, c.finances.ffpPointsDeducted]));
+    for (const [seasonId, season] of seasonMap.entries()) {
+      if (season.status !== "active") continue;
+      const updatedStandings = season.standings.map((row) => {
+        const ded = clubDeductions.get(row.clubId) ?? row.pointDeduction;
+        return ded === row.pointDeduction ? row : { ...row, pointDeduction: ded };
+      });
+      seasonMap.set(seasonId, { ...season, standings: updatedStandings });
+    }
   }
 
   // Calculate TOTW for leagues with fixtures played
@@ -229,6 +256,8 @@ export function simulateMatchday(
         stadiumEvents,
         awards,
         news: news.slice(-150),
+        scoutMissions,
+        scoutedPlayerIds,
       },
     },
     simulatedMatches: dueFixtures.length,

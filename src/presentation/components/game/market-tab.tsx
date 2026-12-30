@@ -1,29 +1,47 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { AlertTriangle, Search, ShoppingCart } from "lucide-react";
+import { AlertTriangle, Eye, Handshake, Search, ShoppingCart } from "lucide-react";
+import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
+import {
+  formatScoutedRange,
+  getScoutedRange,
+  isPlayerKnown,
+} from "@/domain/services/scouting-service";
 import { ALL_POSITIONS } from "@/domain/types/enums";
+import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
 import { formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function MarketTab({ save }: { readonly save: GameSave }) {
   const executeTransfer = useGameStore((s) => s.executeTransfer);
   const sellPlayer = useGameStore((s) => s.sellPlayer);
+  const quickScoutPlayer = useGameStore((s) => s.quickScoutPlayer);
 
   const [query, setQuery] = useState("");
   const [posFilter, setPosFilter] = useState("ALL");
   const [minOvr, setMinOvr] = useState(65);
   const [maxPrice, setMaxPrice] = useState(100_000_000);
+  const [negotiatingPlayer, setNegotiatingPlayer] = useState<Player | null>(null);
 
+  const isRealistic = save.gameMode === "realistic";
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   const clubById = useMemo(
     () => new Map(save.world.clubs.map((c) => [c.id, c])),
     [save.world.clubs],
   );
+  const playerById = useMemo(
+    () => new Map(save.world.players.map((p) => [p.id, p])),
+    [save.world.players],
+  );
+  const scoutedSet = useMemo(
+    () => new Set(save.world.scoutedPlayerIds ?? []),
+    [save.world.scoutedPlayerIds],
+  );
 
   const transferbanActive =
-    save.gameMode === "realistic" &&
+    isRealistic &&
     userClub?.finances.transferbanUntil !== null &&
     userClub?.finances.transferbanUntil !== undefined &&
     userClub.finances.transferbanUntil >= save.currentDate;
@@ -51,6 +69,16 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
     [save.world.players, save.userClubId],
   );
 
+  const activeContracts = useMemo(
+    () =>
+      save.world.contracts.filter(
+        (c) =>
+          (c.toClubId === save.userClubId || c.fromClubId === save.userClubId) &&
+          (c.status === "active" || c.status === "triggered"),
+      ),
+    [save.world.contracts, save.userClubId],
+  );
+
   if (!userClub) return null;
 
   return (
@@ -65,9 +93,11 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold">Mercado de Jogadores</h2>
+            <h2 className="text-base font-bold">
+              {isRealistic ? "Mercado Avançado (Parcelas & Gatilhos)" : "Mercado de Jogadores"}
+            </h2>
             <span className="text-xs text-[var(--text-secondary)]">
-              Caixa disponível: <strong className="text-[var(--accent-primary)]">{formatMoney(userClub.finances.balance)}</strong>
+              Caixa: <strong className="text-[var(--accent-primary)]">{formatMoney(userClub.finances.balance)}</strong>
             </span>
           </div>
 
@@ -128,7 +158,11 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]/50">
                 {marketPlayers.map((p) => {
+                  const known = !isRealistic || isPlayerKnown(p, userClub.id, scoutedSet);
+                  const ovrRange = getScoutedRange(p.overall, p.id, known);
+                  const potRange = getScoutedRange(p.potential, `${p.id}:pot`, known);
                   const canAfford = userClub.finances.balance >= p.marketValue && !transferbanActive;
+
                   return (
                     <tr key={p.id} className="hover:bg-[var(--bg-elevated)]/40">
                       <td className="py-2">
@@ -138,23 +172,51 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                       </td>
                       <td className="py-2">
                         <p className="font-semibold">{p.name}</p>
-                        <p className="text-[10px] text-[var(--text-secondary)]">{p.age} anos · POT {p.potential}</p>
+                        <p className="text-[10px] text-[var(--text-secondary)]">
+                          {p.age} anos · POT {formatScoutedRange(potRange)}
+                        </p>
                       </td>
                       <td className="py-2 text-[var(--text-secondary)]">
                         {clubById.get(p.clubId ?? "")?.name ?? "Livre"}
                       </td>
-                      <td className="py-2 text-center font-black">{p.overall}</td>
+                      <td className={`py-2 text-center font-black ${known ? "" : "text-amber-300"}`}>
+                        {formatScoutedRange(ovrRange)}
+                      </td>
                       <td className="py-2 font-medium">{formatMoney(p.marketValue)}</td>
                       <td className="py-2 text-right">
-                        <button
-                          type="button"
-                          disabled={!canAfford}
-                          onClick={() => void executeTransfer(p.id, userClub.id, p.marketValue)}
-                          className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[11px] font-bold text-slate-950 disabled:opacity-35"
-                        >
-                          <ShoppingCart className="h-3 w-3" />
-                          Comprar
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          {isRealistic && !known && (
+                            <button
+                              type="button"
+                              onClick={() => void quickScoutPlayer(p.id)}
+                              title="Relatório rápido (R$ 50k)"
+                              className="rounded-md border border-amber-500/40 bg-amber-500/15 p-1.5 text-amber-300 hover:bg-amber-500/25"
+                            >
+                              <Eye className="h-3 w-3" />
+                            </button>
+                          )}
+                          {isRealistic ? (
+                            <button
+                              type="button"
+                              disabled={transferbanActive}
+                              onClick={() => setNegotiatingPlayer(p)}
+                              className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-secondary)] px-2.5 py-1 text-[11px] font-bold text-slate-950 disabled:opacity-35"
+                            >
+                              <Handshake className="h-3 w-3" />
+                              Negociar
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!canAfford}
+                              onClick={() => void executeTransfer(p.id, userClub.id, p.marketValue)}
+                              className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[11px] font-bold text-slate-950 disabled:opacity-35"
+                            >
+                              <ShoppingCart className="h-3 w-3" />
+                              Comprar
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -191,7 +253,56 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
           </div>
         </div>
       </div>
+
+      {/* Active Installments & Mandatory Buy Triggers */}
+      {isRealistic && activeContracts.length > 0 && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
+          <h3 className="mb-3 text-sm font-bold">Acordos, Parcelas &amp; Gatilhos Ativos</h3>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {activeContracts.map((c) => (
+              <div
+                key={c.id}
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <strong className="truncate">{playerById.get(c.playerId)?.name ?? "Jogador"}</strong>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      c.status === "triggered"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-sky-500/20 text-sky-300"
+                    }`}
+                  >
+                    {c.status === "triggered" ? "Gatilho Ativado" : c.contractType === "loan" ? "Empréstimo" : "Parcelado"}
+                  </span>
+                </div>
+                {c.remainingInstallments > 0 && (
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    Restam {c.remainingInstallments}x de {formatMoney(c.installmentAmount)}
+                  </p>
+                )}
+                {c.mandatoryBuyTrigger && (
+                  <p className="mt-1 text-[11px] text-amber-300">
+                    Gatilho ({formatMoney(c.mandatoryBuyTrigger.triggerFee)}):{" "}
+                    {c.mandatoryBuyTrigger.minAppearances !== undefined &&
+                      `${c.mandatoryBuyTrigger.currentAppearances}/${c.mandatoryBuyTrigger.minAppearances} jogos `}
+                    {c.mandatoryBuyTrigger.minGoals !== undefined &&
+                      `· ${c.mandatoryBuyTrigger.currentGoals}/${c.mandatoryBuyTrigger.minGoals} gols`}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {negotiatingPlayer && (
+        <TransferNegotiationModal
+          save={save}
+          player={negotiatingPlayer}
+          onClose={() => setNegotiatingPlayer(null)}
+        />
+      )}
     </div>
   );
 }
-
