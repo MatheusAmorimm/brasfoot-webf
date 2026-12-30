@@ -5,66 +5,115 @@ import type {
   TransferOverrideRepository,
 } from "@/domain/repositories/interfaces";
 
-const SAVES_KEY = "brasfoot-web:guest-saves:v1";
+const DB_NAME = "brasfoot-web-db";
+const STORE_SAVES = "saves";
 const OVERRIDES_KEY = "brasfoot-web:transfer-overrides:v1";
 
-const saveEnvelopeSchema = z.array(
-  z.object({
-    id: z.string().uuid(),
-    name: z.string(),
-    gameMode: z.enum(["classic", "realistic"]),
-    currentDate: z.string(),
-  }).passthrough(),
-);
+const saveEnvelopeSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  gameMode: z.enum(["classic", "realistic"]),
+  currentDate: z.string(),
+}).passthrough();
 
-const memoryStore = new Map<string, string>();
+const memorySaves = new Map<string, GameSave>();
+const memoryRaw = new Map<string, string>();
 
-function readStorage(key: string): string | null {
-  if (typeof window !== "undefined" && window.localStorage) {
-    return window.localStorage.getItem(key);
-  }
-  return memoryStore.get(key) ?? null;
+function hasIndexedDb(): boolean {
+  return typeof window !== "undefined" && typeof window.indexedDB !== "undefined";
 }
 
-function writeStorage(key: string, value: string): void {
-  if (typeof window !== "undefined" && window.localStorage) {
-    window.localStorage.setItem(key, value);
-    return;
-  }
-  memoryStore.set(key, value);
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = window.indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_SAVES)) {
+        db.createObjectStore(STORE_SAVES, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error("Falha ao abrir IndexedDB"));
+  });
 }
 
 export class LocalStorageSaveRepository implements SaveRepository {
   public async listSaves(): Promise<readonly GameSave[]> {
-    const raw = readStorage(SAVES_KEY);
-    if (!raw) return [];
-    const parsed = saveEnvelopeSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) return [];
-    return parsed.data as unknown as GameSave[];
+    if (!hasIndexedDb()) return [...memorySaves.values()];
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_SAVES, "readonly");
+      const req = tx.objectStore(STORE_SAVES).getAll();
+      req.onsuccess = () => {
+        const list = Array.isArray(req.result) ? req.result : [];
+        resolve(
+          list
+            .filter((item) => saveEnvelopeSchema.safeParse(item).success)
+            .map((item) => item as GameSave),
+        );
+      };
+      req.onerror = () => reject(req.error ?? new Error("Falha ao listar saves locais"));
+    });
   }
 
   public async getSave(saveId: string): Promise<GameSave | null> {
-    const saves = await this.listSaves();
-    return saves.find((s) => s.id === saveId) ?? null;
+    if (!hasIndexedDb()) return memorySaves.get(saveId) ?? null;
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_SAVES, "readonly");
+      const req = tx.objectStore(STORE_SAVES).get(saveId);
+      req.onsuccess = () => resolve((req.result as GameSave | undefined) ?? null);
+      req.onerror = () => reject(req.error ?? new Error("Falha ao ler save local"));
+    });
   }
 
   public async save(gameSave: GameSave): Promise<void> {
-    const current = [...(await this.listSaves())];
-    const idx = current.findIndex((s) => s.id === gameSave.id);
-    if (idx >= 0) current[idx] = gameSave;
-    else current.push(gameSave);
-    writeStorage(SAVES_KEY, JSON.stringify(current));
+    if (!hasIndexedDb()) {
+      memorySaves.set(gameSave.id, gameSave);
+      return;
+    }
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_SAVES, "readwrite");
+      const req = tx.objectStore(STORE_SAVES).put(gameSave);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error ?? new Error("Falha ao salvar no IndexedDB"));
+    });
   }
 
   public async deleteSave(saveId: string): Promise<void> {
-    const filtered = (await this.listSaves()).filter((s) => s.id !== saveId);
-    writeStorage(SAVES_KEY, JSON.stringify(filtered));
+    if (!hasIndexedDb()) {
+      memorySaves.delete(saveId);
+      return;
+    }
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_SAVES, "readwrite");
+      const req = tx.objectStore(STORE_SAVES).delete(saveId);
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error ?? new Error("Falha ao excluir save local"));
+    });
   }
+}
+
+function readLocal(key: string): string | null {
+  if (typeof window !== "undefined" && window.localStorage) {
+    return window.localStorage.getItem(key);
+  }
+  return memoryRaw.get(key) ?? null;
+}
+
+function writeLocal(key: string, value: string): void {
+  if (typeof window !== "undefined" && window.localStorage) {
+    window.localStorage.setItem(key, value);
+    return;
+  }
+  memoryRaw.set(key, value);
 }
 
 export class LocalTransferOverrideRepository implements TransferOverrideRepository {
   public async listOverrides(): Promise<readonly TransferOverride[]> {
-    const raw = readStorage(OVERRIDES_KEY);
+    const raw = readLocal(OVERRIDES_KEY);
     if (!raw) return [];
     try {
       const parsed: unknown = JSON.parse(raw);
@@ -76,12 +125,11 @@ export class LocalTransferOverrideRepository implements TransferOverrideReposito
 
   public async addOverride(override: TransferOverride): Promise<void> {
     const current = [...(await this.listOverrides()), override];
-    writeStorage(OVERRIDES_KEY, JSON.stringify(current));
+    writeLocal(OVERRIDES_KEY, JSON.stringify(current));
   }
 
   public async removeOverride(overrideId: string): Promise<void> {
     const filtered = (await this.listOverrides()).filter((o) => o.id !== overrideId);
-    writeStorage(OVERRIDES_KEY, JSON.stringify(filtered));
+    writeLocal(OVERRIDES_KEY, JSON.stringify(filtered));
   }
 }
-

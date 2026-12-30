@@ -1,0 +1,377 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, ArrowLeftRight, Plus, Search, Trash2 } from "lucide-react";
+import type { TransferOverride } from "@/domain/entities/save";
+import type {
+  CatalogClubSummary,
+  CatalogPlayerSummary,
+  CatalogRegionSummary,
+} from "@/infrastructure/catalog/catalog-loader";
+import { AppToast } from "@/presentation/components/app-toast";
+import { AuthBar } from "@/presentation/components/auth-bar";
+import { ClubBadge } from "@/presentation/components/club-badge";
+import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
+import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
+import { useGameStore } from "@/presentation/stores/game-store";
+
+export function TransferManagerView() {
+  const initApp = useGameStore((s) => s.initApp);
+  const transferOverrides = useGameStore((s) => s.transferOverrides);
+  const addOverride = useGameStore((s) => s.addOverride);
+  const removeOverride = useGameStore((s) => s.removeOverride);
+
+  const [regions, setRegions] = useState<readonly CatalogRegionSummary[]>([]);
+  const [country, setCountry] = useState("BRA");
+  const [query, setQuery] = useState("");
+  const [players, setPlayers] = useState<readonly CatalogPlayerSummary[]>([]);
+  const [selectedPlayer, setSelectedPlayer] = useState<CatalogPlayerSummary | null>(null);
+
+  const [overrideType, setOverrideType] = useState<TransferOverride["overrideType"]>("transfer");
+  const [targetClubQuery, setTargetClubQuery] = useState("");
+  const [targetClubs, setTargetClubs] = useState<readonly CatalogClubSummary[]>([]);
+  const [targetClub, setTargetClub] = useState<CatalogClubSummary | null>(null);
+  const [fee, setFee] = useState(0);
+  const [notes, setNotes] = useState("");
+  const [patchOverall, setPatchOverall] = useState(80);
+  const [patchAge, setPatchAge] = useState(24);
+  const [patchPotential, setPatchPotential] = useState(84);
+
+  useEffect(() => {
+    void initApp();
+    fetch("/api/catalog/regions")
+      .then((r) => r.json())
+      .then((d: { regions?: CatalogRegionSummary[] }) => {
+        if (d.regions) setRegions(d.regions);
+      })
+      .catch(() => {});
+  }, [initApp]);
+
+  useEffect(() => {
+    const params = new URLSearchParams({ country, limit: "40" });
+    if (query.trim()) params.set("q", query.trim());
+    fetch(`/api/catalog/players?${params.toString()}`)
+      .then((r) => r.json())
+      .then((d: { players?: CatalogPlayerSummary[] }) => setPlayers(d.players ?? []))
+      .catch(() => {});
+  }, [country, query]);
+
+  useEffect(() => {
+    if (overrideType !== "transfer") return;
+    const params = new URLSearchParams({ limit: "24" });
+    if (targetClubQuery.trim()) params.set("q", targetClubQuery.trim());
+    else params.set("country", country);
+    fetch(`/api/catalog/clubs?${params.toString()}`)
+      .then((r) => r.json())
+      .then((d: { clubs?: CatalogClubSummary[] }) => setTargetClubs(d.clubs ?? []))
+      .catch(() => {});
+  }, [overrideType, targetClubQuery, country]);
+
+  const handleSelectPlayer = (p: CatalogPlayerSummary) => {
+    setSelectedPlayer(p);
+    setPatchOverall(p.overall);
+    setPatchAge(p.age);
+    setPatchPotential(p.potential);
+    setFee(p.marketValue);
+  };
+
+  async function handleSaveOverride(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPlayer) return;
+    if (overrideType === "transfer" && !targetClub) return;
+
+    const override: TransferOverride = {
+      id: crypto.randomUUID(),
+      playerId: selectedPlayer.id,
+      playerName: selectedPlayer.name,
+      fromClubId: selectedPlayer.clubId,
+      toClubId: overrideType === "transfer" ? (targetClub?.id ?? null) : null,
+      overrideType,
+      fee,
+      notes: notes.trim() || null,
+      effectiveDate: new Date().toISOString().slice(0, 10),
+      patch:
+        overrideType === "attribute_update" || overrideType === "contract_update"
+          ? { overall: patchOverall, age: patchAge, potential: patchPotential }
+          : undefined,
+    };
+
+    await addOverride(override);
+    setNotes("");
+  }
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 hover:border-[var(--accent-primary)]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div>
+              <h1 className="flex items-center gap-2 text-lg font-bold">
+                <ArrowLeftRight className="h-5 w-5 text-[var(--accent-primary)]" />
+                Tela Gerencial de Transferências &amp; Atualização de Base
+              </h1>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Registre transferências reais para manter novos saves sempre atualizados.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <ThemeSwitcher />
+            <AuthBar />
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto grid max-w-7xl gap-5 px-6 py-6 lg:grid-cols-3">
+        {/* Catalog player search */}
+        <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
+          <h2 className="text-sm font-bold">1. Selecionar Jogador (103k na base)</h2>
+          <div className="flex gap-2">
+            <select
+              value={country}
+              onChange={(e) => setCountry(e.target.value)}
+              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-2 text-xs"
+            >
+              <option value="ALL">Todos</option>
+              {regions.map((r) => (
+                <option key={r.countryCode} value={r.countryCode}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              <input
+                type="text"
+                placeholder="Nome ou clube..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 pl-8 pr-2 text-xs outline-none focus:border-[var(--accent-primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="max-h-[480px] space-y-1.5 overflow-y-auto pr-1">
+            {players.map((p) => {
+              const selected = selectedPlayer?.id === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handleSelectPlayer(p)}
+                  className={`flex w-full items-center gap-2.5 rounded-lg border p-2 text-left text-xs transition ${
+                    selected
+                      ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/15"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-[var(--text-secondary)]"
+                  }`}
+                >
+                  <ClubBadge assetKey={p.clubAssetKey} name={p.clubName} size={26} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{p.name}</p>
+                    <p className="truncate text-[10px] text-[var(--text-secondary)]">
+                      {p.clubName} · {p.age}a
+                    </p>
+                  </div>
+                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${getPositionBadgeClass(p.primaryPosition)}`}>
+                    {p.primaryPosition} {p.overall}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Override form */}
+        <form
+          onSubmit={(e) => void handleSaveOverride(e)}
+          className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow"
+        >
+          <h2 className="text-sm font-bold">2. Registrar Atualização Manual</h2>
+          {!selectedPlayer ? (
+            <p className="py-12 text-center text-xs text-[var(--text-secondary)]">
+              Escolha um jogador na lista à esquerda para registrar uma transferência ou ajuste.
+            </p>
+          ) : (
+            <>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 text-xs">
+                <p className="font-bold text-sm">{selectedPlayer.name}</p>
+                <p className="text-[var(--text-secondary)]">
+                  Clube atual: {selectedPlayer.clubName} · OVR {selectedPlayer.overall} · POT {selectedPlayer.potential}
+                </p>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[var(--text-secondary)]">Tipo de Operação</label>
+                <select
+                  value={overrideType}
+                  onChange={(e) => setOverrideType(e.target.value as TransferOverride["overrideType"])}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                >
+                  <option value="transfer">Transferir para outro clube</option>
+                  <option value="free_agent">Tornar Agente Livre</option>
+                  <option value="attribute_update">Atualizar Overall / Idade / Potencial</option>
+                </select>
+              </div>
+
+              {overrideType === "transfer" && (
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-[var(--text-secondary)]">Clube de Destino</label>
+                  <input
+                    type="text"
+                    placeholder="Buscar clube destino..."
+                    value={targetClubQuery}
+                    onChange={(e) => setTargetClubQuery(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs outline-none focus:border-[var(--accent-primary)]"
+                  />
+                  <div className="grid max-h-40 gap-1.5 overflow-y-auto">
+                    {targetClubs.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setTargetClub(c)}
+                        className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs ${
+                          targetClub?.id === c.id
+                            ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/15"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60"
+                        }`}
+                      >
+                        <ClubBadge assetKey={c.assetKey} name={c.name} primaryColor={c.primaryColor} secondaryColor={c.secondaryColor} size={20} />
+                        <span className="truncate flex-1">{c.name}</span>
+                        <span className="text-[10px] text-[var(--text-secondary)]">{c.countryCode}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {overrideType === "attribute_update" && (
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[var(--text-secondary)]">Overall</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={patchOverall}
+                      onChange={(e) => setPatchOverall(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[var(--text-secondary)]">Idade</label>
+                    <input
+                      type="number"
+                      min={15}
+                      max={50}
+                      value={patchAge}
+                      onChange={(e) => setPatchAge(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[var(--text-secondary)]">Potencial</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={99}
+                      value={patchPotential}
+                      onChange={(e) => setPatchPotential(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="text-xs font-medium text-[var(--text-secondary)]">Valor (R$)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={fee}
+                  onChange={(e) => setFee(Math.max(0, Number(e.target.value) || 0))}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[var(--text-secondary)]">Observações</label>
+                <input
+                  type="text"
+                  placeholder="Ex: Janela de inverno 2027"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={overrideType === "transfer" && !targetClub}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-primary)] py-2.5 text-xs font-bold text-slate-950 hover:opacity-90 disabled:opacity-40"
+              >
+                <Plus className="h-4 w-4" />
+                Salvar Atualização
+              </button>
+            </>
+          )}
+        </form>
+
+        {/* Active overrides list */}
+        <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
+          <h2 className="text-sm font-bold">
+            3. Atualizações Ativas ({transferOverrides.length})
+          </h2>
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            Aplicadas automaticamente sempre que você criar um novo save.
+          </p>
+          <div className="max-h-[480px] space-y-2 overflow-y-auto pr-1">
+            {transferOverrides.length === 0 ? (
+              <p className="py-8 text-center text-xs text-[var(--text-secondary)]">
+                Nenhuma atualização manual registrada ainda.
+              </p>
+            ) : (
+              transferOverrides.map((ov) => (
+                <div
+                  key={ov.id}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-bold">{ov.playerName}</p>
+                    <p className="text-[10px] text-[var(--text-secondary)]">
+                      {ov.overrideType === "transfer"
+                        ? `Transferência · ${formatMoney(ov.fee)}`
+                        : ov.overrideType === "free_agent"
+                          ? "Agente Livre"
+                          : `Atributos (OVR ${ov.patch?.overall ?? "—"})`}
+                      {" · "}
+                      {formatDatePtBr(ov.effectiveDate)}
+                    </p>
+                    {ov.notes && <p className="mt-0.5 text-[10px] italic text-[var(--text-secondary)]">{ov.notes}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void removeOverride(ov.id)}
+                    aria-label={`Remover ${ov.playerName}`}
+                    className="rounded p-1 text-[var(--text-secondary)] hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </main>
+
+      <AppToast />
+    </div>
+  );
+}
+

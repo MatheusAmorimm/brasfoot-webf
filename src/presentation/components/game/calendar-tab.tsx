@@ -1,0 +1,100 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { WEATHER_LABELS_PT } from "@/domain/types/enums";
+import type { GameSave } from "@/domain/entities/save";
+import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
+
+export function CalendarTab({ save }: { readonly save: GameSave }) {
+  const [compFilter, setCompFilter] = useState("ALL");
+  const clubById = useMemo(
+    () => new Map(save.world.clubs.map((c) => [c.id, c])),
+    [save.world.clubs],
+  );
+  const leagueById = useMemo(
+    () => new Map(save.world.leagues.map((l) => [l.id, l])),
+    [save.world.leagues],
+  );
+
+  const userFixtures = useMemo(() => {
+    return save.world.fixtures
+      .filter((f) => f.homeClubId === save.userClubId || f.awayClubId === save.userClubId)
+      .filter((f) => compFilter === "ALL" || f.leagueId === compFilter)
+      .sort((a, b) => a.matchDate.localeCompare(b.matchDate));
+  }, [save.world.fixtures, save.userClubId, compFilter]);
+
+  const userCompetitions = useMemo(() => {
+    const ids = new Set(
+      save.world.fixtures
+        .filter((f) => f.homeClubId === save.userClubId || f.awayClubId === save.userClubId)
+        .map((f) => f.leagueId),
+    );
+    return save.world.leagues.filter((l) => ids.has(l.id));
+  }, [save.world.fixtures, save.world.leagues, save.userClubId]);
+
+  return (
+    <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-bold">Calendário &amp; Copas</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {userFixtures.length} partida(s) listada(s) do seu clube
+          </p>
+        </div>
+        <select
+          value={compFilter}
+          onChange={(e) => setCompFilter(e.target.value)}
+          className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+        >
+          <option value="ALL">Todas as competições</option>
+          {userCompetitions.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name} ({COMPETITION_LABELS_PT[l.competitionType] ?? l.competitionType})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="max-h-[520px] overflow-y-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="sticky top-0 bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+            <tr className="border-b border-[var(--border-subtle)]">
+              <th className="py-2">Data</th>
+              <th className="py-2">Competição</th>
+              <th className="py-2 text-right">Mandante</th>
+              <th className="py-2 text-center">Placar</th>
+              <th className="py-2">Visitante</th>
+              <th className="py-2">Clima</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--border-subtle)]/50">
+            {userFixtures.map((f) => {
+              const home = clubById.get(f.homeClubId);
+              const away = clubById.get(f.awayClubId);
+              const comp = leagueById.get(f.leagueId);
+              return (
+                <tr key={f.id} className="hover:bg-[var(--bg-elevated)]/40">
+                  <td className="py-2 text-[var(--text-secondary)]">{formatDatePtBr(f.matchDate)}</td>
+                  <td className="py-2">{comp?.name ?? "Competição"}</td>
+                  <td className={`py-2 text-right ${f.homeClubId === save.userClubId ? "font-bold text-[var(--accent-primary)]" : ""}`}>
+                    {home?.name ?? "Mandante"}
+                  </td>
+                  <td className="py-2 text-center font-black">
+                    {f.status === "played" ? `${f.homeGoals ?? 0} - ${f.awayGoals ?? 0}` : "x"}
+                  </td>
+                  <td className={`py-2 ${f.awayClubId === save.userClubId ? "font-bold text-[var(--accent-primary)]" : ""}`}>
+                    {away?.name ?? "Visitante"}
+                  </td>
+                  <td className="py-2 text-[var(--text-secondary)]">
+                    {f.weather ? `${WEATHER_LABELS_PT[f.weather.type]} (${f.weather.temperatureC}°C)` : "—"}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+

@@ -1,0 +1,573 @@
+"use client";
+
+import { create } from "zustand";
+import { advanceRegionSeason } from "@/application/use-cases/advance-season.use-case";
+import { negotiateTransfer } from "@/application/use-cases/negotiate-transfer.use-case";
+import { simulateMatchday } from "@/application/use-cases/simulate-matchday.use-case";
+import type { Club } from "@/domain/entities/club";
+import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
+import type { GameSave, TransferOverride } from "@/domain/entities/save";
+import { generateMatchWeather } from "@/domain/services/climate-engine";
+import { addDays, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
+import { simulateMatch } from "@/domain/services/match-simulator";
+import type {
+  GameMode,
+  TacticalFormation,
+  TacticalMentality,
+  ThemeId,
+} from "@/domain/types/enums";
+import {
+  LocalStorageSaveRepository,
+  LocalTransferOverrideRepository,
+} from "@/infrastructure/repositories/local-save.repository";
+import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
+import { SupabaseTransferOverrideRepository } from "@/infrastructure/repositories/supabase-transfer-override.repository";
+import {
+  createBrowserSupabaseClient,
+  isSupabaseConfigured,
+} from "@/infrastructure/supabase/client";
+
+export type GameTab = "overview" | "squad" | "market" | "calendar" | "other_leagues";
+
+export interface LiveMatchSession {
+  readonly fixture: Fixture;
+  readonly homeClub: Club;
+  readonly awayClub: Club;
+  readonly targetDate: string;
+  readonly finalHomeGoals: number;
+  readonly finalAwayGoals: number;
+  readonly weather: MatchWeatherSnapshot;
+  readonly events: readonly MatchEvent[];
+  readonly competitionName: string;
+  readonly isUserHome: boolean;
+  readonly simulatedRoundSave: GameSave;
+  readonly roundSummary: ReadonlyArray<{
+    readonly fixtureId: string;
+    readonly homeName: string;
+    readonly awayName: string;
+    readonly homeGoals: number;
+    readonly awayGoals: number;
+  }>;
+}
+
+export interface AuthUserSummary {
+  readonly id: string;
+  readonly email: string;
+}
+
+const THEME_KEY = "brasfoot-web:theme";
+const localSaveRepo = new LocalStorageSaveRepository();
+const localOverrideRepo = new LocalTransferOverrideRepository();
+
+function getActiveSaveRepo(authUser: AuthUserSummary | null) {
+  if (authUser) {
+    const client = createBrowserSupabaseClient();
+    if (client) return new SupabaseSaveRepository(client);
+  }
+  return localSaveRepo;
+}
+
+function getActiveOverrideRepo(authUser: AuthUserSummary | null) {
+  if (authUser) {
+    const client = createBrowserSupabaseClient();
+    if (client) return new SupabaseTransferOverrideRepository(client);
+  }
+  return localOverrideRepo;
+}
+
+interface GameStoreState {
+  initialized: boolean;
+  theme: ThemeId;
+  supabaseEnabled: boolean;
+  authUser: AuthUserSummary | null;
+  saves: readonly GameSave[];
+  activeSave: GameSave | null;
+  activeTab: GameTab;
+  transferOverrides: readonly TransferOverride[];
+  liveMatch: LiveMatchSession | null;
+  loading: boolean;
+  error: string | null;
+  toast: string | null;
+
+  initApp: () => Promise<void>;
+  setTheme: (theme: ThemeId) => void;
+  setActiveTab: (tab: GameTab) => void;
+  clearMessages: () => void;
+  showToast: (msg: string) => void;
+
+  signIn: (email: string, password: string) => Promise<boolean>;
+  signUp: (email: string, password: string) => Promise<boolean>;
+  signOut: () => Promise<void>;
+  syncLocalSavesToCloud: () => Promise<void>;
+
+  createNewSave: (input: {
+    name: string;
+    gameMode: GameMode;
+    userClubId: string;
+    selectedCountryCodes: string[];
+  }) => Promise<boolean>;
+  openSave: (saveId: string) => Promise<boolean>;
+  deleteSave: (saveId: string) => Promise<void>;
+  persistActiveSave: (nextSave?: GameSave) => Promise<void>;
+
+  updateTactics: (
+    formation: TacticalFormation,
+    mentality: TacticalMentality,
+    starterIds: readonly string[],
+  ) => Promise<void>;
+  renewContractClassic: (playerId: string) => Promise<void>;
+  executeTransfer: (playerId: string, toClubId: string, fee: number) => Promise<boolean>;
+  sellPlayer: (playerId: string) => Promise<boolean>;
+
+  prepareNextMatch: () => void;
+  closeLiveMatchWithoutCommit: () => void;
+  commitLiveMatchday: (overrideMentality?: TacticalMentality) => Promise<void>;
+
+  addOverride: (override: TransferOverride) => Promise<void>;
+  removeOverride: (overrideId: string) => Promise<void>;
+}
+
+export const useGameStore = create<GameStoreState>((set, get) => ({
+  initialized: false,
+  theme: "dark",
+  supabaseEnabled: false,
+  authUser: null,
+  saves: [],
+  activeSave: null,
+  activeTab: "overview",
+  transferOverrides: [],
+  liveMatch: null,
+  loading: false,
+  error: null,
+  toast: null,
+
+  initApp: async () => {
+    if (get().initialized) return;
+    let theme: ThemeId = "dark";
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem(THEME_KEY);
+      if (saved === "dark" || saved === "classic" || saved === "light") {
+        theme = saved;
+      }
+      document.documentElement.dataset.theme = theme;
+    }
+
+    const supabaseEnabled = isSupabaseConfigured();
+    let authUser: AuthUserSummary | null = null;
+    if (supabaseEnabled) {
+      const client = createBrowserSupabaseClient();
+      if (client) {
+        const { data } = await client.auth.getUser();
+        if (data.user) {
+          authUser = { id: data.user.id, email: data.user.email ?? "usuário" };
+        }
+      }
+    }
+
+    try {
+      const [saves, transferOverrides] = await Promise.all([
+        getActiveSaveRepo(authUser).listSaves(),
+        getActiveOverrideRepo(authUser).listOverrides(),
+      ]);
+      set({
+        initialized: true,
+        theme,
+        supabaseEnabled,
+        authUser,
+        saves,
+        transferOverrides,
+      });
+    } catch (err) {
+      set({
+        initialized: true,
+        theme,
+        supabaseEnabled,
+        authUser,
+        error: err instanceof Error ? err.message : "Erro ao carregar dados iniciais.",
+      });
+    }
+  },
+
+  setTheme: (theme) => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(THEME_KEY, theme);
+      document.documentElement.dataset.theme = theme;
+    }
+    set({ theme });
+  },
+
+  setActiveTab: (activeTab) => set({ activeTab }),
+  clearMessages: () => set({ error: null, toast: null }),
+  showToast: (toast) => set({ toast }),
+
+  signIn: async (email, password) => {
+    const client = createBrowserSupabaseClient();
+    if (!client) {
+      set({ error: "Supabase não está configurado neste ambiente." });
+      return false;
+    }
+    set({ loading: true, error: null });
+    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    if (error || !data.user) {
+      set({ loading: false, error: error?.message ?? "Falha ao entrar." });
+      return false;
+    }
+    const authUser = { id: data.user.id, email: data.user.email ?? email };
+    const [saves, transferOverrides] = await Promise.all([
+      getActiveSaveRepo(authUser).listSaves(),
+      getActiveOverrideRepo(authUser).listOverrides(),
+    ]);
+    set({ loading: false, authUser, saves, transferOverrides, toast: "Login realizado com sucesso!" });
+    return true;
+  },
+
+  signUp: async (email, password) => {
+    const client = createBrowserSupabaseClient();
+    if (!client) {
+      set({ error: "Supabase não está configurado neste ambiente." });
+      return false;
+    }
+    set({ loading: true, error: null });
+    const { data, error } = await client.auth.signUp({ email, password });
+    if (error) {
+      set({ loading: false, error: error.message });
+      return false;
+    }
+    if (data.session && data.user) {
+      const authUser = { id: data.user.id, email: data.user.email ?? email };
+      const [saves, transferOverrides] = await Promise.all([
+        getActiveSaveRepo(authUser).listSaves(),
+        getActiveOverrideRepo(authUser).listOverrides(),
+      ]);
+      set({ loading: false, authUser, saves, transferOverrides, toast: "Conta criada e conectada!" });
+    } else {
+      set({ loading: false, toast: "Conta criada! Verifique seu e-mail para confirmar o acesso." });
+    }
+    return true;
+  },
+
+  signOut: async () => {
+    const client = createBrowserSupabaseClient();
+    if (client) await client.auth.signOut();
+    const [saves, transferOverrides] = await Promise.all([
+      localSaveRepo.listSaves(),
+      localOverrideRepo.listOverrides(),
+    ]);
+    set({
+      authUser: null,
+      activeSave: null,
+      saves,
+      transferOverrides,
+      toast: "Sessão encerrada. Modo Visitante ativo.",
+    });
+  },
+
+  syncLocalSavesToCloud: async () => {
+    const { authUser } = get();
+    if (!authUser) {
+      set({ error: "Faça login para sincronizar seus saves locais na nuvem." });
+      return;
+    }
+    set({ loading: true, error: null });
+    try {
+      const localSaves = await localSaveRepo.listSaves();
+      const cloudRepo = getActiveSaveRepo(authUser);
+      for (const s of localSaves) {
+        await cloudRepo.save(s);
+      }
+      const saves = await cloudRepo.listSaves();
+      set({
+        loading: false,
+        saves,
+        toast: `${localSaves.length} save(s) local(is) sincronizado(s) na nuvem!`,
+      });
+    } catch (err) {
+      set({
+        loading: false,
+        error: err instanceof Error ? err.message : "Erro ao sincronizar saves.",
+      });
+    }
+  },
+
+  createNewSave: async (input) => {
+    set({ loading: true, error: null });
+    try {
+      const res = await fetch("/api/saves/bootstrap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input,
+          overrides: get().transferOverrides,
+        }),
+      });
+      const json = (await res.json()) as { save?: GameSave; error?: string };
+      if (!res.ok || !json.save) {
+        throw new Error(json.error ?? "Falha ao criar nova carreira.");
+      }
+      const repo = getActiveSaveRepo(get().authUser);
+      await repo.save(json.save);
+      const saves = await repo.listSaves();
+      set({
+        loading: false,
+        activeSave: json.save,
+        saves,
+        activeTab: "overview",
+        toast: "Carreira criada com sucesso!",
+      });
+      return true;
+    } catch (err) {
+      set({
+        loading: false,
+        error: err instanceof Error ? err.message : "Erro ao criar carreira.",
+      });
+      return false;
+    }
+  },
+
+  openSave: async (saveId) => {
+    set({ loading: true, error: null });
+    try {
+      const repo = getActiveSaveRepo(get().authUser);
+      const found = await repo.getSave(saveId);
+      if (!found) {
+        set({ loading: false, error: "Save não encontrado." });
+        return false;
+      }
+      set({ loading: false, activeSave: found, activeTab: "overview" });
+      return true;
+    } catch (err) {
+      set({ loading: false, error: err instanceof Error ? err.message : "Erro ao abrir save." });
+      return false;
+    }
+  },
+
+  deleteSave: async (saveId) => {
+    const repo = getActiveSaveRepo(get().authUser);
+    await repo.deleteSave(saveId);
+    const saves = await repo.listSaves();
+    const activeSave = get().activeSave?.id === saveId ? null : get().activeSave;
+    set({ saves, activeSave, toast: "Carreira removida." });
+  },
+
+  persistActiveSave: async (nextSave) => {
+    const target = nextSave ?? get().activeSave;
+    if (!target) return;
+    set({ activeSave: target });
+    const repo = getActiveSaveRepo(get().authUser);
+    await repo.save(target);
+    const saves = await repo.listSaves();
+    set({ saves });
+  },
+
+  updateTactics: async (formation, mentality, starterIds) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return;
+    const clubs = activeSave.world.clubs.map((c) =>
+      c.id === activeSave.userClubId
+        ? { ...c, tactics: { ...c.tactics, formation, mentality, starterIds } }
+        : c,
+    );
+    await get().persistActiveSave({
+      ...activeSave,
+      world: { ...activeSave.world, clubs },
+    });
+    set({ toast: `Tática atualizada (${formation}).` });
+  },
+
+  renewContractClassic: async (playerId) => {
+    const { activeSave } = get();
+    if (!activeSave) return;
+    const nextYear = parseIsoDate(activeSave.currentDate).year + 3;
+    const players = activeSave.world.players.map((p) =>
+      p.id === playerId
+        ? { ...p, contractEndDate: `${nextYear}-12-31`, morale: Math.min(100, p.morale + 10) }
+        : p,
+    );
+    await get().persistActiveSave({
+      ...activeSave,
+      world: { ...activeSave.world, players },
+    });
+    set({ toast: "Contrato renovado por 3 temporadas!" });
+  },
+
+  executeTransfer: async (playerId, toClubId, fee) => {
+    const { activeSave } = get();
+    if (!activeSave) return false;
+    const res = negotiateTransfer(activeSave, {
+      playerId,
+      toClubId,
+      contractType: "permanent",
+      fee,
+    });
+    if (!res.ok) {
+      set({ error: res.error ?? "Transferência recusada." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: "Contratação concluída!" });
+    return true;
+  },
+
+  sellPlayer: async (playerId) => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const player = activeSave.world.players.find((p) => p.id === playerId);
+    const buyer = activeSave.world.clubs.find((c) => c.id !== activeSave.userClubId);
+    if (!player || !buyer) return false;
+    const fee = Math.round(player.marketValue * 0.9);
+    const res = negotiateTransfer(activeSave, {
+      playerId: player.id,
+      toClubId: buyer.id,
+      contractType: "permanent",
+      fee,
+    });
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível vender o jogador." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({ toast: `${player.name} vendido para ${buyer.name}!` });
+    return true;
+  },
+
+  prepareNextMatch: () => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return;
+
+    const scheduledUser = activeSave.world.fixtures
+      .filter(
+        (f) =>
+          f.status === "scheduled" &&
+          (f.homeClubId === activeSave.userClubId || f.awayClubId === activeSave.userClubId),
+      )
+      .sort((a, b) => a.matchDate.localeCompare(b.matchDate));
+
+    const nextFixture = scheduledUser[0];
+    if (!nextFixture) {
+      // No remaining user fixtures: advance all regions that finished their schedule
+      const year = parseIsoDate(activeSave.currentDate).year + 1;
+      let nextSave = activeSave;
+      for (const r of activeSave.world.regions) {
+        const res = advanceRegionSeason(nextSave, r.id, year, r.countryCode === "BRA");
+        if (res.sanity.ok) nextSave = res.save;
+      }
+      void get().persistActiveSave(nextSave);
+      set({ toast: "Nova temporada iniciada com verificação de integridade aprovada!" });
+      return;
+    }
+
+    const homeClub = activeSave.world.clubs.find((c) => c.id === nextFixture.homeClubId);
+    const awayClub = activeSave.world.clubs.find((c) => c.id === nextFixture.awayClubId);
+    const league = activeSave.world.leagues.find((l) => l.id === nextFixture.leagueId);
+    const region = league ? activeSave.world.regions.find((r) => r.id === league.regionId) : undefined;
+    if (!homeClub || !awayClub || !league || !region) return;
+
+    // Preview deterministic simulation for smooth Brasfoot minute-by-minute playback
+    const simResult = simulateMatchday(activeSave, nextFixture.matchDate);
+    const playedFixture = simResult.save.world.fixtures.find((f) => f.id === nextFixture.id);
+    const playedLog = simResult.matchLogs.find((l) => l.fixtureId === nextFixture.id);
+
+    // Fallback preview if match wasn't inside due list
+    const rng = createSeededRng(activeSave.rngState + 17);
+    const fallbackWeather = generateMatchWeather(
+      region.climateZone,
+      region.hemisphere,
+      parseIsoDate(nextFixture.matchDate).month,
+      rng,
+    );
+    const fallbackSim =
+      playedFixture && playedLog
+        ? null
+        : simulateMatch({
+            fixture: nextFixture,
+            homeClub,
+            awayClub,
+            homeSquad: activeSave.world.players.filter((p) => p.clubId === homeClub.id),
+            awaySquad: activeSave.world.players.filter((p) => p.clubId === awayClub.id),
+            climateZone: region.climateZone,
+            hemisphere: region.hemisphere,
+            rng,
+          });
+
+    const clubById = new Map(activeSave.world.clubs.map((c) => [c.id, c]));
+    const roundSummary = simResult.save.world.fixtures
+      .filter((f) => f.leagueId === nextFixture.leagueId && f.matchDate === nextFixture.matchDate && f.status === "played")
+      .map((f) => ({
+        fixtureId: f.id,
+        homeName: clubById.get(f.homeClubId)?.name ?? "Casa",
+        awayName: clubById.get(f.awayClubId)?.name ?? "Fora",
+        homeGoals: f.homeGoals ?? 0,
+        awayGoals: f.awayGoals ?? 0,
+      }));
+
+    set({
+      liveMatch: {
+        fixture: nextFixture,
+        homeClub,
+        awayClub,
+        targetDate: nextFixture.matchDate,
+        finalHomeGoals: playedFixture?.homeGoals ?? fallbackSim?.updatedFixture.homeGoals ?? 0,
+        finalAwayGoals: playedFixture?.awayGoals ?? fallbackSim?.updatedFixture.awayGoals ?? 0,
+        weather: playedFixture?.weather ?? fallbackSim?.weather ?? fallbackWeather,
+        events: playedLog?.events ?? fallbackSim?.matchLog.events ?? [],
+        competitionName: league.name,
+        isUserHome: homeClub.id === activeSave.userClubId,
+        simulatedRoundSave: simResult.save,
+        roundSummary,
+      },
+    });
+  },
+
+  closeLiveMatchWithoutCommit: () => set({ liveMatch: null }),
+
+  commitLiveMatchday: async (overrideMentality) => {
+    const { liveMatch } = get();
+    if (!liveMatch) return;
+    let nextSave = liveMatch.simulatedRoundSave;
+
+    if (overrideMentality && nextSave.userClubId) {
+      const clubs = nextSave.world.clubs.map((c) =>
+        c.id === nextSave.userClubId
+          ? { ...c, tactics: { ...c.tactics, mentality: overrideMentality } }
+          : c,
+      );
+      nextSave = { ...nextSave, world: { ...nextSave.world, clubs } };
+    }
+
+    // Advance any region whose fixtures are fully played
+    for (const region of nextSave.world.regions) {
+      const regionLeagueIds = new Set(
+        nextSave.world.leagues.filter((l) => l.regionId === region.id).map((l) => l.id),
+      );
+      const pending = nextSave.world.fixtures.some(
+        (f) => f.status === "scheduled" && regionLeagueIds.has(f.leagueId),
+      );
+      if (!pending) {
+        const nextYear = parseIsoDate(addDays(nextSave.currentDate, 45)).year;
+        const transition = advanceRegionSeason(nextSave, region.id, nextYear, region.countryCode === "BRA");
+        if (transition.sanity.ok) nextSave = transition.save;
+      }
+    }
+
+    await get().persistActiveSave(nextSave);
+    set({
+      liveMatch: null,
+      toast: `Rodada concluída (${liveMatch.homeClub.name} ${liveMatch.finalHomeGoals} x ${liveMatch.finalAwayGoals} ${liveMatch.awayClub.name}).`,
+    });
+  },
+
+  addOverride: async (override) => {
+    const repo = getActiveOverrideRepo(get().authUser);
+    await repo.addOverride(override);
+    const transferOverrides = await repo.listOverrides();
+    set({ transferOverrides, toast: "Atualização de transferência salva!" });
+  },
+
+  removeOverride: async (overrideId) => {
+    const repo = getActiveOverrideRepo(get().authUser);
+    await repo.removeOverride(overrideId);
+    const transferOverrides = await repo.listOverrides();
+    set({ transferOverrides, toast: "Atualização removida." });
+  },
+}));
+

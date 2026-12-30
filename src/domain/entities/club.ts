@@ -22,6 +22,7 @@ export interface Club {
   readonly leagueId: string;
   readonly stateCode: string | null;
   readonly slug: string;
+  readonly assetKey?: string;
   readonly name: string;
   readonly primaryColor: string;
   readonly secondaryColor: string;

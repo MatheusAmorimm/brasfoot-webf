@@ -1,0 +1,306 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Globe, Play, Search, Shield, Sparkles, X } from "lucide-react";
+import type { GameMode } from "@/domain/types/enums";
+import type {
+  CatalogClubSummary,
+  CatalogRegionSummary,
+} from "@/infrastructure/catalog/catalog-loader";
+import { ClubBadge } from "@/presentation/components/club-badge";
+import { useGameStore } from "@/presentation/stores/game-store";
+
+interface NewGameWizardProps {
+  readonly open: boolean;
+  readonly onClose: () => void;
+}
+
+const PRESETS: ReadonlyArray<{ label: string; codes: readonly string[] }> = [
+  { label: "Brasil", codes: ["BRA"] },
+  { label: "Brasil + Top 5 Europa", codes: ["BRA", "ING", "ESP", "ITA", "ALE", "FRA"] },
+  { label: "América do Sul", codes: ["BRA", "ARG", "URU", "CHI", "COL", "PAR", "EQU", "PER", "BOL", "VEN"] },
+  { label: "Top 5 Europa", codes: ["ING", "ESP", "ITA", "ALE", "FRA"] },
+];
+
+export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
+  const router = useRouter();
+  const createNewSave = useGameStore((s) => s.createNewSave);
+  const loading = useGameStore((s) => s.loading);
+
+  const [saveName, setSaveName] = useState("Minha Carreira 2026");
+  const [gameMode, setGameMode] = useState<GameMode>("classic");
+  const [regions, setRegions] = useState<readonly CatalogRegionSummary[]>([]);
+  const [selectedCodes, setSelectedCodes] = useState<string[]>(["BRA", "ING", "ESP"]);
+  const [clubCountry, setClubCountry] = useState("BRA");
+  const [clubQuery, setClubQuery] = useState("");
+  const [clubs, setClubs] = useState<readonly CatalogClubSummary[]>([]);
+  const [selectedClub, setSelectedClub] = useState<CatalogClubSummary | null>(null);
+  const [loadingClubs, setLoadingClubs] = useState(false);
+
+  useEffect(() => {
+    if (!open || regions.length > 0) return;
+    fetch("/api/catalog/regions")
+      .then((r) => r.json())
+      .then((data: { regions?: CatalogRegionSummary[] }) => {
+        if (data.regions) setRegions(data.regions);
+      })
+      .catch(() => {});
+  }, [open, regions.length]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoadingClubs(true);
+    const params = new URLSearchParams({ country: clubCountry, limit: "48" });
+    if (clubQuery.trim()) params.set("q", clubQuery.trim());
+    fetch(`/api/catalog/clubs?${params.toString()}`)
+      .then((r) => r.json())
+      .then((data: { clubs?: CatalogClubSummary[] }) => {
+        if (cancelled) return;
+        setClubs(data.clubs ?? []);
+        setLoadingClubs(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoadingClubs(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, clubCountry, clubQuery]);
+
+  if (!open) return null;
+
+  const toggleCode = (code: string) => {
+    setSelectedCodes((prev) =>
+      prev.includes(code)
+        ? prev.length > 1
+          ? prev.filter((c) => c !== code)
+          : prev
+        : [...prev, code],
+    );
+  };
+
+  async function handleStart() {
+    if (!selectedClub) return;
+    const ok = await createNewSave({
+      name: saveName,
+      gameMode,
+      userClubId: selectedClub.id,
+      selectedCountryCodes:
+        gameMode === "realistic"
+          ? regions.map((r) => r.countryCode)
+          : [...new Set([...selectedCodes, selectedClub.countryCode])],
+    });
+    if (ok) {
+      onClose();
+      router.push("/game");
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
+          <div>
+            <h2 className="text-xl font-bold">Nova Carreira</h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Escolha o modo de jogo, as ligas ativas e o seu clube inicial.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Fechar">
+            <X className="h-5 w-5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {/* Name & Game Mode */}
+          <div className="grid gap-4 md:grid-cols-3">
+            <div>
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">Nome do Save</label>
+              <input
+                type="text"
+                value={saveName}
+                onChange={(e) => setSaveName(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setGameMode("classic")}
+              className={`rounded-xl border p-3 text-left transition ${
+                gameMode === "classic"
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--text-secondary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Shield className="h-4 w-4 text-[var(--accent-primary)]" />
+                Modo Padrão (Brasfoot)
+              </div>
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                Escolha quais ligas ativar. Economia simples, mercado direto e simulação rápida.
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGameMode("realistic")}
+              className={`rounded-xl border p-3 text-left transition ${
+                gameMode === "realistic"
+                  ? "border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/10"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--text-secondary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 text-sm font-bold">
+                <Sparkles className="h-4 w-4 text-[var(--accent-secondary)]" />
+                Modo Realista (Global)
+              </div>
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                Todos os 44 países e copas em paralelo, bancos, FFP, transferban e gatilhos.
+              </p>
+            </button>
+          </div>
+
+          {/* Active Leagues */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <Globe className="h-4 w-4 text-[var(--accent-secondary)]" />
+                {gameMode === "realistic"
+                  ? `Mundo Global Ativo (${regions.length || 44} países em paralelo)`
+                  : `Ligas Ativas (${selectedCodes.length} selecionadas)`}
+              </div>
+              {gameMode === "classic" && (
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setSelectedCodes([...preset.codes])}
+                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] hover:border-[var(--accent-primary)]"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {gameMode === "classic" ? (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {regions.map((r) => {
+                  const active = selectedCodes.includes(r.countryCode);
+                  return (
+                    <button
+                      key={r.countryCode}
+                      type="button"
+                      onClick={() => toggleCode(r.countryCode)}
+                      className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--text-primary)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {r.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-[var(--text-secondary)]">
+                No Modo Realista, todas as regiões, calendários anuais/europeus, copas nacionais,
+                estaduais e continentais rodam automaticamente em segundo plano.
+              </p>
+            )}
+          </div>
+
+          {/* Club Picker */}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                value={clubCountry}
+                onChange={(e) => setClubCountry(e.target.value)}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
+              >
+                <option value="ALL">Todos os países</option>
+                {regions.map((r) => (
+                  <option key={r.countryCode} value={r.countryCode}>
+                    {r.name} ({r.clubCount})
+                  </option>
+                ))}
+              </select>
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--text-secondary)]" />
+                <input
+                  type="text"
+                  placeholder="Buscar clube pelo nome..."
+                  value={clubQuery}
+                  onChange={(e) => setClubQuery(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-2 pl-9 pr-3 text-sm outline-none focus:border-[var(--accent-primary)]"
+                />
+              </div>
+            </div>
+
+            {loadingClubs ? (
+              <p className="py-6 text-center text-xs text-[var(--text-secondary)]">Carregando clubes...</p>
+            ) : (
+              <div className="grid max-h-60 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                {clubs.map((club) => {
+                  const chosen = selectedClub?.id === club.id;
+                  return (
+                    <button
+                      key={club.id}
+                      type="button"
+                      onClick={() => setSelectedClub(club)}
+                      className={`flex items-center gap-3 rounded-xl border p-2.5 text-left transition ${
+                        chosen
+                          ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/15"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 hover:border-[var(--text-secondary)]"
+                      }`}
+                    >
+                      <ClubBadge
+                        assetKey={club.assetKey}
+                        name={club.name}
+                        primaryColor={club.primaryColor}
+                        secondaryColor={club.secondaryColor}
+                        size={36}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">{club.name}</p>
+                        <p className="truncate text-[11px] text-[var(--text-secondary)]">
+                          {club.countryName} · OVR {club.avgOverall} · Rep {club.reputation}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] px-6 py-4">
+          <div className="text-xs text-[var(--text-secondary)]">
+            {selectedClub ? (
+              <span>
+                Clube escolhido: <strong className="text-[var(--text-primary)]">{selectedClub.name}</strong> ({selectedClub.stadiumName})
+              </span>
+            ) : (
+              "Selecione um clube para começar."
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={!selectedClub || loading}
+            onClick={() => void handleStart()}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 py-2.5 text-sm font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-40"
+          >
+            <Play className="h-4 w-4" />
+            {loading ? "Gerando mundo..." : "Iniciar Carreira"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
