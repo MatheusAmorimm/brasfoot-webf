@@ -7,7 +7,7 @@ interface SaveRow {
   user_id: string;
   name: string;
   game_mode: "classic" | "realistic";
-  current_date: string;
+  game_date: string;
   user_club_id: string | null;
   board_confidence: number;
   active_country_codes: string[];
@@ -22,7 +22,7 @@ function rowToSave(row: SaveRow): GameSave | null {
     id: row.id,
     name: row.name,
     gameMode: row.game_mode,
-    currentDate: row.current_date,
+    currentDate: row.game_date,
     userClubId: row.user_club_id,
     boardConfidence: row.board_confidence,
     activeCountryCodes: row.active_country_codes,
@@ -48,7 +48,7 @@ export class SupabaseSaveRepository implements SaveRepository {
     const { data, error } = await this.client
       .from("saves")
       .select(
-        "id,user_id,name,game_mode,current_date,user_club_id,board_confidence,active_country_codes,rng_state,snapshot_version,world_state",
+        "id,user_id,name,game_mode,game_date,user_club_id,board_confidence,active_country_codes,rng_state,snapshot_version,world_state",
       )
       .eq("user_id", userId)
       .order("updated_at", { ascending: false });
@@ -63,7 +63,7 @@ export class SupabaseSaveRepository implements SaveRepository {
     const { data, error } = await this.client
       .from("saves")
       .select(
-        "id,user_id,name,game_mode,current_date,user_club_id,board_confidence,active_country_codes,rng_state,snapshot_version,world_state",
+        "id,user_id,name,game_mode,game_date,user_club_id,board_confidence,active_country_codes,rng_state,snapshot_version,world_state",
       )
       .eq("id", saveId)
       .eq("user_id", userId)
@@ -80,7 +80,7 @@ export class SupabaseSaveRepository implements SaveRepository {
         user_id: userId,
         name: gameSave.name,
         game_mode: gameSave.gameMode,
-        current_date: gameSave.currentDate,
+        game_date: gameSave.currentDate,
         user_club_id: gameSave.userClubId,
         board_confidence: gameSave.boardConfidence,
         active_country_codes: [...gameSave.activeCountryCodes],

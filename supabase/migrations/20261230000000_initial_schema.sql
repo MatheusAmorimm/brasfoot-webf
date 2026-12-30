@@ -22,7 +22,7 @@ create table if not exists public.saves (
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
   game_mode text not null check (game_mode in ('classic', 'realistic')),
-  current_date date not null,
+  game_date date not null,
   user_club_id uuid,
   board_confidence integer not null default 70
     check (board_confidence between 0 and 100),
@@ -369,14 +369,18 @@ create index if not exists idx_catalog_overrides_player_id on public.catalog_tra
 -- =============================================================================
 
 alter table public.profiles enable row level security;
+drop policy if exists "profiles_select_own" on public.profiles;
 create policy "profiles_select_own" on public.profiles
   for select to authenticated using ((select auth.uid()) = id);
+drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own" on public.profiles
   for insert to authenticated with check ((select auth.uid()) = id);
+drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
   for update to authenticated
   using ((select auth.uid()) = id)
   with check ((select auth.uid()) = id);
+drop policy if exists "profiles_delete_own" on public.profiles;
 create policy "profiles_delete_own" on public.profiles
   for delete to authenticated using ((select auth.uid()) = id);
 
@@ -404,18 +408,22 @@ declare
 begin
   foreach tbl in array owned_tables loop
     execute format('alter table public.%I enable row level security', tbl);
+    execute format('drop policy if exists %I on public.%I', tbl || '_select_own', tbl);
     execute format(
       'create policy %I on public.%I for select to authenticated using ((select auth.uid()) = user_id)',
       tbl || '_select_own', tbl
     );
+    execute format('drop policy if exists %I on public.%I', tbl || '_insert_own', tbl);
     execute format(
       'create policy %I on public.%I for insert to authenticated with check ((select auth.uid()) = user_id)',
       tbl || '_insert_own', tbl
     );
+    execute format('drop policy if exists %I on public.%I', tbl || '_update_own', tbl);
     execute format(
       'create policy %I on public.%I for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id)',
       tbl || '_update_own', tbl
     );
+    execute format('drop policy if exists %I on public.%I', tbl || '_delete_own', tbl);
     execute format(
       'create policy %I on public.%I for delete to authenticated using ((select auth.uid()) = user_id)',
       tbl || '_delete_own', tbl
