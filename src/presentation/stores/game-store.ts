@@ -42,10 +42,12 @@ import {
   evaluateAchievements,
 } from "@/domain/services/achievement-service";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
+import { isPasswordPolicyValid } from "@/domain/services/password-policy";
 import type {
   BankLoanOffer,
   SponsorOffer,
 } from "@/domain/services/realistic-offers-service";
+import { GENERIC_APP_ERROR, toSafeAuthError } from "@/presentation/lib/safe-error";
 import { addDays, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import type {
@@ -153,6 +155,8 @@ interface GameStoreState {
 
   signIn: (email: string, password: string) => Promise<boolean>;
   signUp: (email: string, password: string) => Promise<boolean>;
+  requestPasswordReset: (email: string) => Promise<boolean>;
+  updatePassword: (newPassword: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   enterAsGuest: () => void;
   syncLocalSavesToCloud: () => Promise<void>;
@@ -259,13 +263,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         transferOverrides,
         unlockedAchievements: buildAchievementList(achMap),
       });
-    } catch (err) {
+    } catch {
       set({
         initialized: true,
         theme,
         supabaseEnabled,
         authUser,
-        error: err instanceof Error ? err.message : "Erro ao carregar dados iniciais.",
+        error: GENERIC_APP_ERROR,
       });
     }
   },
@@ -285,13 +289,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   signIn: async (email, password) => {
     const client = createBrowserSupabaseClient();
     if (!client) {
-      set({ error: "Supabase não está configurado neste ambiente." });
+      set({ error: "Acesso online indisponível no momento. Use o modo offline." });
       return false;
     }
     set({ loading: true, error: null });
     const { data, error } = await client.auth.signInWithPassword({ email, password });
     if (error || !data.user) {
-      set({ loading: false, error: error?.message ?? "Falha ao entrar." });
+      set({ loading: false, error: toSafeAuthError(error?.message) });
       return false;
     }
     const authUser = { id: data.user.id, email: data.user.email ?? email };
@@ -299,20 +303,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       getActiveSaveRepo(authUser).listSaves(),
       getActiveOverrideRepo(authUser).listOverrides(),
     ]);
-    set({ loading: false, authUser, saves, transferOverrides, toast: "Login realizado com sucesso!" });
+    set({ loading: false, authUser, saves, transferOverrides, toast: "Bem-vindo de volta, professor!" });
     return true;
   },
 
   signUp: async (email, password) => {
+    if (!isPasswordPolicyValid(password)) {
+      set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
+      return false;
+    }
     const client = createBrowserSupabaseClient();
     if (!client) {
-      set({ error: "Supabase não está configurado neste ambiente." });
+      set({ error: "Acesso online indisponível no momento. Use o modo offline." });
       return false;
     }
     set({ loading: true, error: null });
-    const { data, error } = await client.auth.signUp({ email, password });
+    const redirectTo =
+      typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
+    const { data, error } = await client.auth.signUp({
+      email,
+      password,
+      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
+    });
     if (error) {
-      set({ loading: false, error: error.message });
+      set({ loading: false, error: toSafeAuthError(error.message) });
       return false;
     }
     if (data.session && data.user) {
@@ -321,10 +335,48 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         getActiveSaveRepo(authUser).listSaves(),
         getActiveOverrideRepo(authUser).listOverrides(),
       ]);
-      set({ loading: false, authUser, saves, transferOverrides, toast: "Conta criada e conectada!" });
+      set({ loading: false, authUser, saves, transferOverrides, toast: "Conta criada! Bom jogo!" });
     } else {
-      set({ loading: false, toast: "Conta criada! Verifique seu e-mail para confirmar o acesso." });
+      set({ loading: false, toast: "Quase lá! Confira seu e-mail para ativar sua conta." });
     }
+    return true;
+  },
+
+  requestPasswordReset: async (email) => {
+    const client = createBrowserSupabaseClient();
+    if (!client) {
+      set({ error: "Acesso online indisponível no momento." });
+      return false;
+    }
+    set({ loading: true, error: null });
+    const redirectTo =
+      typeof window !== "undefined" ? `${window.location.origin}/auth/reset-password` : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+    if (error) {
+      set({ loading: false, error: toSafeAuthError(error.message) });
+      return false;
+    }
+    set({ loading: false, toast: "Se o e-mail existir, enviamos o link de recuperação." });
+    return true;
+  },
+
+  updatePassword: async (newPassword) => {
+    if (!isPasswordPolicyValid(newPassword)) {
+      set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
+      return false;
+    }
+    const client = createBrowserSupabaseClient();
+    if (!client) {
+      set({ error: "Acesso online indisponível no momento." });
+      return false;
+    }
+    set({ loading: true, error: null });
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) {
+      set({ loading: false, error: toSafeAuthError(error.message) });
+      return false;
+    }
+    set({ loading: false, toast: "Senha atualizada com sucesso!" });
     return true;
   },
 
@@ -368,10 +420,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         saves,
         toast: `${localSaves.length} save(s) local(is) sincronizado(s) na nuvem!`,
       });
-    } catch (err) {
+    } catch {
       set({
         loading: false,
-        error: err instanceof Error ? err.message : "Erro ao sincronizar saves.",
+        error: GENERIC_APP_ERROR,
       });
     }
   },
@@ -389,7 +441,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       });
       const json = (await res.json()) as { save?: GameSave; error?: string };
       if (!res.ok || !json.save) {
-        throw new Error(json.error ?? "Falha ao criar nova carreira.");
+        set({ loading: false, error: "Não foi possível iniciar sua carreira. Tente novamente." });
+        return false;
       }
       const repo = getActiveSaveRepo(get().authUser);
       await repo.save(json.save);
@@ -399,13 +452,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         activeSave: json.save,
         saves,
         activeTab: "overview",
-        toast: "Carreira criada com sucesso!",
+        toast: "Carreira iniciada! Rumo à taça!",
       });
       return true;
-    } catch (err) {
+    } catch {
       set({
         loading: false,
-        error: err instanceof Error ? err.message : "Erro ao criar carreira.",
+        error: GENERIC_APP_ERROR,
       });
       return false;
     }
@@ -417,13 +470,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const repo = getActiveSaveRepo(get().authUser);
       const found = await repo.getSave(saveId);
       if (!found) {
-        set({ loading: false, error: "Save não encontrado." });
+        set({ loading: false, error: "Carreira não encontrada." });
         return false;
       }
       set({ loading: false, activeSave: found, activeTab: "overview" });
       return true;
-    } catch (err) {
-      set({ loading: false, error: err instanceof Error ? err.message : "Erro ao abrir save." });
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
     }
   },

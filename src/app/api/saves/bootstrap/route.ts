@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     const parsed = bootstrapBodySchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Dados inválidos para criar save", details: parsed.error.flatten() },
+        { error: "Dados inválidos para iniciar a carreira." },
         { status: 400 },
       );
     }
@@ -30,8 +30,10 @@ export async function POST(req: NextRequest) {
     const save = createSaveFromCatalog(catalog, parsed.data, parsed.data.overrides);
     return NextResponse.json({ save });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erro ao gerar novo save";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/saves/bootstrap]", err);
+    return NextResponse.json(
+      { error: "Não foi possível iniciar a carreira. Tente novamente." },
+      { status: 500 },
+    );
   }
 }
-

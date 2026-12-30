@@ -12,8 +12,10 @@ export async function GET() {
     const stats = getCatalogStats();
     return NextResponse.json({ stats, regions });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erro ao carregar regiões";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/catalog/regions]", err);
+    return NextResponse.json(
+      { error: "Não foi possível carregar os dados agora." },
+      { status: 500 },
+    );
   }
 }
-

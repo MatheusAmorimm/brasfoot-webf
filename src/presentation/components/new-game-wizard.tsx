@@ -109,9 +109,9 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--bg-surface)] via-[var(--bg-surface)]/80 to-transparent" />
           <div className="relative z-10">
-            <h2 className="text-xl font-black">Nova Carreira</h2>
+            <h2 className="text-xl font-black">Sua próxima conquista começa aqui</h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Escolha o modo de jogo, as ligas ativas e o seu clube inicial.
+              Defina o modo, as ligas e o seu clube.
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar" className="relative z-10">

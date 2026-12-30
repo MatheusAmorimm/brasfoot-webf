@@ -15,8 +15,10 @@ export async function GET(req: NextRequest) {
     const players = searchCatalogPlayers({ countryCode, clubId, query, limit });
     return NextResponse.json({ players });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erro ao buscar jogadores";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/catalog/players]", err);
+    return NextResponse.json(
+      { error: "Não foi possível carregar os atletas agora." },
+      { status: 500 },
+    );
   }
 }
-

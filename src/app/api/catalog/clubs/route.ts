@@ -14,8 +14,10 @@ export async function GET(req: NextRequest) {
     const clubs = searchCatalogClubs({ countryCode, query, limit });
     return NextResponse.json({ clubs });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Erro ao buscar clubes";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/catalog/clubs]", err);
+    return NextResponse.json(
+      { error: "Não foi possível carregar os clubes agora." },
+      { status: 500 },
+    );
   }
 }
-

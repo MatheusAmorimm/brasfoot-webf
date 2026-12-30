@@ -123,10 +123,10 @@ export function TransferManagerView() {
             <div>
               <h1 className="flex items-center gap-2 text-lg font-bold">
                 <ArrowLeftRight className="h-5 w-5 text-[var(--accent-primary)]" />
-                Tela Gerencial de Transferências &amp; Atualização de Base
+                Janela de Transferências
               </h1>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Registre transferências reais para manter novos saves sempre atualizados.
+                Atualize elencos antes de abrir uma nova carreira.
               </p>
             </div>
           </div>

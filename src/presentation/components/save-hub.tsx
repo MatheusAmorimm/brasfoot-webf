@@ -173,15 +173,13 @@ export function SaveHub() {
               <div className="relative z-10 flex flex-wrap items-end justify-between gap-6 p-8 md:p-10">
                 <div className="max-w-xl space-y-3">
                   <span className="inline-block rounded-full border border-emerald-400/30 bg-emerald-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                    Regras Reais _referencias-2 · Série A/B/C/D + Estaduais
+                    Temporada 2026 · 44 Ligas
                   </span>
                   <h2 className="text-3xl font-black tracking-tight text-white md:text-4xl">
-                    Assuma o comando e construa sua dinastia.
+                    Comande seu clube. Conquiste tudo.
                   </h2>
                   <p className="text-sm text-slate-300">
-                    3.895 clubes, 103.597 jogadores e 44 países prontos. Escolha o Modo
-                    Clássico rápido ou o Modo Realista com finanças profundas, FFP,
-                    patrocínios, olheiros e gatilhos automáticos.
+                    Do estadual à taça mundial. Escolha seu time e faça história.
                   </p>
                   <div className="flex flex-wrap gap-3 pt-2">
                     <button
