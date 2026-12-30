@@ -266,7 +266,16 @@ export function transitionRegionSeason(
 
   for (const [clubId, newLeagueId] of clubLeagueChanges.entries()) {
     const club = clubMap.get(clubId);
-    if (club) clubMap.set(clubId, { ...club, leagueId: newLeagueId });
+    if (!club) continue;
+    const oldLeague = world.leagues.find((l) => l.id === club.leagueId);
+    const newLeague = world.leagues.find((l) => l.id === newLeagueId);
+    const promoted = oldLeague && newLeague && newLeague.division < oldLeague.division;
+    const repDelta = promoted ? 3 : -2;
+    clubMap.set(clubId, {
+      ...club,
+      leagueId: newLeagueId,
+      reputation: clamp(club.reputation + repDelta, 15, 99),
+    });
   }
 
   // Close old seasons & spawn next season for all competitions in this region

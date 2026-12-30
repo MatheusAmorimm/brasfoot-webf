@@ -3,23 +3,30 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowUpCircle,
   Building2,
   CalendarPlus,
   CheckCircle2,
+  Flame,
   Handshake,
   Landmark,
+  Lock,
+  TrendingDown,
+  TrendingUp,
   Wrench,
 } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
+import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
 import {
   estimateStadiumEventRevenue,
   generateBankLoanOffers,
   generateSponsorOffersBySlot,
+  getAvailableStadiumEvents,
   getPitchRepairCost,
   getSuggestedFreeEventDates,
   SPONSOR_SLOT_LABELS_PT,
-  STADIUM_EVENT_PRESETS,
 } from "@/domain/services/realistic-offers-service";
+import { MAX_STADIUM_CAPACITY } from "@/application/use-cases/expand-stadium.use-case";
 import type { SponsorshipSlot } from "@/domain/types/enums";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
@@ -30,10 +37,22 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
   const signSponsor = useGameStore((s) => s.signSponsor);
   const scheduleEvent = useGameStore((s) => s.scheduleEvent);
   const repairPitch = useGameStore((s) => s.repairPitch);
+  const expandUserStadium = useGameStore((s) => s.expandUserStadium);
 
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   const [selectedSlot, setSelectedSlot] = useState<SponsorshipSlot>("master");
-  const [selectedPresetId, setSelectedPresetId] = useState(STADIUM_EVENT_PRESETS[0]!.id);
+
+  const momentum = useMemo(
+    () => (userClub ? evaluateClubMomentum(save, userClub.id) : null),
+    [save, userClub],
+  );
+  const eventGroups = useMemo(
+    () => (userClub && momentum ? getAvailableStadiumEvents(userClub, momentum) : { unlocked: [], locked: [] }),
+    [userClub, momentum],
+  );
+  const [selectedPresetId, setSelectedPresetId] = useState(
+    eventGroups.unlocked[0]?.id ?? "food-fair",
+  );
   const freeDates = useMemo(
     () => (userClub ? getSuggestedFreeEventDates(save, userClub.id, 6) : []),
     [save, userClub],
@@ -42,11 +61,11 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
 
   const loanOffers = useMemo(() => (userClub ? generateBankLoanOffers(userClub) : []), [userClub]);
   const sponsorGroups = useMemo(
-    () => (userClub ? generateSponsorOffersBySlot(userClub, save.currentDate) : []),
-    [userClub, save.currentDate],
+    () => (userClub && momentum ? generateSponsorOffersBySlot(userClub, save.currentDate, momentum) : []),
+    [userClub, save.currentDate, momentum],
   );
 
-  if (!userClub) return null;
+  if (!userClub || !momentum) return null;
 
   const activeLoans = save.world.loans.filter((l) => l.clubId === userClub.id && l.active);
   const activeSponsors = save.world.sponsorships.filter((sp) => sp.clubId === userClub.id && sp.active);
@@ -57,105 +76,213 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
   const currentSlotGroup =
     sponsorGroups.find((g) => g.slot === selectedSlot) ?? sponsorGroups[0]!;
   const currentPreset =
-    STADIUM_EVENT_PRESETS.find((p) => p.id === selectedPresetId) ?? STADIUM_EVENT_PRESETS[0]!;
+    eventGroups.unlocked.find((p) => p.id === selectedPresetId) ?? eventGroups.unlocked[0];
   const repairCost = getPitchRepairCost(userClub);
   const chosenDate = freeDates.includes(eventDate) ? eventDate : (freeDates[0] ?? save.currentDate);
-
   const transferbanActive =
     userClub.finances.transferbanUntil !== null &&
     userClub.finances.transferbanUntil >= save.currentDate;
 
+  const statusStyle =
+    momentum.status === "hot"
+      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+      : momentum.status === "rising"
+        ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
+        : momentum.status === "cold"
+          ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+          : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]";
+
+  const stadiumProgress =
+    momentum.stadiumTier.nextThreshold !== null
+      ? Math.min(
+          100,
+          Math.round(
+            ((userClub.stadiumCapacity - momentum.stadiumTier.minCapacity) /
+              Math.max(1, momentum.stadiumTier.nextThreshold - momentum.stadiumTier.minCapacity)) *
+              100,
+          ),
+        )
+      : 100;
+
   const handleSchedule = async () => {
+    if (!currentPreset) return;
     await scheduleEvent({
       eventName: currentPreset.name,
       eventType: currentPreset.eventType,
       eventDate: chosenDate,
-      revenueMultiplier: currentPreset.revenueMultiplier,
+      revenueMultiplier: currentPreset.revenueMultiplier * momentum.offerMultiplier,
       pitchWear: currentPreset.pitchWear,
     });
   };
 
   return (
     <div className="space-y-5">
-      {/* KPI Summary */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-          <p className="text-[11px] text-[var(--text-secondary)]">Saldo em Caixa</p>
-          <p className="mt-1 text-xl font-black text-[var(--accent-primary)]">
-            {formatMoney(userClub.finances.balance)}
-          </p>
-          <p className="mt-1 text-[10px] text-[var(--text-secondary)]">
-            Folha mensal: {formatMoney(userClub.finances.monthlyWageBill)}
-          </p>
-        </div>
+      {/* Organic Club Momentum & Stadium Growth Panel */}
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                Momento Comercial &amp; Fase do Clube
+              </p>
+              <div className="mt-1 flex items-center gap-2">
+                <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusStyle}`}>
+                  {momentum.status === "hot" ? (
+                    <Flame className="h-3.5 w-3.5" />
+                  ) : momentum.status === "cold" ? (
+                    <TrendingDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <TrendingUp className="h-3.5 w-3.5" />
+                  )}
+                  {momentum.statusLabel} ({Math.round((momentum.offerMultiplier - 1) * 100) >= 0 ? "+" : ""}
+                  {Math.round((momentum.offerMultiplier - 1) * 100)}% nas ofertas)
+                </span>
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] text-[var(--text-secondary)]">Apelo Comercial</p>
+              <p className="text-3xl font-black text-[var(--accent-primary)]">{momentum.commercialAppeal}</p>
+            </div>
+          </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-          <p className="text-[11px] text-[var(--text-secondary)]">Dívida Total</p>
-          <p className="mt-1 text-xl font-black text-amber-400">
-            {formatMoney(userClub.finances.totalDebt)}
-          </p>
-          <p className="mt-1 text-[10px] text-[var(--text-secondary)]">
-            Atrasos: {userClub.finances.missedPayments} · Pontos FFP: -{userClub.finances.ffpPointsDeducted}
-          </p>
-        </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span>
+                Patrocínios Nível {momentum.sponsorTier.level}: <strong>{momentum.sponsorTier.label}</strong>
+              </span>
+              <span className="text-[var(--text-secondary)]">
+                {momentum.sponsorTier.nextAppeal ? `Próximo nível: ${momentum.sponsorTier.nextAppeal} apelo` : "Nível máximo!"}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+              <div
+                className="h-full bg-gradient-to-r from-[var(--accent-secondary)] to-[var(--accent-primary)] transition-all"
+                style={{ width: `${momentum.commercialAppeal}%` }}
+              />
+            </div>
+          </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-          <p className="text-[11px] text-[var(--text-secondary)]">Fair Play / Transferban</p>
-          <div className="mt-1.5 flex items-center gap-1.5 text-sm font-bold">
-            {transferbanActive ? (
-              <>
-                <AlertTriangle className="h-4 w-4 text-rose-400" />
-                <span className="text-rose-400">Bloqueado</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                <span className="text-emerald-400">Regular</span>
-              </>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap gap-1">
+              {momentum.reasons.map((r) => (
+                <span key={r} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                  {r}
+                </span>
+              ))}
+            </div>
+            {momentum.formResults.length > 0 && (
+              <div className="flex items-center gap-1">
+                {momentum.formResults.map((res, idx) => (
+                  <span
+                    key={idx}
+                    className={`flex h-5 w-5 items-center justify-center rounded text-[10px] font-black ${
+                      res === "W"
+                        ? "bg-emerald-500/25 text-emerald-300"
+                        : res === "D"
+                          ? "bg-amber-500/25 text-amber-300"
+                          : "bg-rose-500/25 text-rose-300"
+                    }`}
+                  >
+                    {res === "W" ? "V" : res === "D" ? "E" : "D"}
+                  </span>
+                ))}
+              </div>
             )}
           </div>
-          <p className="mt-1 text-[10px] text-[var(--text-secondary)]">
-            {transferbanActive ? `Até ${formatDatePtBr(userClub.finances.transferbanUntil ?? "")}` : "Sem sanções ativas"}
-          </p>
         </div>
 
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] text-[var(--text-secondary)]">Estádio &amp; Gramado</p>
-            <button
-              type="button"
-              disabled={userClub.pitchCondition >= 100 || userClub.finances.balance < repairCost}
-              onClick={() => void repairPitch()}
-              className="inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20 disabled:opacity-40"
-              title={`Reformar gramado +25% (${formatMoney(repairCost)})`}
-            >
-              <Wrench className="h-3 w-3" />
-              Reformar
-            </button>
+        {/* Stadium Growth & Expansion */}
+        <div className="flex flex-col justify-between space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                Evolução do Estádio (Nível {momentum.stadiumTier.level}/5)
+              </p>
+              <h3 className="mt-0.5 text-lg font-black">
+                {userClub.stadiumNamingRights ?? userClub.stadiumName}
+              </h3>
+              <p className="text-xs text-[var(--accent-secondary)] font-semibold">
+                {momentum.stadiumTier.label} · {userClub.stadiumCapacity.toLocaleString("pt-BR")} lugares
+              </p>
+            </div>
+            <div className="text-right text-[11px]">
+              <p className="text-[var(--text-secondary)]">Gramado</p>
+              <p className="text-lg font-black">{userClub.pitchCondition}%</p>
+              <button
+                type="button"
+                disabled={userClub.pitchCondition >= 100 || userClub.finances.balance < repairCost}
+                onClick={() => void repairPitch()}
+                className="mt-1 inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20 disabled:opacity-40"
+              >
+                <Wrench className="h-3 w-3" />
+                Reformar ({formatMoney(repairCost)})
+              </button>
+            </div>
           </div>
-          <p className="mt-1 truncate text-sm font-bold">
-            {userClub.stadiumNamingRights ?? userClub.stadiumName}
+
+          <div className="space-y-1.5">
+            <div className="flex justify-between text-[11px]">
+              <span>Progresso para o próximo porte de arena</span>
+              <span className="text-[var(--text-secondary)]">
+                {momentum.stadiumTier.nextThreshold
+                  ? `Meta: ${momentum.stadiumTier.nextThreshold.toLocaleString("pt-BR")} lugares`
+                  : "Porte máximo atingido!"}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+              <div className="h-full bg-amber-400 transition-all" style={{ width: `${stadiumProgress}%` }} />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={
+              userClub.stadiumCapacity >= MAX_STADIUM_CAPACITY ||
+              userClub.finances.balance < momentum.stadiumTier.expansionCost
+            }
+            onClick={() => void expandUserStadium()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] py-2.5 text-xs font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"
+          >
+            <ArrowUpCircle className="h-4 w-4" />
+            {userClub.stadiumCapacity >= MAX_STADIUM_CAPACITY
+              ? "Capacidade Máxima Atingida (90.000)"
+              : `Expandir Estádio (+${momentum.stadiumTier.expansionSeats.toLocaleString("pt-BR")} lugares · ${formatMoney(momentum.stadiumTier.expansionCost)})`}
+          </button>
+        </div>
+      </section>
+
+      {/* Financial Health Strip */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow">
+          <span className="text-[var(--text-secondary)]">Saldo em Caixa</span>
+          <p className="text-lg font-black text-[var(--accent-primary)]">{formatMoney(userClub.finances.balance)}</p>
+        </div>
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow">
+          <span className="text-[var(--text-secondary)]">Dívida / Folha Mensal</span>
+          <p className="text-sm font-bold text-amber-400">
+            {formatMoney(userClub.finances.totalDebt)} · {formatMoney(userClub.finances.monthlyWageBill)}/mês
           </p>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
-            <div
-              className={`h-full transition-all ${
-                userClub.pitchCondition >= 70 ? "bg-emerald-500" : userClub.pitchCondition >= 45 ? "bg-amber-500" : "bg-rose-500"
-              }`}
-              style={{ width: `${userClub.pitchCondition}%` }}
-            />
-          </div>
-          <p className="mt-1 text-[10px] text-[var(--text-secondary)]">
-            Gramado: {userClub.pitchCondition}% · Reforma: {formatMoney(repairCost)}
+        </div>
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow">
+          <span className="text-[var(--text-secondary)]">Fair Play / Transferban</span>
+          <p className="mt-0.5 flex items-center gap-1.5 font-bold">
+            {transferbanActive ? (
+              <><AlertTriangle className="h-4 w-4 text-rose-400" /><span className="text-rose-400">Bloqueado até {formatDatePtBr(userClub.finances.transferbanUntil ?? "")}</span></>
+            ) : (
+              <><CheckCircle2 className="h-4 w-4 text-emerald-400" /><span className="text-emerald-400">Regular ({userClub.finances.missedPayments} atrasos)</span></>
+            )}
           </p>
         </div>
       </div>
 
-      {/* Competing Sponsors per Slot */}
+      {/* Dynamic Sponsors */}
       <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Handshake className="h-4 w-4 text-[var(--accent-primary)]" />
-            <h2 className="text-sm font-bold">Patrocínios &amp; Naming Rights (3 Propostas por Cota)</h2>
+            <h2 className="text-sm font-bold">
+              Patrocínios &amp; Naming Rights — Marcas {momentum.sponsorTier.label}
+            </h2>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {sponsorGroups.map((g) => {
@@ -222,21 +349,23 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
         </div>
       </section>
 
-      {/* Stadium Events with Presets & Free Dates */}
+      {/* Organic Capacity-Gated Stadium Events */}
       <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-amber-400" />
-            <h2 className="text-sm font-bold">Eventos no Estádio (Catálogo de Eventos &amp; Datas Livres)</h2>
+            <h2 className="text-sm font-bold">
+              Eventos no Estádio ({eventGroups.unlocked.length} desbloqueados para Nível {momentum.stadiumTier.level})
+            </h2>
           </div>
           <span className="text-[11px] text-[var(--text-secondary)]">
-            Capacidade: {userClub.stadiumCapacity.toLocaleString("pt-BR")} pessoas
+            Aumente o estádio e melhore a fase para liberar shows maiores
           </span>
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {STADIUM_EVENT_PRESETS.map((preset) => {
-            const chosen = preset.id === selectedPresetId;
+          {eventGroups.unlocked.map((preset) => {
+            const chosen = preset.id === currentPreset?.id;
             return (
               <button
                 key={preset.id}
@@ -253,13 +382,37 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                   <span className="text-[10px] font-bold text-rose-300">-{preset.pitchWear}% gramado</span>
                 </div>
                 <p className="mt-1 text-sm font-black text-emerald-400">
-                  +{formatMoney(estimateStadiumEventRevenue(userClub, preset))}
+                  +{formatMoney(estimateStadiumEventRevenue(userClub, preset, momentum))}
                 </p>
                 <p className="mt-1 text-[10px] text-[var(--text-secondary)]">{preset.description}</p>
               </button>
             );
           })}
         </div>
+
+        {eventGroups.locked.length > 0 && (
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Próximos Eventos Desbloqueáveis
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {eventGroups.locked.slice(0, 4).map((preset) => (
+                <div
+                  key={preset.id}
+                  className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)]/30 p-3 text-[11px] opacity-75"
+                >
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <Lock className="h-3 w-3 text-[var(--text-secondary)]" />
+                    {preset.name}
+                  </p>
+                  <p className="mt-1 text-[10px] text-[var(--text-secondary)]">
+                    Requer: {preset.minCapacity.toLocaleString("pt-BR")}+ lugares · Apelo {preset.minAppeal}+
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-3">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -281,11 +434,12 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
           </div>
           <button
             type="button"
+            disabled={!currentPreset}
             onClick={() => void handleSchedule()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-bold text-[var(--accent-contrast)] hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-bold text-[var(--accent-contrast)] hover:opacity-90 disabled:opacity-40"
           >
             <CalendarPlus className="h-3.5 w-3.5" />
-            Agendar {currentPreset.name}
+            Agendar {currentPreset?.name ?? "Evento"}
           </button>
         </div>
 

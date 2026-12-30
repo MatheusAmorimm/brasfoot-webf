@@ -12,6 +12,7 @@ import {
   editPlayer,
   type EditPlayerInput,
 } from "@/application/use-cases/edit-player.use-case";
+import { expandStadium } from "@/application/use-cases/expand-stadium.use-case";
 import {
   promoteYouthPlayer,
   recruitYouthProspect,
@@ -181,6 +182,7 @@ interface GameStoreState {
   signSponsor: (offer: SponsorOffer) => Promise<boolean>;
   scheduleEvent: (input: Omit<ScheduleStadiumEventInput, "clubId">) => Promise<boolean>;
   repairPitch: () => Promise<boolean>;
+  expandUserStadium: () => Promise<boolean>;
   dispatchScout: (input: Omit<DispatchScoutInput, "clubId">) => Promise<boolean>;
   quickScoutPlayer: (playerId: string) => Promise<boolean>;
 
@@ -592,6 +594,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     await get().persistActiveSave(res.save);
     set({ toast: "Gramado reformado (+25%)!" });
+    return true;
+  },
+
+  expandUserStadium: async () => {
+    const { activeSave } = get();
+    if (!activeSave || !activeSave.userClubId) return false;
+    const res = expandStadium(activeSave, activeSave.userClubId);
+    if (!res.ok) {
+      set({ error: res.error ?? "Não foi possível expandir o estádio." });
+      return false;
+    }
+    await get().persistActiveSave(res.save);
+    set({
+      toast: res.leveledUp
+        ? "Obra concluída! Novo nível de estádio e eventos desbloqueados!"
+        : "Capacidade do estádio ampliada com sucesso!",
+    });
     return true;
   },
 

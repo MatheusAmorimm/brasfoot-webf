@@ -5,6 +5,7 @@ import type { Player, PlayerHistorySnapshot } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { calculatePotm, calculateTotw } from "@/domain/services/award-calculator";
 import { evaluateBoardStatus } from "@/domain/services/board-service";
+import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
 import { applyMatchToStandings } from "@/domain/services/calendar-scheduler";
 import {
   evaluateMandatoryBuyTriggers,
@@ -263,6 +264,37 @@ export function simulateMatchday(
       currentDate: upToDate,
       world: { ...world, clubs, players, seasons: [...seasonMap.values()] },
     }).confidence;
+
+    // Organic reputation & commercial news shift based on club form
+    if (gameSave.gameMode === "realistic" && gameSave.userClubId) {
+      const momentum = evaluateClubMomentum(
+        {
+          ...gameSave,
+          currentDate: upToDate,
+          world: { ...world, clubs, players, seasons: [...seasonMap.values()], fixtures: world.fixtures.map((f) => dueFixtureIds.has(f.id) ? (updatedFixturesById.get(f.id) ?? f) : f) },
+        },
+        gameSave.userClubId,
+      );
+      if (momentum.status === "hot" || momentum.status === "cold") {
+        const delta = momentum.status === "hot" ? 1 : -1;
+        clubs = clubs.map((c) =>
+          c.id === gameSave.userClubId
+            ? { ...c, reputation: clamp(c.reputation + delta, 15, 99) }
+            : c,
+        );
+        if (momentum.status === "hot") {
+          const userClub = clubs.find((c) => c.id === gameSave.userClubId);
+          news.push({
+            id: rng.uuid(),
+            publishedDate: upToDate,
+            category: "transfer" as const,
+            title: `Mercado aquecido para o ${userClub?.name ?? "clube"}!`,
+            body: `Em alta na temporada, o clube atrai patrocinadores ${momentum.sponsorTier.label} e promotores de eventos maiores.`,
+            relatedClubId: gameSave.userClubId,
+          });
+        }
+      }
+    }
   }
 
   const nextFixtures = world.fixtures.map((f) =>

@@ -1,5 +1,10 @@
 import type { Club } from "@/domain/entities/club";
 import type { GameSave } from "@/domain/entities/save";
+import {
+  getSponsorTier,
+  getStadiumTier,
+  type ClubMomentumProfile,
+} from "@/domain/services/club-progression-service";
 import { addDays } from "@/domain/services/seeded-rng";
 import type { SponsorshipSlot, StadiumEventType } from "@/domain/types/enums";
 
@@ -18,6 +23,8 @@ export interface SponsorOffer {
   readonly slot: SponsorshipSlot;
   readonly sponsorName: string;
   readonly profileLabel: string;
+  readonly tierLevel: 1 | 2 | 3 | 4 | 5;
+  readonly tierLabel: string;
   readonly annualValue: number;
   readonly performanceBonus: number;
   readonly durationYears: number;
@@ -29,6 +36,9 @@ export interface StadiumEventPreset {
   readonly id: string;
   readonly name: string;
   readonly eventType: StadiumEventType;
+  readonly minStadiumLevel: 1 | 2 | 3 | 4 | 5;
+  readonly minCapacity: number;
+  readonly minAppeal: number;
   readonly revenueMultiplier: number;
   readonly pitchWear: number;
   readonly description: string;
@@ -36,57 +46,158 @@ export interface StadiumEventPreset {
 
 export const STADIUM_EVENT_PRESETS: readonly StadiumEventPreset[] = [
   {
-    id: "intl-concert",
-    name: "Show Internacional",
+    id: "food-fair",
+    name: "Feira Gastronômica",
+    eventType: "corporate",
+    minStadiumLevel: 1,
+    minCapacity: 1_000,
+    minAppeal: 0,
+    revenueMultiplier: 0.55,
+    pitchWear: 5,
+    description: "Ativação comunitária para a torcida em fim de semana livre.",
+  },
+  {
+    id: "charity-match",
+    name: "Jogo Beneficente",
+    eventType: "corporate",
+    minStadiumLevel: 1,
+    minCapacity: 1_000,
+    minAppeal: 0,
+    revenueMultiplier: 0.65,
+    pitchWear: 8,
+    description: "Amistoso festivo de ex-jogadores com bom apoio local.",
+  },
+  {
+    id: "local-corp",
+    name: "Evento Corporativo Local",
+    eventType: "corporate",
+    minStadiumLevel: 1,
+    minCapacity: 1_000,
+    minAppeal: 0,
+    revenueMultiplier: 0.5,
+    pitchWear: 3,
+    description: "Locação segura para empresas da região com desgaste mínimo.",
+  },
+  {
+    id: "regional-show",
+    name: "Show Regional",
     eventType: "concert",
-    revenueMultiplier: 1.35,
-    pitchWear: 16,
-    description: "Mega turnê com alta bilheteria e impacto moderado no gramado.",
+    minStadiumLevel: 2,
+    minCapacity: 12_000,
+    minAppeal: 20,
+    revenueMultiplier: 0.85,
+    pitchWear: 10,
+    description: "Atração musical de médio porte para estádios regionais.",
+  },
+  {
+    id: "biz-convention",
+    name: "Convenção Empresarial",
+    eventType: "corporate",
+    minStadiumLevel: 2,
+    minCapacity: 12_000,
+    minAppeal: 25,
+    revenueMultiplier: 0.78,
+    pitchWear: 5,
+    description: "Congresso de negócios em camarotes e gramado protegido.",
   },
   {
     id: "nat-concert",
     name: "Show Nacional",
     eventType: "concert",
-    revenueMultiplier: 1.0,
-    pitchWear: 11,
-    description: "Show de artista nacional com excelente retorno.",
-  },
-  {
-    id: "music-festival",
-    name: "Festival de Música",
-    eventType: "festival",
-    revenueMultiplier: 1.65,
-    pitchWear: 22,
-    description: "Maior receita possível, porém exige cuidado extra com o gramado.",
+    minStadiumLevel: 3,
+    minCapacity: 25_000,
+    minAppeal: 40,
+    revenueMultiplier: 1.05,
+    pitchWear: 12,
+    description: "Turnê de artista consagrado com forte procura de ingressos.",
   },
   {
     id: "esports-final",
     name: "Final de E-Sports",
     eventType: "corporate",
-    revenueMultiplier: 0.9,
+    minStadiumLevel: 3,
+    minCapacity: 25_000,
+    minAppeal: 45,
+    revenueMultiplier: 0.98,
     pitchWear: 6,
-    description: "Público jovem e palco compacto com baixo desgaste.",
+    description: "Grande campeonato gamer com alto engajamento jovem.",
   },
   {
-    id: "corp-convention",
-    name: "Convenção Corporativa",
-    eventType: "corporate",
-    revenueMultiplier: 0.65,
-    pitchWear: 4,
-    description: "Evento empresarial seguro e de desgaste mínimo.",
+    id: "intl-concert",
+    name: "Show Internacional",
+    eventType: "concert",
+    minStadiumLevel: 4,
+    minCapacity: 40_000,
+    minAppeal: 58,
+    revenueMultiplier: 1.38,
+    pitchWear: 16,
+    description: "Mega turnê internacional em arena moderna.",
   },
   {
-    id: "food-fair",
-    name: "Feira Gastronômica",
-    eventType: "corporate",
-    revenueMultiplier: 0.55,
-    pitchWear: 5,
-    description: "Ativação para a torcida em fim de semana livre.",
+    id: "music-festival",
+    name: "Festival de Música",
+    eventType: "festival",
+    minStadiumLevel: 4,
+    minCapacity: 40_000,
+    minAppeal: 62,
+    revenueMultiplier: 1.65,
+    pitchWear: 22,
+    description: "Vários palcos e alta receita — exige atenção ao gramado.",
+  },
+  {
+    id: "world-mega-tour",
+    name: "Mega Turnê Mundial",
+    eventType: "concert",
+    minStadiumLevel: 5,
+    minCapacity: 55_000,
+    minAppeal: 72,
+    revenueMultiplier: 1.85,
+    pitchWear: 18,
+    description: "Evento global exclusivo para Mega Arenas de elite.",
+  },
+  {
+    id: "global-festival",
+    name: "Mega Festival Global",
+    eventType: "festival",
+    minStadiumLevel: 5,
+    minCapacity: 55_000,
+    minAppeal: 75,
+    revenueMultiplier: 2.15,
+    pitchWear: 25,
+    description: "Maior arrecadação comercial possível do futebol mundial.",
   },
 ];
 
-export function estimateStadiumEventRevenue(club: Club, preset: StadiumEventPreset): number {
-  return Math.round(club.stadiumCapacity * 32 * preset.revenueMultiplier);
+export function getAvailableStadiumEvents(
+  club: Club,
+  momentum?: ClubMomentumProfile,
+): { unlocked: StadiumEventPreset[]; locked: StadiumEventPreset[] } {
+  const stadiumLevel = momentum?.stadiumTier.level ?? getStadiumTier(club.stadiumCapacity).level;
+  const appeal = momentum?.commercialAppeal ?? Math.round(club.reputation * 0.8);
+  const unlocked: StadiumEventPreset[] = [];
+  const locked: StadiumEventPreset[] = [];
+
+  for (const preset of STADIUM_EVENT_PRESETS) {
+    if (
+      stadiumLevel >= preset.minStadiumLevel &&
+      club.stadiumCapacity >= preset.minCapacity &&
+      appeal >= preset.minAppeal
+    ) {
+      unlocked.push(preset);
+    } else {
+      locked.push(preset);
+    }
+  }
+  return { unlocked, locked };
+}
+
+export function estimateStadiumEventRevenue(
+  club: Club,
+  preset: StadiumEventPreset,
+  momentum?: ClubMomentumProfile,
+): number {
+  const mult = momentum?.offerMultiplier ?? 1.0;
+  return Math.round(club.stadiumCapacity * 32 * preset.revenueMultiplier * mult);
 }
 
 export function getSuggestedFreeEventDates(
@@ -106,7 +217,7 @@ export function getSuggestedFreeEventDates(
     const candidate = addDays(save.currentDate, offset);
     if (!occupied.has(candidate)) {
       free.push(candidate);
-      offset += 2; // space suggestions nicely
+      offset += 2;
     }
   }
   return free;
@@ -132,38 +243,17 @@ export function generateBankLoanOffers(club: Club): readonly BankLoanOffer[] {
   const round50k = (n: number): number => Math.round(n / 50_000) * 50_000;
 
   return [
-    {
-      id: "loan-short",
-      bankName: "Banco Nacional",
-      label: "Crédito Curto Prazo",
-      principal: round50k(3_000_000 * scale),
-      monthlyInterestRate: 0.015,
-      months: 12,
-    },
-    {
-      id: "loan-medium",
-      bankName: "CrediFutebol",
-      label: "Capital de Elenco",
-      principal: round50k(7_500_000 * scale),
-      monthlyInterestRate: 0.012,
-      months: 24,
-    },
-    {
-      id: "loan-long",
-      bankName: "Banco Global Sport",
-      label: "Reestruturação",
-      principal: round50k(14_000_000 * scale),
-      monthlyInterestRate: 0.01,
-      months: 36,
-    },
+    { id: "loan-short", bankName: "Banco Nacional", label: "Crédito Curto Prazo", principal: round50k(3_000_000 * scale), rate: 0.015, months: 12 },
+    { id: "loan-medium", bankName: "CrediFutebol", label: "Capital de Elenco", principal: round50k(7_500_000 * scale), rate: 0.012, months: 24 },
+    { id: "loan-long", bankName: "Banco Global Sport", label: "Reestruturação", principal: round50k(14_000_000 * scale), rate: 0.01, months: 36 },
   ].map((o) => ({
     id: o.id,
     bankName: o.bankName,
     label: o.label,
     principal: o.principal,
-    monthlyInterestRate: o.monthlyInterestRate,
+    monthlyInterestRate: o.rate,
     months: o.months,
-    monthlyPayment: calculatePmt(o.principal, o.monthlyInterestRate, o.months),
+    monthlyPayment: calculatePmt(o.principal, o.rate, o.months),
   }));
 }
 
@@ -175,12 +265,42 @@ export const SPONSOR_SLOT_LABELS_PT: Readonly<Record<SponsorshipSlot, string>> =
   naming_rights: "Naming Rights do Estádio",
 };
 
-const SLOT_BRANDS: Readonly<Record<SponsorshipSlot, readonly [string, string, string]>> = {
-  master: ["Apex Global Bank", "BetVerde Brasil", "Nexus Telecom"],
-  sleeve: ["VeloAir", "LogiPrime", "Solari Energia"],
-  back: ["NovaTech Cloud", "CriptoPlay", "MegaVarejo"],
-  shorts: ["Pulse Energy", "BioFit Nutri", "TurboNet"],
-  naming_rights: ["Orion Arena", "Vitalis Stadium", "Aurora Park"],
+const TIERED_BRANDS: Readonly<Record<1 | 2 | 3 | 4 | 5, Readonly<Record<SponsorshipSlot, readonly [string, string, string]>>>> = {
+  1: {
+    master: ["Padaria & Café Central", "Auto Peças Mooca", "Supermercado Bairro"],
+    sleeve: ["Gráfica Rápida SP", "Água Fonte Viva", "Ótica Visão"],
+    back: ["Construtora Local", "Farmácia Bem-Estar", "Casa de Tintas"],
+    shorts: ["Lanchonete do Bairro", "Bicicletaria Express", "Gás & Água Express"],
+    naming_rights: ["Estádio Rua Javari Parceiro", "Campo Vila Esperança", "Arena Comunitária"],
+  },
+  2: {
+    master: ["Banco Regional Sul", "Supermercados União", "Energia do Estado"],
+    sleeve: ["TransLeste Cargas", "Saúde Vida Planos", "AgroVale"],
+    back: ["Rede ConstruFácil", "Telecom Interior", "Seguros Confiança"],
+    shorts: ["Isotônico Max", "Lab Diagnóstico", "FiberNet Regional"],
+    naming_rights: ["Arena Regional União", "Estádio AgroVale", "Parque Sol Nascente"],
+  },
+  3: {
+    master: ["BetVerde Brasil", "Varejo Nacional", "Banco Horizonte"],
+    sleeve: ["VeloAir Brasil", "LogiPrime", "Solari Energia"],
+    back: ["NovaTech Cloud", "CriptoPlay", "MegaVarejo"],
+    shorts: ["Pulse Energy", "BioFit Nutri", "TurboNet"],
+    naming_rights: ["Arena Horizonte", "Estádio Solari", "VeloAir Park"],
+  },
+  4: {
+    master: ["Apex Continental Bank", "Nexus Telecom", "PrimeBet Global"],
+    sleeve: ["EuroWings Airlines", "AeroCargo Intl", "Kinetix Motors"],
+    back: ["Quantum Data", "VerdeTech Global", "Strata Pay"],
+    shorts: ["HyperFuel Drink", "FlexWear Pro", "Orbit Fiber"],
+    naming_rights: ["Orion Arena", "Vitalis Stadium", "Nexus Park"],
+  },
+  5: {
+    master: ["Emirates Horizon", "GlobalApex Financial", "Zenith Energy Corp"],
+    sleeve: ["Skyline World Air", "Titan Robotics", "Aether Mobility"],
+    back: ["NovaCloud Worldwide", "OmniPay Global", "Solaris Quantum"],
+    shorts: ["Vortex Performance", "Chronos Luxury", "UltraStream"],
+    naming_rights: ["Zenith World Arena", "Apex Global Stadium", "Aurora Mega Dome"],
+  },
 };
 
 const SLOT_FACTORS: Readonly<Record<SponsorshipSlot, { base: number; bonus: number; years: number }>> = {
@@ -188,53 +308,66 @@ const SLOT_FACTORS: Readonly<Record<SponsorshipSlot, { base: number; bonus: numb
   sleeve: { base: 0.36, bonus: 0.09, years: 2 },
   back: { base: 0.3, bonus: 0.08, years: 1 },
   shorts: { base: 0.2, bonus: 0.05, years: 1 },
-  naming_rights: { base: 0.78, bonus: 0.16, years: 5 },
+  naming_rights: { base: 0.82, bonus: 0.16, years: 5 },
 };
 
 export function generateSponsorOffersBySlot(
   club: Club,
   currentDate: string,
+  momentum?: ClubMomentumProfile,
 ): ReadonlyArray<{ slot: SponsorshipSlot; offers: readonly SponsorOffer[] }> {
-  const repBase = Math.pow(Math.max(club.reputation, 20) / 40, 2.2) * 3_500_000;
-  const capacityBoost = 0.85 + Math.min(club.stadiumCapacity, 85_000) / 140_000;
-  const round100k = (n: number): number => Math.max(100_000, Math.round(n / 100_000) * 100_000);
+  const appeal = momentum?.commercialAppeal ?? clampFallbackAppeal(club);
+  const tier = momentum?.sponsorTier ?? getSponsorTier(appeal);
+  const stadiumTier = momentum?.stadiumTier ?? getStadiumTier(club.stadiumCapacity);
+  const momentumMult = momentum?.offerMultiplier ?? 1.0;
+
+  const appealBase = Math.pow(Math.max(appeal, 12) / 36, 2.3) * 2_800_000 * momentumMult;
+  const stadiumBoost = 0.72 + stadiumTier.level * 0.14 + Math.min(club.stadiumCapacity, 90_000) / 180_000;
+  const round50k = (n: number): number => Math.max(100_000, Math.round(n / 50_000) * 50_000);
   const slots: readonly SponsorshipSlot[] = ["master", "sleeve", "back", "shorts", "naming_rights"];
+  const brandPool = TIERED_BRANDS[tier.level];
 
   return slots.map((slot) => {
     const cfg = SLOT_FACTORS[slot];
-    const brands = SLOT_BRANDS[slot];
-    const baseAnnual = repBase * cfg.base * (slot === "naming_rights" ? capacityBoost : 1);
+    const brands = brandPool[slot];
+    const baseAnnual = appealBase * cfg.base * (slot === "naming_rights" ? stadiumBoost : 1);
 
     const offers: SponsorOffer[] = [
       {
-        id: `sp-${slot}-1`,
+        id: `sp-${slot}-t${tier.level}-1`,
         slot,
         sponsorName: brands[0],
         profileLabel: "Fixo Alto",
-        annualValue: round100k(baseAnnual * 1.12),
-        performanceBonus: round100k(baseAnnual * cfg.bonus * 0.7),
+        tierLevel: tier.level,
+        tierLabel: tier.label,
+        annualValue: round50k(baseAnnual * 1.12),
+        performanceBonus: round50k(baseAnnual * cfg.bonus * 0.7),
         durationYears: cfg.years,
         startDate: currentDate,
         endDate: addDays(currentDate, cfg.years * 365),
       },
       {
-        id: `sp-${slot}-2`,
+        id: `sp-${slot}-t${tier.level}-2`,
         slot,
         sponsorName: brands[1],
         profileLabel: "Bônus por Metas",
-        annualValue: round100k(baseAnnual * 0.94),
-        performanceBonus: round100k(baseAnnual * cfg.bonus * 1.7),
+        tierLevel: tier.level,
+        tierLabel: tier.label,
+        annualValue: round50k(baseAnnual * 0.94),
+        performanceBonus: round50k(baseAnnual * cfg.bonus * 1.75),
         durationYears: cfg.years,
         startDate: currentDate,
         endDate: addDays(currentDate, cfg.years * 365),
       },
       {
-        id: `sp-${slot}-3`,
+        id: `sp-${slot}-t${tier.level}-3`,
         slot,
         sponsorName: brands[2],
         profileLabel: "Longo Prazo",
-        annualValue: round100k(baseAnnual * 1.03),
-        performanceBonus: round100k(baseAnnual * cfg.bonus * 1.1),
+        tierLevel: tier.level,
+        tierLabel: tier.label,
+        annualValue: round50k(baseAnnual * 1.04),
+        performanceBonus: round50k(baseAnnual * cfg.bonus * 1.1),
         durationYears: cfg.years + 2,
         startDate: currentDate,
         endDate: addDays(currentDate, (cfg.years + 2) * 365),
@@ -243,6 +376,10 @@ export function generateSponsorOffersBySlot(
 
     return { slot, offers };
   });
+}
+
+function clampFallbackAppeal(club: Club): number {
+  return Math.max(1, Math.min(100, Math.round(club.reputation * 0.85)));
 }
 
 export function generateSponsorOffers(club: Club, currentDate: string): readonly SponsorOffer[] {
