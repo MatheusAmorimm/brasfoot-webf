@@ -55,6 +55,24 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
 
   const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
 
+  const clubTrophies = useMemo(() => {
+    if (!save.userClubId) return [];
+    const leagueById = new Map(save.world.leagues.map((l) => [l.id, l]));
+    const regionById = new Map(save.world.regions.map((r) => [r.id, r]));
+    return save.world.seasons
+      .filter((s) => s.status === "completed" && s.championClubId === save.userClubId)
+      .map((s) => {
+        const league = leagueById.get(s.leagueId);
+        const region = league ? regionById.get(league.regionId) : undefined;
+        return {
+          seasonId: s.id,
+          label: s.label,
+          competitionName: league?.name ?? "Competição Oficial",
+          countryCode: region?.countryCode ?? "BRA",
+        };
+      });
+  }, [save.world.seasons, save.world.leagues, save.world.regions, save.userClubId]);
+
   return (
     <div className="space-y-5">
       <div className="relative overflow-hidden rounded-2xl border border-white/10 px-6 py-5 shadow-lg">
@@ -65,9 +83,45 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/60 to-transparent" />
         <div className="relative z-10">
           <p className="text-[11px] font-bold uppercase tracking-widest text-amber-400">Galeria Oficial</p>
-          <h2 className="text-xl font-black text-white">Prêmios, Imprensa &amp; Conquistas</h2>
+          <h2 className="text-xl font-black text-white">Troféus, Prêmios &amp; Imprensa</h2>
         </div>
       </div>
+
+      {/* Club Trophy Room */}
+      <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 text-amber-400" />
+            <h2 className="text-sm font-bold">Sala de Troféus do Clube ({clubTrophies.length})</h2>
+          </div>
+        </div>
+        {clubTrophies.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--border-subtle)] py-6 text-center text-xs text-[var(--text-secondary)]">
+            Sua sala de troféus ainda espera a primeira taça. Bora levantar uma!
+          </p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {clubTrophies.map((t) => (
+              <div
+                key={t.seasonId}
+                className="flex flex-col items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center text-xs"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/assets/ref/trofeus/tr_copa_${t.countryCode}.png`}
+                  alt={t.competitionName}
+                  onError={(e) => {
+                    e.currentTarget.src = "/assets/ref/trofeus/tr_copa.png";
+                  }}
+                  className="h-14 w-14 object-contain"
+                />
+                <p className="font-bold text-amber-200">{t.competitionName}</p>
+                <p className="text-[10px] text-[var(--text-secondary)]">Temporada {t.label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Global Awards */}

@@ -12,6 +12,7 @@ import {
   processDueStadiumEvents,
   processMonthlyEconomy,
 } from "@/domain/services/economy-service";
+import { advanceCupBrackets } from "@/domain/services/knockout-engine";
 import { processDueScoutMissions } from "@/domain/services/scouting-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import {
@@ -297,9 +298,21 @@ export function simulateMatchday(
     }
   }
 
-  const nextFixtures = world.fixtures.map((f) =>
+  const mergedFixtures = world.fixtures.map((f) =>
     dueFixtureIds.has(f.id) ? (updatedFixturesById.get(f.id) ?? f) : f,
   );
+
+  // Advance knockout cup brackets & state playoffs automatically
+  const bracketRes = advanceCupBrackets(
+    world.leagues,
+    [...seasonMap.values()],
+    mergedFixtures,
+    clubs,
+    upToDate,
+    rng,
+  );
+  clubs = [...bracketRes.clubs];
+  news.push(...bracketRes.news);
 
   return {
     save: {
@@ -312,8 +325,8 @@ export function simulateMatchday(
         clubs,
         players,
         playerHistory,
-        seasons: [...seasonMap.values()],
-        fixtures: nextFixtures,
+        seasons: bracketRes.seasons,
+        fixtures: bracketRes.fixtures,
         matchLogs: [...world.matchLogs, ...newLogs],
         loans,
         contracts,

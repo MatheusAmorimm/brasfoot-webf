@@ -11,6 +11,7 @@ import {
   selectBestStarters,
 } from "@/domain/services/chemistry-calculator";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
+import { isKnockoutStage, resolvePenaltyShootout } from "@/domain/services/knockout-engine";
 import { addDays, clamp, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
 import { WEATHER_LABELS_PT, type ClimateZone, type Hemisphere } from "@/domain/types/enums";
 
@@ -306,11 +307,22 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
 
   const homePitchWear = weather.type === "heavy_rain" ? 7 : weather.type === "snow" ? 6 : weather.type === "rain" ? 4 : 2;
 
+  let penaltyHomeGoals: number | null = null;
+  let penaltyAwayGoals: number | null = null;
+  if (isKnockoutStage(fixture.stage) && homeGoals === awayGoals) {
+    const shootout = resolvePenaltyShootout(homeClub, awayClub, homeStarters, awayStarters, rng);
+    penaltyHomeGoals = shootout.homePenalties;
+    penaltyAwayGoals = shootout.awayPenalties;
+    events.push(shootout.event);
+  }
+
   return {
     updatedFixture: {
       ...fixture,
       homeGoals,
       awayGoals,
+      penaltyHomeGoals,
+      penaltyAwayGoals,
       weather,
       status: "played",
     },

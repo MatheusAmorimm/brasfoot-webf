@@ -27,6 +27,7 @@ export type MatchEventType =
   | "substitution"
   | "big_chance"
   | "penalty_saved"
+  | "penalty_shootout"
   | "weather_note";
 
 export interface MatchEvent {
@@ -64,6 +65,8 @@ export interface Fixture {
   readonly awayClubId: string;
   readonly homeGoals: number | null;
   readonly awayGoals: number | null;
+  readonly penaltyHomeGoals?: number | null;
+  readonly penaltyAwayGoals?: number | null;
   readonly weather: MatchWeatherSnapshot | null;
   readonly status: "scheduled" | "played";
 }

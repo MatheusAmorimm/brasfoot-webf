@@ -5,6 +5,7 @@ import { Globe } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { CupBracketView } from "@/presentation/components/game/cup-bracket-view";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT } from "@/presentation/lib/format";
 
@@ -75,6 +76,16 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
           />
         </div>
       </div>
+
+      {effectiveLeague && (
+        <CupBracketView
+          fixtures={save.world.fixtures.filter((f) => f.leagueId === effectiveLeague.id)}
+          clubs={save.world.clubs}
+          userClubId={save.userClubId}
+          championClubId={season?.championClubId ?? null}
+          competitionName={effectiveLeague.name}
+        />
+      )}
 
       {effectiveLeague && (
         <div className="overflow-x-auto">

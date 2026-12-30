@@ -10,6 +10,7 @@ interface MatchPitchCanvasProps {
   readonly weather: MatchWeatherSnapshot;
   readonly minute: number;
   readonly goalFlash: boolean;
+  readonly attackingSide?: "home" | "away" | "neutral";
 }
 
 interface Particle {
@@ -41,12 +42,15 @@ export function MatchPitchCanvas({
   weather,
   minute,
   goalFlash,
+  attackingSide = "neutral",
 }: MatchPitchCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minuteRef = useRef(minute);
   const flashRef = useRef(goalFlash);
+  const attackRef = useRef(attackingSide);
   minuteRef.current = minute;
   flashRef.current = goalFlash;
+  attackRef.current = attackingSide;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -82,6 +86,8 @@ export function MatchPitchCanvas({
     const draw = () => {
       tick += 1;
       const m = minuteRef.current;
+      const attackBias =
+        attackRef.current === "home" ? 0.14 : attackRef.current === "away" ? -0.14 : 0;
       const shadowDx = weather.timeOfDay === "day" ? 3 : weather.timeOfDay === "dusk" ? 6 : 2;
       const shadowDy = weather.timeOfDay === "day" ? 4 : weather.timeOfDay === "dusk" ? 3 : 2;
 
@@ -96,7 +102,6 @@ export function MatchPitchCanvas({
         ctx.fillRect(i * stripeW, 0, stripeW + 1, height);
       }
 
-      // Subtle snow or heat tint
       if (isSnow) {
         ctx.fillStyle = "rgba(241, 245, 249, 0.2)";
         ctx.fillRect(0, 0, width, height);
@@ -105,13 +110,20 @@ export function MatchPitchCanvas({
         ctx.fillRect(0, 0, width, height);
       }
 
-      // Pitch wear patches when pitch condition < 80
+      // Wet puddle glints during rain
+      if (isRain) {
+        ctx.fillStyle = "rgba(186, 230, 253, 0.12)";
+        ctx.beginPath();
+        ctx.ellipse(width * 0.28, height * 0.34, 28, 12, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(width * 0.72, height * 0.68, 32, 14, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Pitch wear patches
       if (homeClub.pitchCondition < 80) {
         ctx.fillStyle = `rgba(120, 82, 42, ${Math.min(0.4, (80 - homeClub.pitchCondition) / 140)})`;
         ctx.beginPath();
         ctx.ellipse(width * 0.5, height * 0.5, 58, 30, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
         ctx.ellipse(width * 0.12, height * 0.5, 24, 34, 0, 0, Math.PI * 2);
         ctx.ellipse(width * 0.88, height * 0.5, 24, 34, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -119,7 +131,7 @@ export function MatchPitchCanvas({
 
       // Pitch lines
       const pad = 16;
-      ctx.strokeStyle = "rgba(255,255,255,0.78)";
+      ctx.strokeStyle = "rgba(255,255,255,0.8)";
       ctx.lineWidth = 2;
       ctx.strokeRect(pad, pad, width - pad * 2, height - pad * 2);
       ctx.beginPath();
@@ -129,10 +141,24 @@ export function MatchPitchCanvas({
       ctx.beginPath();
       ctx.arc(width / 2, height / 2, 34, 0, Math.PI * 2);
       ctx.stroke();
-
-      // Penalty boxes
       ctx.strokeRect(pad, height * 0.25, 64, height * 0.5);
       ctx.strokeRect(width - pad - 64, height * 0.25, 64, height * 0.5);
+
+      // Animated corner flags reacting to wind
+      const flagFlutter = isWind ? Math.sin(tick * 0.25) * 6 + 6 : Math.sin(tick * 0.05) * 2 + 2;
+      const drawFlag = (cx: number, cy: number) => {
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + flagFlutter, cy - 3);
+        ctx.lineTo(cx, cy - 7);
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawFlag(pad, pad);
+      drawFlag(width - pad, pad);
+      drawFlag(pad, height - pad);
+      drawFlag(width - pad, height - pad);
 
       // Night floodlights glow
       if (weather.timeOfDay === "night") {
@@ -143,20 +169,21 @@ export function MatchPitchCanvas({
         ctx.fillRect(0, 0, width, height);
       }
 
-      // Animated players with soft shadows
-      const drawPlayer = (px: number, py: number, club: Club, idx: number) => {
-        const swayX = Math.sin(tick * 0.045 + idx * 1.4 + m * 0.2) * 8;
-        const swayY = Math.cos(tick * 0.04 + idx * 1.9) * 6;
-        const x = pad + 8 + px * (width - pad * 2 - 16) + swayX;
-        const y = pad + 8 + py * (height - pad * 2 - 16) + swayY;
+      // Players (with distinct goalkeeper jerseys)
+      const drawPlayer = (px: number, py: number, club: Club, idx: number, isGk: boolean) => {
+        const shift = isGk ? 0 : attackBias * (width - pad * 2);
+        const swayX = Math.sin(tick * 0.045 + idx * 1.4 + m * 0.2) * (isGk ? 2 : 8);
+        const swayY = Math.cos(tick * 0.04 + idx * 1.9) * (isGk ? 9 : 6);
+        const x = Math.min(width - pad - 8, Math.max(pad + 8, pad + 8 + px * (width - pad * 2 - 16) + shift + swayX));
+        const y = Math.min(height - pad - 8, Math.max(pad + 8, pad + 8 + py * (height - pad * 2 - 16) + swayY));
 
         ctx.fillStyle = "rgba(0,0,0,0.34)";
         ctx.beginPath();
         ctx.ellipse(x + shadowDx, y + shadowDy, 7, 4.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = club.primaryColor || "#16a34a";
-        ctx.strokeStyle = club.secondaryColor || "#ffffff";
+        ctx.fillStyle = isGk ? "#facc15" : (club.primaryColor || "#16a34a");
+        ctx.strokeStyle = isGk ? "#0f172a" : (club.secondaryColor || "#ffffff");
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(x, y, 6.5, 0, Math.PI * 2);
@@ -164,12 +191,13 @@ export function MatchPitchCanvas({
         ctx.stroke();
       };
 
-      HOME_FORM.forEach(([fx, fy], idx) => drawPlayer(fx, fy, homeClub, idx));
-      AWAY_FORM.forEach(([fx, fy], idx) => drawPlayer(fx, fy, awayClub, idx + 15));
+      HOME_FORM.forEach(([fx, fy], idx) => drawPlayer(fx, fy, homeClub, idx, idx === 0));
+      AWAY_FORM.forEach(([fx, fy], idx) => drawPlayer(fx, fy, awayClub, idx + 15, idx === 0));
 
-      // Moving ball
-      const bx = width / 2 + Math.sin(tick * 0.055) * (width * 0.28);
-      const by = height / 2 + Math.cos(tick * 0.075) * (height * 0.25);
+      // Moving ball synced with attacking side
+      const bxTarget = width / 2 + attackBias * width * 1.9;
+      const bx = Math.min(width - pad - 6, Math.max(pad + 6, bxTarget + Math.sin(tick * 0.055) * (width * 0.16)));
+      const by = height / 2 + Math.cos(tick * 0.075) * (height * 0.22);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.beginPath();
       ctx.arc(bx + shadowDx * 0.6, by + shadowDy * 0.6, 4.5, 0, Math.PI * 2);
@@ -179,11 +207,11 @@ export function MatchPitchCanvas({
       ctx.arc(bx, by, 4.2, 0, Math.PI * 2);
       ctx.fill();
 
-      // Goal confetti burst
-      if (flashRef.current && confetti.length < 36) {
-        for (let i = 0; i < 6; i++) {
+      // Goal confetti
+      if (flashRef.current && confetti.length < 40) {
+        for (let i = 0; i < 7; i++) {
           confetti.push({
-            x: width / 2,
+            x: attackRef.current === "home" ? width - 48 : attackRef.current === "away" ? 48 : width / 2,
             y: height / 2,
             vx: (Math.random() - 0.5) * 6,
             vy: (Math.random() - 0.5) * 6,
@@ -252,4 +280,3 @@ export function MatchPitchCanvas({
     />
   );
 }
-

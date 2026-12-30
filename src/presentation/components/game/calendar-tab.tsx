@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { WEATHER_LABELS_PT } from "@/domain/types/enums";
 import type { GameSave } from "@/domain/entities/save";
+import { CupBracketView } from "@/presentation/components/game/cup-bracket-view";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
 
@@ -33,7 +34,27 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
     return save.world.leagues.filter((l) => ids.has(l.id));
   }, [save.world.fixtures, save.world.leagues, save.userClubId]);
 
+  const selectedLeague =
+    compFilter !== "ALL" ? leagueById.get(compFilter) : undefined;
+  const selectedSeason = selectedLeague
+    ? save.world.seasons.find((s) => s.leagueId === selectedLeague.id)
+    : undefined;
+  const selectedLeagueFixtures = selectedLeague
+    ? save.world.fixtures.filter((f) => f.leagueId === selectedLeague.id)
+    : [];
+
   return (
+    <div className="space-y-4">
+      {selectedLeague && (
+        <CupBracketView
+          fixtures={selectedLeagueFixtures}
+          clubs={save.world.clubs}
+          userClubId={save.userClubId}
+          championClubId={selectedSeason?.championClubId ?? null}
+          competitionName={selectedLeague.name}
+        />
+      )}
+
     <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -96,6 +117,7 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
           </tbody>
         </table>
       </div>
+    </div>
     </div>
   );
 }

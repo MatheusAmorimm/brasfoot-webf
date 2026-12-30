@@ -92,6 +92,14 @@ export interface LiveMatchSession {
   readonly targetDate: string;
   readonly finalHomeGoals: number;
   readonly finalAwayGoals: number;
+  readonly penaltyHomeGoals: number | null;
+  readonly penaltyAwayGoals: number | null;
+  readonly homePossession: number;
+  readonly homeShots: number;
+  readonly awayShots: number;
+  readonly homeXg: number;
+  readonly awayXg: number;
+  readonly stage: string;
   readonly weather: MatchWeatherSnapshot;
   readonly events: readonly MatchEvent[];
   readonly competitionName: string;
@@ -861,6 +869,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         targetDate: nextFixture.matchDate,
         finalHomeGoals: playedFixture?.homeGoals ?? fallbackSim?.updatedFixture.homeGoals ?? 0,
         finalAwayGoals: playedFixture?.awayGoals ?? fallbackSim?.updatedFixture.awayGoals ?? 0,
+        penaltyHomeGoals: playedFixture?.penaltyHomeGoals ?? fallbackSim?.updatedFixture.penaltyHomeGoals ?? null,
+        penaltyAwayGoals: playedFixture?.penaltyAwayGoals ?? fallbackSim?.updatedFixture.penaltyAwayGoals ?? null,
+        homePossession: playedLog?.homePossession ?? fallbackSim?.matchLog.homePossession ?? 50,
+        homeShots: playedLog?.homeShots ?? fallbackSim?.matchLog.homeShots ?? 0,
+        awayShots: playedLog?.awayShots ?? fallbackSim?.matchLog.awayShots ?? 0,
+        homeXg: playedLog?.homeXg ?? fallbackSim?.matchLog.homeXg ?? 0,
+        awayXg: playedLog?.awayXg ?? fallbackSim?.matchLog.awayXg ?? 0,
+        stage: nextFixture.stage,
         weather: playedFixture?.weather ?? fallbackSim?.weather ?? fallbackWeather,
         events: playedLog?.events ?? fallbackSim?.matchLog.events ?? [],
         competitionName: league.name,

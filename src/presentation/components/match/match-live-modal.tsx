@@ -1,11 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { CloudRain, FastForward, Pause, Play, RefreshCw, Eye, EyeOff } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CloudRain,
+  Eye,
+  EyeOff,
+  FastForward,
+  Pause,
+  Play,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import { KNOCKOUT_STAGE_LABELS_PT } from "@/domain/services/knockout-engine";
 import { WEATHER_LABELS_PT, type TacticalMentality } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { MatchPitchCanvas } from "@/presentation/components/match/match-pitch-canvas";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
+import {
+  isMatchSoundMuted,
+  playMatchSound,
+  setMatchSoundMuted,
+} from "@/presentation/lib/match-sound";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function MatchLiveModal() {
@@ -16,13 +32,20 @@ export function MatchLiveModal() {
   const [minute, setMinute] = useState(0);
   const [speed, setSpeed] = useState<0 | 1 | 2 | 4>(2);
   const [showPitch, setShowPitch] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
   const [subsUsed, setSubsUsed] = useState<string[]>([]);
+  const playedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setMuted(isMatchSoundMuted());
+  }, []);
 
   useEffect(() => {
     setMinute(0);
     setSpeed(2);
     setSubsUsed([]);
+    playedKeysRef.current.clear();
   }, [liveMatch?.fixture.id]);
 
   useEffect(() => {
@@ -32,27 +55,68 @@ export function MatchLiveModal() {
     return () => clearTimeout(timer);
   }, [liveMatch, speed, minute]);
 
+  // Classic Brasfoot audio triggers
+  useEffect(() => {
+    if (!liveMatch || muted) return;
+    const played = playedKeysRef.current;
+
+    if (minute === 45 && !played.has("ht")) {
+      played.add("ht");
+      playMatchSound("halftime", muted);
+    }
+    if (minute === 90 && !played.has("ft")) {
+      played.add("ft");
+      if (liveMatch.penaltyHomeGoals !== null) playMatchSound("penalty", muted);
+      else playMatchSound("fulltime", muted);
+    }
+
+    for (let i = 0; i < liveMatch.events.length; i++) {
+      const ev = liveMatch.events[i];
+      if (!ev || ev.minute !== minute) continue;
+      const key = `${ev.minute}:${ev.type}:${i}`;
+      if (played.has(key)) continue;
+      played.add(key);
+
+      if (ev.type === "goal") {
+        const isUserGoal =
+          (liveMatch.isUserHome && ev.clubId === liveMatch.homeClub.id) ||
+          (!liveMatch.isUserHome && ev.clubId === liveMatch.awayClub.id);
+        playMatchSound(isUserGoal ? "user_goal" : "opponent_goal", muted);
+      } else if (ev.type === "red_card") {
+        playMatchSound("red_card", muted);
+      } else if (ev.type === "injury") {
+        playMatchSound("injury", muted);
+      }
+    }
+  }, [liveMatch, minute, muted]);
+
   const visibleEvents = useMemo(() => {
     if (!liveMatch) return [];
     return liveMatch.events.filter((e) => e.minute <= minute).reverse();
   }, [liveMatch, minute]);
 
-  const { currentHomeGoals, currentAwayGoals, recentGoal } = useMemo(() => {
-    if (!liveMatch) return { currentHomeGoals: 0, currentAwayGoals: 0, recentGoal: false };
+  const { currentHomeGoals, currentAwayGoals, recentGoal, attackingSide } = useMemo(() => {
+    if (!liveMatch) {
+      return { currentHomeGoals: 0, currentAwayGoals: 0, recentGoal: false, attackingSide: "neutral" as const };
+    }
     let h = 0;
     let a = 0;
     let flash = false;
+    let side: "home" | "away" | "neutral" = "neutral";
     for (const e of liveMatch.events) {
       if (e.minute > minute || e.type !== "goal") continue;
       if (e.clubId === liveMatch.homeClub.id) h += 1;
       else if (e.clubId === liveMatch.awayClub.id) a += 1;
-      if (minute - e.minute <= 2) flash = true;
+      if (minute - e.minute <= 3) {
+        flash = true;
+        side = e.clubId === liveMatch.homeClub.id ? "home" : "away";
+      }
     }
     if (minute >= 90) {
       h = liveMatch.finalHomeGoals;
       a = liveMatch.finalAwayGoals;
     }
-    return { currentHomeGoals: h, currentAwayGoals: a, recentGoal: flash };
+    return { currentHomeGoals: h, currentAwayGoals: a, recentGoal: flash, attackingSide: side };
   }, [liveMatch, minute]);
 
   if (!liveMatch || !activeSave) return null;
@@ -67,20 +131,26 @@ export function MatchLiveModal() {
     )
     .slice(0, 6);
 
-  const handleSub = (playerId: string, playerName: string) => {
-    if (subsUsed.length >= 5) return;
-    setSubsUsed((prev) => [...prev, playerId]);
-    void playerName;
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    setMatchSoundMuted(next);
   };
+
+  const stageLabel = KNOCKOUT_STAGE_LABELS_PT[liveMatch.stage] ?? `Rodada ${liveMatch.fixture.round}`;
+  const hasPenalties =
+    minute >= 90 &&
+    liveMatch.penaltyHomeGoals !== null &&
+    liveMatch.penaltyAwayGoals !== null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
-        {/* Classic Brasfoot Scoreboard */}
+        {/* Scoreboard */}
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-            <span className="font-semibold text-[var(--accent-secondary)]">
-              {liveMatch.competitionName} · Rodada {liveMatch.fixture.round}
+            <span className="font-bold text-[var(--accent-secondary)]">
+              {liveMatch.competitionName} · {stageLabel}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5">
               <CloudRain className="h-3.5 w-3.5 text-sky-400" />
@@ -104,6 +174,11 @@ export function MatchLiveModal() {
               <div className="text-3xl font-black tracking-wider text-amber-400">
                 {currentHomeGoals} : {currentAwayGoals}
               </div>
+              {hasPenalties && (
+                <div className="text-[11px] font-bold text-sky-300">
+                  Pênaltis: {liveMatch.penaltyHomeGoals} x {liveMatch.penaltyAwayGoals}
+                </div>
+              )}
               <div className="text-[11px] font-bold text-emerald-400">
                 {minute >= 90 ? "ENCERRADO" : `${minute}'`}
               </div>
@@ -121,7 +196,6 @@ export function MatchLiveModal() {
             </div>
           </div>
 
-          {/* Progress bar */}
           <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
               className="h-full bg-[var(--accent-primary)] transition-all duration-150"
@@ -143,21 +217,21 @@ export function MatchLiveModal() {
             <button
               type="button"
               onClick={() => setSpeed(1)}
-              className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 1 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950" : "border-[var(--border-subtle)]"}`}
+              className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 1 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]" : "border-[var(--border-subtle)]"}`}
             >
-              <Play className="inline h-3 w-3 mr-0.5" />1x
+              <Play className="mr-0.5 inline h-3 w-3" />1x
             </button>
             <button
               type="button"
               onClick={() => setSpeed(2)}
-              className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 2 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950" : "border-[var(--border-subtle)]"}`}
+              className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 2 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]" : "border-[var(--border-subtle)]"}`}
             >
               2x
             </button>
             <button
               type="button"
               onClick={() => setSpeed(4)}
-              className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 4 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950" : "border-[var(--border-subtle)]"}`}
+              className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 4 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]" : "border-[var(--border-subtle)]"}`}
             >
               4x
             </button>
@@ -167,7 +241,7 @@ export function MatchLiveModal() {
               className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-semibold hover:border-[var(--accent-secondary)]"
             >
               <FastForward className="h-3.5 w-3.5" />
-              Resultado Rápido
+              Fim rápido
             </button>
           </div>
 
@@ -184,11 +258,19 @@ export function MatchLiveModal() {
             />
             <button
               type="button"
+              onClick={toggleMute}
+              title={muted ? "Ativar som" : "Silenciar"}
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1.5"
+            >
+              {muted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowPitch((v) => !v)}
               className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-medium"
             >
               {showPitch ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {showPitch ? "Ocultar Campo 2D" : "Mostrar Campo 2D"}
+              {showPitch ? "Ocultar Campo" : "Campo 2D"}
             </button>
           </div>
         </div>
@@ -202,8 +284,31 @@ export function MatchLiveModal() {
               weather={liveMatch.weather}
               minute={minute}
               goalFlash={recentGoal}
+              attackingSide={attackingSide}
             />
           )}
+
+          {/* Live Match Stats Bar */}
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-center text-xs">
+            <div>
+              <p className="text-[10px] uppercase text-[var(--text-secondary)]">Posse de Bola</p>
+              <p className="font-black">
+                {liveMatch.homePossession}% <span className="text-[var(--text-secondary)]">/</span> {100 - liveMatch.homePossession}%
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase text-[var(--text-secondary)]">Finalizações</p>
+              <p className="font-black">
+                {liveMatch.homeShots} <span className="text-[var(--text-secondary)]">x</span> {liveMatch.awayShots}
+              </p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase text-[var(--text-secondary)]">xG Esperado</p>
+              <p className="font-black text-[var(--accent-secondary)]">
+                {liveMatch.homeXg.toFixed(2)} <span className="text-[var(--text-secondary)]">x</span> {liveMatch.awayXg.toFixed(2)}
+              </p>
+            </div>
+          </div>
 
           <div className="grid gap-4 md:grid-cols-3">
             {/* Live ticker */}
@@ -212,7 +317,7 @@ export function MatchLiveModal() {
                 Lance a Lance
               </h3>
               {visibleEvents.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)]">Bola rolando... aguardando lances importantes.</p>
+                <p className="text-xs text-[var(--text-secondary)]">Bola rolando... aguardando emoções.</p>
               ) : (
                 <ul className="max-h-48 space-y-1.5 overflow-y-auto text-xs">
                   {visibleEvents.map((e, i) => (
@@ -221,11 +326,13 @@ export function MatchLiveModal() {
                       className={`rounded-md px-2 py-1 ${
                         e.type === "goal"
                           ? "bg-emerald-500/20 font-bold text-emerald-200"
-                          : e.type === "red_card"
-                            ? "bg-rose-500/20 text-rose-200"
-                            : e.type === "yellow_card"
-                              ? "bg-amber-500/15 text-amber-200"
-                              : "bg-[var(--bg-surface)]/70"
+                          : e.type === "penalty_shootout"
+                            ? "bg-sky-500/20 font-bold text-sky-200"
+                            : e.type === "red_card"
+                              ? "bg-rose-500/20 text-rose-200"
+                              : e.type === "yellow_card"
+                                ? "bg-amber-500/15 text-amber-200"
+                                : "bg-[var(--bg-surface)]/70"
                       }`}
                     >
                       <span className="mr-2 font-mono font-bold text-[var(--text-secondary)]">{e.minute}&apos;</span>
@@ -240,7 +347,7 @@ export function MatchLiveModal() {
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
               <h3 className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                 <RefreshCw className="h-3.5 w-3.5" />
-                Substituições ({subsUsed.length}/5)
+                Trocas ({subsUsed.length}/5)
               </h3>
               <div className="space-y-1.5 text-xs">
                 {bench.map((p) => (
@@ -248,7 +355,7 @@ export function MatchLiveModal() {
                     key={p.id}
                     type="button"
                     disabled={subsUsed.length >= 5 || minute >= 90}
-                    onClick={() => handleSub(p.id, p.name)}
+                    onClick={() => setSubsUsed((prev) => [...prev, p.id])}
                     className="flex w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left hover:border-[var(--accent-primary)] disabled:opacity-40"
                   >
                     <span className="truncate font-medium">{p.name}</span>
@@ -264,7 +371,7 @@ export function MatchLiveModal() {
           {minute >= 90 && liveMatch.roundSummary.length > 0 && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-3">
               <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Resultados da Rodada
+                Outros Resultados
               </h3>
               <div className="grid gap-1.5 text-xs sm:grid-cols-2">
                 {liveMatch.roundSummary.map((r) => (
@@ -286,7 +393,7 @@ export function MatchLiveModal() {
             type="button"
             disabled={minute < 90}
             onClick={() => void commitLiveMatchday(mentality)}
-            className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-bold text-slate-950 transition hover:opacity-90 disabled:opacity-40"
+            className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"
           >
             Concluir Rodada
           </button>
@@ -295,4 +402,3 @@ export function MatchLiveModal() {
     </div>
   );
 }
-
