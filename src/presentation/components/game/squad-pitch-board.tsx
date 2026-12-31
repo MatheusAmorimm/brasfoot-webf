@@ -110,7 +110,7 @@ export function SquadPitchBoard({
                 key={stat.label}
                 className={`rounded border px-1.5 py-0.5 text-center leading-none ${stat.cls}`}
               >
-                <p className="text-[7px] font-bold tracking-wider opacity-85">{stat.label}</p>
+                <p className="text-[9px] font-bold tracking-wider opacity-85">{stat.label}</p>
                 <p className="mt-0.5 font-mono text-[11px] font-black">{stat.val}</p>
               </div>
             ))}
@@ -133,6 +133,8 @@ export function SquadPitchBoard({
           ].join(", "),
           backgroundSize: "cover, 100% 100%, 240px 240px",
           backgroundColor: "#2e6d36",
+          minHeight: compact ? 440 : 540,
+          aspectRatio: "3 / 4",
         }}
         onDragStartCapture={(e) => {
           if (readOnly) return;

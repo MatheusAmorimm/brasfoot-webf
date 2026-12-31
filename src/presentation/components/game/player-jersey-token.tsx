@@ -400,10 +400,12 @@ export function PlayerJerseyToken({
 
         {/* Clean Printed Shirt Number — ZERO background box */}
         <span
-          className={`pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 font-mono font-black leading-none tracking-tight ${
-            compact ? "text-[13px]" : "text-[15px]"
-          }`}
+          className="pointer-events-none absolute font-mono font-black leading-none tracking-tight"
           style={{
+            left: "50%",
+            top: "56%",
+            transform: "translate(-50%, -50%)",
+            fontSize: compact ? 13 : 15,
             color: numberInk.color,
             textShadow: numberInk.textShadow,
           }}
@@ -499,7 +501,10 @@ export function PlayerJerseyToken({
         </span>
         {player && (
           <>
-            <div className="mt-[1px] h-[2px] w-12 overflow-hidden rounded-full bg-slate-950/80">
+            <div
+              className="mt-[1px] h-[2px] w-12 overflow-hidden rounded-full bg-slate-950/80"
+              style={{ height: 2, width: 48 }}
+            >
               <div
                 className={`h-full transition-all duration-200 ${staminaBarClass}`}
                 style={{ width: `${Math.max(8, Math.min(100, stamina))}%` }}

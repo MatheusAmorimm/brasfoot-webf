@@ -600,11 +600,15 @@ export function MatchLiveModal() {
     liveMatch.penaltyAwayGoals !== null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      style={{ backgroundColor: "rgba(2, 6, 23, 0.86)" }}
+    >
       <div
         className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl transition-all duration-200 ${
           showTacticsPanel ? "max-w-[96vw] xl:max-w-[1440px]" : "max-w-6xl"
         }`}
+        style={{ backgroundColor: "var(--bg-surface)" }}
       >
         {/* Scoreboard */}
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4">
@@ -884,109 +888,113 @@ export function MatchLiveModal() {
             </div>
           )}
 
-          <MatchClassicView
-            homeClub={effectiveHomeClub}
-            awayClub={effectiveAwayClub}
-            homeStarters={effectiveHomeStarters}
-            awayStarters={effectiveAwayStarters}
-            events={liveMatch.events}
-            minute={minute}
-            homePossession={liveMatch.homePossession}
-            homeShots={liveMatch.homeShots}
-            awayShots={liveMatch.awayShots}
-            homeXg={liveMatch.homeXg}
-            awayXg={liveMatch.awayXg}
-            currentHomeGoals={currentHomeGoals}
-            currentAwayGoals={currentAwayGoals}
-            roundSummary={liveMatch.roundSummary}
-            competitionName={liveMatch.competitionName}
-            subsUsed={subsUsed.map((s) => ({
-              playerId: s.playerId,
-              outPlayerId: s.outPlayerId,
-              minute: s.minute,
-              name: `${s.outName} ⇄ ${s.inName}`,
-            }))}
-            userClubId={activeSave.userClubId}
-          />
+          {!showTacticsPanel && (
+            <>
+              <MatchClassicView
+                homeClub={effectiveHomeClub}
+                awayClub={effectiveAwayClub}
+                homeStarters={effectiveHomeStarters}
+                awayStarters={effectiveAwayStarters}
+                events={liveMatch.events}
+                minute={minute}
+                homePossession={liveMatch.homePossession}
+                homeShots={liveMatch.homeShots}
+                awayShots={liveMatch.awayShots}
+                homeXg={liveMatch.homeXg}
+                awayXg={liveMatch.awayXg}
+                currentHomeGoals={currentHomeGoals}
+                currentAwayGoals={currentAwayGoals}
+                roundSummary={liveMatch.roundSummary}
+                competitionName={liveMatch.competitionName}
+                subsUsed={subsUsed.map((s) => ({
+                  playerId: s.playerId,
+                  outPlayerId: s.outPlayerId,
+                  minute: s.minute,
+                  name: `${s.outName} ⇄ ${s.inName}`,
+                }))}
+                userClubId={activeSave.userClubId}
+              />
 
-          <div className="grid gap-4 md:grid-cols-3">
-            {/* Live ticker */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 md:col-span-2">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Lance a Lance
-              </h3>
-              {visibleEvents.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)]">Bola rolando... aguardando emoções.</p>
-              ) : (
-                <ul className="max-h-48 space-y-1.5 overflow-y-auto text-xs">
-                  {visibleEvents.map((e, i) => (
-                    <li
-                      key={`${e.minute}-${e.type}-${i}`}
-                      className={`rounded-md px-2 py-1 ${
-                        e.type === "goal"
-                          ? "bg-emerald-500/20 font-bold text-emerald-200"
-                          : e.type === "var_review"
-                            ? "bg-fuchsia-500/20 font-bold text-fuchsia-200"
-                            : e.type === "var_goal_disallowed"
-                              ? "bg-rose-600/25 font-bold text-rose-200"
-                              : e.type === "var_penalty_awarded"
-                                ? "bg-amber-500/25 font-bold text-amber-200"
-                                : e.type === "var_foul_card"
-                                  ? "bg-orange-500/25 font-semibold text-orange-200"
-                                  : e.type === "penalty_shootout"
-                                    ? "bg-sky-500/20 font-bold text-sky-200"
-                                    : e.type === "substitution"
-                                      ? "bg-indigo-500/20 text-indigo-200"
-                                      : e.type === "offside"
-                                        ? "bg-orange-500/15 text-orange-200"
-                                        : e.type === "red_card"
-                                          ? "bg-rose-500/20 text-rose-200"
-                                          : e.type === "yellow_card"
-                                            ? "bg-amber-500/15 text-amber-200"
-                                            : "bg-[var(--bg-surface)]/70"
-                      }`}
-                    >
-                      <span className="mr-2 font-mono font-bold text-[var(--text-secondary)]">{e.minute}&apos;</span>
-                      {e.description}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
+              <div className="grid gap-4 md:grid-cols-3">
+                {/* Live ticker */}
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 md:col-span-2">
+                  <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Lance a Lance
+                  </h3>
+                  {visibleEvents.length === 0 ? (
+                    <p className="text-xs text-[var(--text-secondary)]">Bola rolando... aguardando emoções.</p>
+                  ) : (
+                    <ul className="max-h-48 space-y-1.5 overflow-y-auto text-xs">
+                      {visibleEvents.map((e, i) => (
+                        <li
+                          key={`${e.minute}-${e.type}-${i}`}
+                          className={`rounded-md px-2 py-1 ${
+                            e.type === "goal"
+                              ? "bg-emerald-500/20 font-bold text-emerald-200"
+                              : e.type === "var_review"
+                                ? "bg-fuchsia-500/20 font-bold text-fuchsia-200"
+                                : e.type === "var_goal_disallowed"
+                                  ? "bg-rose-600/25 font-bold text-rose-200"
+                                  : e.type === "var_penalty_awarded"
+                                    ? "bg-amber-500/25 font-bold text-amber-200"
+                                    : e.type === "var_foul_card"
+                                      ? "bg-orange-500/25 font-semibold text-orange-200"
+                                      : e.type === "penalty_shootout"
+                                        ? "bg-sky-500/20 font-bold text-sky-200"
+                                        : e.type === "substitution"
+                                          ? "bg-indigo-500/20 text-indigo-200"
+                                          : e.type === "offside"
+                                            ? "bg-orange-500/15 text-orange-200"
+                                            : e.type === "red_card"
+                                              ? "bg-rose-500/20 text-rose-200"
+                                              : e.type === "yellow_card"
+                                                ? "bg-amber-500/15 text-amber-200"
+                                                : "bg-[var(--bg-surface)]/70"
+                          }`}
+                        >
+                          <span className="mr-2 font-mono font-bold text-[var(--text-secondary)]">{e.minute}&apos;</span>
+                          {e.description}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
 
-            {/* Quick Summary / Shortcut to Substitutions */}
-            <div className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-xs">
-              <div>
-                <h3 className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Trocas ({subsUsed.length}/5)
-                </h3>
-                {subsUsed.length === 0 ? (
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    Nenhuma substituição feita ainda.
-                  </p>
-                ) : (
-                  <ul className="space-y-1 text-[11px]">
-                    {subsUsed.map((s) => (
-                      <li key={`${s.outPlayerId}-${s.playerId}`} className="truncate">
-                        <span className="font-mono text-[var(--text-secondary)]">{s.minute}&apos;</span>{" "}
-                        <span className="text-rose-300 line-through">{s.outName}</span> ⇄{" "}
-                        <strong className="text-emerald-300">{s.inName}</strong>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                {/* Quick Summary / Shortcut to Substitutions */}
+                <div className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-xs">
+                  <div>
+                    <h3 className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Trocas ({subsUsed.length}/5)
+                    </h3>
+                    {subsUsed.length === 0 ? (
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Nenhuma substituição feita ainda.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1 text-[11px]">
+                        {subsUsed.map((s) => (
+                          <li key={`${s.outPlayerId}-${s.playerId}`} className="truncate">
+                            <span className="font-mono text-[var(--text-secondary)]">{s.minute}&apos;</span>{" "}
+                            <span className="text-rose-300 line-through">{s.outName}</span> ⇄{" "}
+                            <strong className="text-emerald-300">{s.inName}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={minute >= 90}
+                    onClick={openTacticsPanel}
+                    className="w-full rounded-lg border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 py-2 text-xs font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25 disabled:opacity-40"
+                  >
+                    Abrir Prancheta / Substituir
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                disabled={minute >= 90}
-                onClick={openTacticsPanel}
-                className="w-full rounded-lg border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 py-2 text-xs font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25 disabled:opacity-40"
-              >
-                Abrir Prancheta / Substituir
-              </button>
-            </div>
-          </div>
+            </>
+          )}
 
         </div>
 

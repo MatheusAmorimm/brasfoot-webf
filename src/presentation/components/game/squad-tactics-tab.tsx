@@ -114,12 +114,12 @@ function ReserveJerseyTile({
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       title={`${player.name} (#${shirtNumber}) · ${player.primaryPosition} · OVR ${player.overall} · E:${player.stamina}% · POT:${player.potential}\nClique ou arraste até o campo para escalar. Duplo clique abre o perfil.`}
-      className={`group relative flex cursor-pointer flex-col items-center rounded-xl border px-1.5 py-2 text-center transition ${
+      className={`group relative flex cursor-pointer flex-col items-center rounded-xl px-1.5 py-2 text-center transition ${
         isSelected
-          ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/60"
+          ? "bg-amber-500/20 ring-1 ring-inset ring-amber-400"
           : isSwapReady
-            ? "border-emerald-400/60 bg-emerald-500/10 hover:border-emerald-400 hover:bg-emerald-500/20"
-            : "border-transparent bg-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]/65"
+            ? "bg-emerald-500/10 ring-1 ring-inset ring-emerald-400/60 hover:bg-emerald-500/20 hover:ring-emerald-400"
+            : "bg-transparent hover:bg-[var(--bg-elevated)]/65 hover:ring-1 hover:ring-inset hover:ring-[var(--border-subtle)]"
       }`}
     >
       {/* Hover quick renew action */}
@@ -141,8 +141,12 @@ function ReserveJerseyTile({
       <div className="relative flex h-12 w-12 items-center justify-center">
         <ClubJerseyGraphic club={club} isGoalkeeper={isGk} size={48} />
         <span
-          className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 font-mono text-[13px] font-black leading-none tracking-tight"
+          className="pointer-events-none absolute font-mono font-black leading-none tracking-tight"
           style={{
+            left: "50%",
+            top: "56%",
+            transform: "translate(-50%, -50%)",
+            fontSize: 13,
             color: numberInk.color,
             textShadow: numberInk.textShadow,
           }}
@@ -160,7 +164,10 @@ function ReserveJerseyTile({
       <p className="mt-1 w-full truncate text-[10px] font-bold leading-tight text-[var(--text-primary)]">
         {getShortPlayerName(player.name)}
       </p>
-      <div className="mt-0.5 h-[2px] w-11 overflow-hidden rounded-full bg-slate-900">
+      <div
+        className="mt-0.5 h-[2px] w-11 overflow-hidden rounded-full bg-slate-900"
+        style={{ height: 2, width: 44 }}
+      >
         <div
           className={`h-full ${staminaBar}`}
           style={{ width: `${Math.max(8, Math.min(100, player.stamina))}%` }}
@@ -407,7 +414,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
       {viewMode === "pitch" && lineup ? (
         <>
           {/* Exact Image 1 3-Column Layout: Pitch | Bench + Available | Formação Sidebar */}
-          <div className="grid gap-3 xl:grid-cols-[minmax(350px,420px)_1fr_170px]">
+          <div className="grid gap-3 lg:grid-cols-[minmax(310px,385px)_1fr_148px] xl:grid-cols-[minmax(355px,415px)_1fr_165px]">
             {/* Left: Vertical Football Pitch */}
             <SquadPitchBoard
               club={userClub}
@@ -416,6 +423,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
               currentDate={save.currentDate}
               selectedSlotIndex={selectedSlotIndex}
               selectedReserveId={selectedReserveId}
+              hideHeader
               onSlotClick={handleSlotClick}
               onSlotDoubleClick={(p) => setProfilePlayer(p)}
               onDropIntoSlot={applySwapOrReplace}
@@ -440,7 +448,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                     Nenhum reserva no banco.
                   </p>
                 ) : (
-                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 2xl:grid-cols-6">
+                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
                     {benchList.map((p) => (
                       <ReserveJerseyTile
                         key={p.id}
@@ -478,7 +486,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       Fora do banco
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 2xl:grid-cols-6">
+                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
                     {availableList.map((p) => (
                       <ReserveJerseyTile
                         key={p.id}

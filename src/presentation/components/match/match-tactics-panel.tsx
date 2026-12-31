@@ -452,7 +452,7 @@ export function MatchTacticsPanel({
       </div>
 
       {/* Exact Image 2 5-Column Layout: Bench | User Pitch | Center Match Hub | Opp Pitch | Opp Tactics */}
-      <div className="grid gap-3 xl:grid-cols-[170px_minmax(275px,1fr)_220px_minmax(275px,1fr)_165px]">
+      <div className="grid gap-3 lg:grid-cols-[145px_minmax(225px,1fr)_185px_minmax(225px,1fr)_140px] xl:grid-cols-[170px_minmax(275px,1fr)_220px_minmax(275px,1fr)_165px]">
         {/* Col 1: 2-col Bench Jersey Grid */}
         <div className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/65 p-2">
           <p className="mb-1.5 text-center text-[10px] font-black uppercase tracking-wider text-slate-300">
@@ -485,19 +485,23 @@ export function MatchTacticsPanel({
                   }}
                   onClick={() => handleBenchClick(p)}
                   title={`${p.name} (#${shirtNum}) · ${p.primaryPosition} · OVR ${p.overall} · E:${p.stamina}%`}
-                  className={`flex flex-col items-center rounded-lg border px-1 py-1.5 text-center transition ${
+                  className={`flex flex-col items-center rounded-lg px-1 py-1.5 text-center transition ${
                     isSelected
-                      ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50"
+                      ? "bg-amber-500/20 ring-1 ring-inset ring-amber-400"
                       : isSwapReady
-                        ? "border-emerald-400/60 bg-emerald-500/15 hover:border-emerald-300"
-                        : "border-transparent bg-slate-900/40 hover:border-white/25 hover:bg-slate-900/80"
+                        ? "bg-emerald-500/15 ring-1 ring-inset ring-emerald-400/60 hover:ring-emerald-300"
+                        : "bg-slate-900/40 hover:bg-slate-900/80 hover:ring-1 hover:ring-inset hover:ring-white/25"
                   } disabled:opacity-40`}
                 >
                   <div className="relative flex h-10 w-10 items-center justify-center">
                     <ClubJerseyGraphic club={userClub} isGoalkeeper={isGk} size={40} />
                     <span
-                      className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 font-mono text-[11px] font-black leading-none tracking-tight"
+                      className="pointer-events-none absolute font-mono font-black leading-none tracking-tight"
                       style={{
+                        left: "50%",
+                        top: "56%",
+                        transform: "translate(-50%, -50%)",
+                        fontSize: 11,
                         color: numberInk.color,
                         textShadow: numberInk.textShadow,
                       }}
@@ -508,7 +512,10 @@ export function MatchTacticsPanel({
                   <span className="mt-0.5 w-full truncate text-[9px] font-bold leading-tight text-white">
                     {getShortPlayerName(p.name)}
                   </span>
-                  <div className="mt-[1px] h-[2px] w-10 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="mt-[1px] h-[2px] w-10 overflow-hidden rounded-full bg-slate-800"
+                    style={{ height: 2, width: 40 }}
+                  >
                     <div
                       className={`h-full ${stamBar}`}
                       style={{ width: `${Math.max(8, Math.min(100, p.stamina))}%` }}

@@ -151,9 +151,13 @@ export function VarDramaticOverlay({
     : "from-fuchsia-950/95 via-slate-950/95 to-indigo-950/95";
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "rgba(2, 6, 23, 0.88)" }}
+    >
       <div
         className={`relative w-full max-w-xl overflow-hidden rounded-3xl border-2 ${borderClass} bg-gradient-to-br ${bgClass} p-6 text-white shadow-2xl transition-all duration-300`}
+        style={{ backgroundColor: isVerdict ? "#0c1220" : "#150b24" }}
       >
         {/* Top Broadcast Bar */}
         <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-3">

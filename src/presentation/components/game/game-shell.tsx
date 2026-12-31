@@ -467,7 +467,11 @@ export function GameShell() {
             </nav>
           </header>
 
-          <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 lg:px-6 lg:py-6 lg:pb-8">
+          <main
+            className={`relative z-10 mx-auto w-full flex-1 px-4 py-5 pb-24 lg:px-6 lg:py-6 lg:pb-8 ${
+              activeTab === "squad" ? "max-w-[1440px]" : "max-w-7xl"
+            }`}
+          >
             {activeTab === "overview" && (
               <LeagueOverviewTab save={activeSave} onPlayNextMatch={prepareNextMatch} />
             )}

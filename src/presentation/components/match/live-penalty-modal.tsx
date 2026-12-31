@@ -155,8 +155,14 @@ export function LivePenaltyModal({
   const keeperIsSaver = Boolean(opposingGoalkeeper?.playStyles.includes("penalty_saver"));
 
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/82 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-2xl overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/90 text-white shadow-2xl">
+    <div
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/82 p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "rgba(2, 6, 23, 0.88)" }}
+    >
+      <div
+        className="w-full max-w-2xl overflow-hidden rounded-3xl border-2 border-amber-400/80 bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/90 text-white shadow-2xl"
+        style={{ backgroundColor: "#0b1424", borderColor: "rgba(251, 191, 36, 0.85)" }}
+      >
         {/* Top Broadcast Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 bg-black/35 px-6 py-3.5">
           <div className="flex items-center gap-2">
@@ -202,7 +208,13 @@ export function LivePenaltyModal({
               </div>
 
               {opposingGoalkeeper && (
-                <div className="rounded-xl border border-rose-400/35 bg-rose-950/50 px-3 py-2 text-right text-[11px]">
+                <div
+                  className="rounded-xl border border-rose-500/50 bg-rose-950/85 px-3 py-2 text-right text-[11px]"
+                  style={{
+                    backgroundColor: "rgba(76, 5, 25, 0.88)",
+                    borderColor: "rgba(244, 63, 94, 0.45)",
+                  }}
+                >
                   <p className="text-[9px] font-bold uppercase tracking-wider text-rose-300">
                     Goleiro Adversário
                   </p>
@@ -225,7 +237,10 @@ export function LivePenaltyModal({
               </p>
             )}
 
-            <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+            <div
+              className="max-h-72 space-y-1.5 overflow-y-auto pr-1"
+              style={{ maxHeight: 288 }}
+            >
               {sortedCandidates.map((p) => {
                 const fin = p.attributes.kind === "outfield" ? p.attributes.shooting : 20;
                 const isSelected = p.id === selectedId;
@@ -282,13 +297,13 @@ export function LivePenaltyModal({
                         <p className="font-mono text-sm font-black leading-none text-amber-300">
                           {fin}
                         </p>
-                        <p className="text-[8px] font-bold uppercase text-slate-400">FIN</p>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">FIN</p>
                       </div>
                       <div>
                         <p className="font-mono text-sm font-black leading-none text-white">
                           {p.overall}
                         </p>
-                        <p className="text-[8px] font-bold uppercase text-slate-400">OVR</p>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">OVR</p>
                       </div>
                     </div>
                   </button>

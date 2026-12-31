@@ -94,7 +94,7 @@ function TeamLineupColumn({
         </div>
       </div>
 
-      <ul className="space-y-1.5 text-xs">
+      <ul className="space-y-1 text-xs">
         {starters.slice(0, 11).map((p) => {
           const badges = computeBadges(events, p.id, minute);
           const subInMinute = subInMinuteByPlayerId.get(p.id);
@@ -111,7 +111,7 @@ function TeamLineupColumn({
           return (
             <li
               key={p.id}
-              className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface)]/80 px-2 py-1.5"
+              className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface)]/80 px-2 py-1"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="w-8 shrink-0 rounded bg-[var(--bg-elevated)] py-0.5 text-center font-mono text-[9px] font-bold text-[var(--accent-secondary)]">
@@ -152,7 +152,10 @@ function TeamLineupColumn({
                     )}
                   </div>
                   <div className="mt-0.5 flex items-center gap-1.5">
-                    <div className="h-1 w-14 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                    <div
+                      className="h-1 w-14 overflow-hidden rounded-full bg-[var(--bg-elevated)]"
+                      style={{ height: 4, width: 56 }}
+                    >
                       <div
                         className={`h-full transition-all duration-300 ${stamColor}`}
                         style={{ width: `${liveStamina}%` }}
@@ -257,7 +260,7 @@ function LiveRoundBoard({
           Nenhum outro jogo agendado hoje.
         </div>
       ) : (
-        <ul className="max-h-[430px] space-y-1.5 overflow-y-auto pr-1 text-xs">
+        <ul className="max-h-[460px] space-y-1.5 overflow-y-auto pr-1 text-xs">
           {visibleMatches.map((r) => {
             const goalsSoFar = r.goalEvents.filter((g) => g.minute <= minute);
             let liveHome = 0;
@@ -289,12 +292,12 @@ function LiveRoundBoard({
             return (
               <li
                 key={r.fixtureId}
-                className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                className={`rounded-lg border px-2.5 py-1.5 transition-colors ${
                   recentGoal
                     ? "animate-pulse border-emerald-400/60 bg-emerald-500/15"
                     : r.isUserMatch
                       ? "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/10"
-                      : "border-[var(--border-subtle)]/70 bg-[var(--bg-surface)]/80"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/80"
                 }`}
               >
                 {(r.isUserMatch || showCompTag) && (
@@ -310,7 +313,15 @@ function LiveRoundBoard({
                   </div>
                 )}
 
-                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div
+                  className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr auto 1fr",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
                   <div className="flex min-w-0 items-center justify-end gap-1.5 text-right">
                     <span className="truncate font-semibold">{r.homeName}</span>
                     <ClubBadge
@@ -322,7 +333,10 @@ function LiveRoundBoard({
                     />
                   </div>
 
-                  <div className="min-w-[54px] rounded-md bg-slate-950/90 px-2 py-0.5 text-center font-mono text-xs font-black tracking-wide text-amber-400">
+                  <div
+                    className="min-w-[54px] rounded-md bg-slate-950/90 px-2 py-0.5 text-center font-mono text-xs font-black tracking-wide text-amber-400"
+                    style={{ backgroundColor: "#020617", minWidth: 54 }}
+                  >
                     {liveHome} x {liveAway}
                   </div>
 
@@ -442,7 +456,7 @@ export function MatchClassicView({
 
       {/* Main 12-col Classic Brasfoot Grid: Lineups + Live Jogos do Dia */}
       <div className="grid gap-3 lg:grid-cols-12">
-        <div className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
+        <div className="grid gap-3 md:grid-cols-2 lg:col-span-7">
           <TeamLineupColumn
             club={homeClub}
             starters={homeStarters}
