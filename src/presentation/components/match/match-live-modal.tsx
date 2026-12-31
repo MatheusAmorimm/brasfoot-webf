@@ -57,19 +57,22 @@ export function MatchLiveModal() {
     return () => clearTimeout(timer);
   }, [liveMatch, speed, minute]);
 
-  // Ambient crowd/rain loop during active playback
+  // Ambient stadium crowd (+ rain layer on rainy matches) during active playback
   useEffect(() => {
     if (!liveMatch || muted || minute >= 90 || speed === 0) {
       stopAmbientSounds();
       return;
     }
+    startAmbientSound("crowd", muted);
     const isRain =
       liveMatch.weather.type === "rain" || liveMatch.weather.type === "heavy_rain";
-    startAmbientSound(isRain ? "rain" : "crowd", muted);
+    if (isRain) {
+      startAmbientSound("rain", muted);
+    }
     return () => stopAmbientSounds();
   }, [liveMatch, muted, minute, speed]);
 
-  // Classic & expanded audio triggers
+  // Classic & metal whistle audio triggers
   useEffect(() => {
     if (!liveMatch || muted) return;
     const played = playedKeysRef.current;
@@ -84,8 +87,15 @@ export function MatchLiveModal() {
     }
     if (minute === 90 && !played.has("ft")) {
       played.add("ft");
-      if (liveMatch.penaltyHomeGoals !== null) playMatchSound("penalty", muted);
-      else playMatchSound("fulltime", muted);
+      playMatchSound("fulltime", muted);
+      const userWon = liveMatch.isUserHome
+        ? liveMatch.finalHomeGoals > liveMatch.finalAwayGoals ||
+          (liveMatch.penaltyHomeGoals ?? 0) > (liveMatch.penaltyAwayGoals ?? 0)
+        : liveMatch.finalAwayGoals > liveMatch.finalHomeGoals ||
+          (liveMatch.penaltyAwayGoals ?? 0) > (liveMatch.penaltyHomeGoals ?? 0);
+      if (liveMatch.stage === "final" && userWon) {
+        setTimeout(() => playMatchSound("trophy", muted), 600);
+      }
     }
 
     for (let i = 0; i < liveMatch.events.length; i++) {
@@ -104,6 +114,10 @@ export function MatchLiveModal() {
         playMatchSound("red_card", muted);
       } else if (ev.type === "yellow_card") {
         playMatchSound("yellow_card", muted);
+      } else if (ev.type === "offside") {
+        playMatchSound("offside", muted);
+      } else if (ev.type === "penalty_shootout") {
+        playMatchSound("penalty", muted);
       } else if (ev.type === "injury") {
         playMatchSound("injury", muted);
       }
@@ -361,11 +375,13 @@ export function MatchLiveModal() {
                             ? "bg-sky-500/20 font-bold text-sky-200"
                             : e.type === "substitution"
                               ? "bg-indigo-500/20 text-indigo-200"
-                              : e.type === "red_card"
-                                ? "bg-rose-500/20 text-rose-200"
-                                : e.type === "yellow_card"
-                                  ? "bg-amber-500/15 text-amber-200"
-                                  : "bg-[var(--bg-surface)]/70"
+                              : e.type === "offside"
+                                ? "bg-orange-500/15 text-orange-200"
+                                : e.type === "red_card"
+                                  ? "bg-rose-500/20 text-rose-200"
+                                  : e.type === "yellow_card"
+                                    ? "bg-amber-500/15 text-amber-200"
+                                    : "bg-[var(--bg-surface)]/70"
                       }`}
                     >
                       <span className="mr-2 font-mono font-bold text-[var(--text-secondary)]">{e.minute}&apos;</span>

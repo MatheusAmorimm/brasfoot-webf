@@ -10,6 +10,7 @@ import type {
 import type { GameMode } from "@/domain/types/enums";
 import { trimPlainText } from "@/presentation/lib/ui-validation";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { CountryFlag } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -217,13 +218,14 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
                       key={r.countryCode}
                       type="button"
                       onClick={() => toggleCode(r.countryCode)}
-                      className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
                         active
                           ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/20 text-[var(--text-primary)]"
                           : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      {r.name}
+                      <CountryFlag code={r.countryCode} name={r.name} size={16} />
+                      <span>{r.name}</span>
                     </button>
                   );
                 })}

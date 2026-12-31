@@ -196,9 +196,11 @@ export function MatchLogModal({ save, fixture, matchLog, onClose }: MatchLogModa
                         ? "bg-sky-500/20 font-bold text-sky-200"
                         : e.type === "red_card"
                           ? "bg-rose-500/20 text-rose-200"
-                          : e.type === "substitution"
-                            ? "bg-indigo-500/20 text-indigo-200"
-                            : "bg-[var(--bg-elevated)]/60"
+                          : e.type === "offside"
+                            ? "bg-orange-500/15 text-orange-200"
+                            : e.type === "substitution"
+                              ? "bg-indigo-500/20 text-indigo-200"
+                              : "bg-[var(--bg-elevated)]/60"
                   }`}
                 >
                   <span className="mr-2 font-mono text-[var(--text-secondary)]">{e.minute}&apos;</span>

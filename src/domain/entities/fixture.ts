@@ -23,6 +23,7 @@ export type MatchEventType =
   | "goal"
   | "yellow_card"
   | "red_card"
+  | "offside"
   | "injury"
   | "substitution"
   | "big_chance"

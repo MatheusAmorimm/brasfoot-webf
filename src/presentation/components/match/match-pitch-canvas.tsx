@@ -83,6 +83,25 @@ export function MatchPitchCanvas({
     let rafId = 0;
     let tick = 0;
 
+    // Optional photographic grass texture & ball sprite loaded asynchronously
+    let grassPattern: CanvasPattern | null = null;
+    const grassImg = new Image();
+    grassImg.src = "/assets/pitch/grass-texture.png";
+    grassImg.onload = () => {
+      try {
+        grassPattern = ctx.createPattern(grassImg, "repeat");
+      } catch {
+        grassPattern = null;
+      }
+    };
+
+    let ballReady = false;
+    const ballImg = new Image();
+    ballImg.src = "/assets/pitch/ball.png";
+    ballImg.onload = () => {
+      ballReady = true;
+    };
+
     const draw = () => {
       tick += 1;
       const m = minuteRef.current;
@@ -91,14 +110,25 @@ export function MatchPitchCanvas({
       const shadowDx = weather.timeOfDay === "day" ? 3 : weather.timeOfDay === "dusk" ? 6 : 2;
       const shadowDy = weather.timeOfDay === "day" ? 4 : weather.timeOfDay === "dusk" ? 3 : 2;
 
-      // Mowed grass stripes
+      // Base grass texture pattern + mowed stripes overlay
+      if (grassPattern) {
+        ctx.fillStyle = grassPattern;
+        ctx.fillRect(0, 0, width, height);
+      }
       const stripeCount = 12;
       const stripeW = width / stripeCount;
       for (let i = 0; i < stripeCount; i++) {
-        ctx.fillStyle =
-          weather.type === "snow"
-            ? i % 2 === 0 ? "#4d7c5f" : "#447055"
-            : i % 2 === 0 ? "#16803d" : "#156d35";
+        if (grassPattern) {
+          ctx.fillStyle =
+            weather.type === "snow"
+              ? i % 2 === 0 ? "rgba(77,124,95,0.45)" : "rgba(68,112,85,0.55)"
+              : i % 2 === 0 ? "rgba(22,128,61,0.32)" : "rgba(15,82,42,0.42)";
+        } else {
+          ctx.fillStyle =
+            weather.type === "snow"
+              ? i % 2 === 0 ? "#4d7c5f" : "#447055"
+              : i % 2 === 0 ? "#16803d" : "#156d35";
+        }
         ctx.fillRect(i * stripeW, 0, stripeW + 1, height);
       }
 
@@ -194,18 +224,26 @@ export function MatchPitchCanvas({
       HOME_FORM.forEach(([fx, fy], idx) => drawPlayer(fx, fy, homeClub, idx, idx === 0));
       AWAY_FORM.forEach(([fx, fy], idx) => drawPlayer(fx, fy, awayClub, idx + 15, idx === 0));
 
-      // Moving ball synced with attacking side
+      // Moving ball synced with attacking side (sprite with smooth rotation)
       const bxTarget = width / 2 + attackBias * width * 1.9;
       const bx = Math.min(width - pad - 6, Math.max(pad + 6, bxTarget + Math.sin(tick * 0.055) * (width * 0.16)));
       const by = height / 2 + Math.cos(tick * 0.075) * (height * 0.22);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.beginPath();
-      ctx.arc(bx + shadowDx * 0.6, by + shadowDy * 0.6, 4.5, 0, Math.PI * 2);
+      ctx.arc(bx + shadowDx * 0.6, by + shadowDy * 0.6, 5.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(bx, by, 4.2, 0, Math.PI * 2);
-      ctx.fill();
+      if (ballReady) {
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(tick * 0.09);
+        ctx.drawImage(ballImg, -6, -6, 12, 12);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(bx, by, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Goal confetti
       if (flashRef.current && confetti.length < 40) {

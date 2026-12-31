@@ -12,7 +12,7 @@ import {
 } from "@/domain/services/chemistry-calculator";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
 import { isKnockoutStage, resolvePenaltyShootout } from "@/domain/services/knockout-engine";
-import { addDays, clamp, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
+import { addDays, clamp, createSeededRng, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
 import { WEATHER_LABELS_PT, type ClimateZone, type Hemisphere } from "@/domain/types/enums";
 
 export interface MatchSimulationInput {
@@ -260,6 +260,35 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
 
   registerCards(homeClub, homeStarters);
   registerCards(awayClub, awayStarters);
+
+  // Use a derived PRNG for flavor offside events so core match/season RNG stays stable.
+  const offsideRng = createSeededRng((rng.state ^ 0x9e3779b9) >>> 0);
+  const registerOffsides = (club: Club, starters: readonly Player[]): void => {
+    const attackers = starters.filter(
+      (p) =>
+        p.primaryPosition === "ATA" ||
+        p.primaryPosition === "SA" ||
+        p.primaryPosition === "PD" ||
+        p.primaryPosition === "PE",
+    );
+    const pool = attackers.length > 0 ? attackers : starters;
+    const count = offsideRng.int(0, 2);
+    for (let i = 0; i < count; i++) {
+      const p = pool.length > 0 ? offsideRng.pick(pool) : null;
+      if (!p) continue;
+      events.push({
+        minute: offsideRng.int(6, 88),
+        type: "offside",
+        clubId: club.id,
+        playerId: p.id,
+        secondaryPlayerId: null,
+        description: `Impedimento marcado contra ${p.name} (${club.name}).`,
+      });
+    }
+  };
+
+  registerOffsides(homeClub, homeStarters);
+  registerOffsides(awayClub, awayStarters);
 
   events.sort((a, b) => a.minute - b.minute);
 
