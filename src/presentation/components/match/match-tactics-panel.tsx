@@ -21,6 +21,7 @@ import type {
 import { ClubBadge } from "@/presentation/components/club-badge";
 import {
   ClubJerseyGraphic,
+  getJerseyNumberColor,
   getShortPlayerName,
   type LivePlayerPitchStatus,
 } from "@/presentation/components/game/player-jersey-token";
@@ -463,6 +464,8 @@ export function MatchTacticsPanel({
               const isSelected = selectedReserveId === p.id;
               const isSwapReady = Boolean(selectedOutPlayer) && subsRemaining > 0;
               const disabled = subsRemaining <= 0 || minute >= 90;
+              const isGk = p.primaryPosition === "GOL";
+              const numberInk = getJerseyNumberColor(userClub, isGk);
               const stamBar =
                 p.stamina >= 68
                   ? "bg-emerald-400"
@@ -481,7 +484,7 @@ export function MatchTacticsPanel({
                     e.dataTransfer.effectAllowed = "move";
                   }}
                   onClick={() => handleBenchClick(p)}
-                  title={`${p.name} (#${shirtNum}) · ${p.primaryPosition} · F:${p.overall} · E:${p.stamina}%`}
+                  title={`${p.name} (#${shirtNum}) · ${p.primaryPosition} · OVR ${p.overall} · E:${p.stamina}%`}
                   className={`flex flex-col items-center rounded-lg border px-1 py-1.5 text-center transition ${
                     isSelected
                       ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50"
@@ -491,12 +494,14 @@ export function MatchTacticsPanel({
                   } disabled:opacity-40`}
                 >
                   <div className="relative flex h-10 w-10 items-center justify-center">
-                    <ClubJerseyGraphic
-                      club={userClub}
-                      isGoalkeeper={p.primaryPosition === "GOL"}
-                      size={38}
-                    />
-                    <span className="pointer-events-none absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded border border-white/50 bg-slate-950/90 px-1 py-px font-mono text-[8px] font-black leading-none text-white">
+                    <ClubJerseyGraphic club={userClub} isGoalkeeper={isGk} size={40} />
+                    <span
+                      className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 font-mono text-[11px] font-black leading-none tracking-tight"
+                      style={{
+                        color: numberInk.color,
+                        textShadow: numberInk.textShadow,
+                      }}
+                    >
                       {shirtNum}
                     </span>
                   </div>
@@ -510,7 +515,7 @@ export function MatchTacticsPanel({
                     />
                   </div>
                   <span className="mt-[1px] font-mono text-[8px] font-bold text-slate-300">
-                    {p.primaryPosition} · F:{p.overall}
+                    {p.primaryPosition} · OVR {p.overall}
                   </span>
                 </button>
               );

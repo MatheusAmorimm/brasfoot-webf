@@ -8,6 +8,9 @@ import type { Player } from "@/domain/entities/player";
 import type { TacticalMentality } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import {
+  CaptainArmbandIcon,
+  CornerFlagIcon,
+  FreeKickIcon,
   PlayerJerseyToken,
   type LivePlayerPitchStatus,
 } from "@/presentation/components/game/player-jersey-token";
@@ -237,17 +240,17 @@ export function SquadPitchBoard({
                 Impr.
               </span>
             </div>
-            <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-slate-950/75 px-2 py-0.5 backdrop-blur-sm">
-              <span className="inline-flex items-center gap-0.5">
-                <span className="flex h-2.5 w-2.5 items-center justify-center rounded-full bg-amber-400 text-[6px] font-black text-slate-950">C</span>
+            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/75 px-2.5 py-0.5 backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1">
+                <CaptainArmbandIcon size={13} />
                 Cap.
               </span>
-              <span className="inline-flex items-center gap-0.5">
-                <span className="flex h-2.5 w-2.5 items-center justify-center rounded-full bg-sky-400 text-[6px] font-black text-slate-950">F</span>
+              <span className="inline-flex items-center gap-1">
+                <FreeKickIcon size={12} />
                 Falta
               </span>
-              <span className="inline-flex items-center gap-0.5">
-                <span className="flex h-2.5 w-2.5 items-center justify-center rounded-full bg-emerald-400 text-[6px] font-black text-slate-950">E</span>
+              <span className="inline-flex items-center gap-1">
+                <CornerFlagIcon size={12} />
                 Esc.
               </span>
             </div>

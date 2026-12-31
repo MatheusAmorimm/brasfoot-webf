@@ -2,11 +2,9 @@
 
 import { useMemo, useState } from "react";
 import {
-  Flag,
   LayoutGrid,
   List,
   Pencil,
-  Shield,
   Sparkles,
   Target,
   UserPlus,
@@ -25,7 +23,11 @@ import { ClubBadge } from "@/presentation/components/club-badge";
 import { ContractRenewalModal } from "@/presentation/components/game/contract-renewal-modal";
 import { PlayerEditorModal } from "@/presentation/components/game/player-editor-modal";
 import {
+  CaptainArmbandIcon,
   ClubJerseyGraphic,
+  CornerFlagIcon,
+  FreeKickIcon,
+  getJerseyNumberColor,
   getShortPlayerName,
 } from "@/presentation/components/game/player-jersey-token";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
@@ -102,6 +104,8 @@ function ReserveJerseyTile({
 }) {
   const isInjured = Boolean(player.injuredUntil && player.injuredUntil > currentDate);
   const isSuspended = player.suspendedMatches > 0;
+  const isGk = player.primaryPosition === "GOL";
+  const numberInk = getJerseyNumberColor(club, isGk);
   const staminaBar =
     player.stamina >= 68 ? "bg-emerald-400" : player.stamina >= 45 ? "bg-amber-400" : "bg-rose-400";
 
@@ -114,7 +118,7 @@ function ReserveJerseyTile({
       }}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      title={`${player.name} (#${shirtNumber}) · ${player.primaryPosition} · F:${player.overall} · E:${player.stamina}% · POT:${player.potential}\nClique ou arraste até o campo para escalar. Duplo clique abre o perfil.`}
+      title={`${player.name} (#${shirtNumber}) · ${player.primaryPosition} · OVR ${player.overall} · E:${player.stamina}% · POT:${player.potential}\nClique ou arraste até o campo para escalar. Duplo clique abre o perfil.`}
       className={`group relative flex cursor-pointer flex-col items-center rounded-xl border px-1.5 py-2 text-center transition ${
         isSelected
           ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/60"
@@ -146,14 +150,16 @@ function ReserveJerseyTile({
         </button>
       </div>
 
-      {/* Jersey + Number */}
+      {/* Jersey + Clean Printed Number */}
       <div className="relative flex h-12 w-12 items-center justify-center">
-        <ClubJerseyGraphic
-          club={club}
-          isGoalkeeper={player.primaryPosition === "GOL"}
-          size={46}
-        />
-        <span className="pointer-events-none absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded border border-white/50 bg-slate-950/90 px-1 py-px font-mono text-[9px] font-black leading-none text-white">
+        <ClubJerseyGraphic club={club} isGoalkeeper={isGk} size={48} />
+        <span
+          className="pointer-events-none absolute left-1/2 top-[56%] -translate-x-1/2 -translate-y-1/2 font-mono text-[13px] font-black leading-none tracking-tight"
+          style={{
+            color: numberInk.color,
+            textShadow: numberInk.textShadow,
+          }}
+        >
           {shirtNumber}
         </span>
         {(isInjured || isSuspended) && (
@@ -163,7 +169,7 @@ function ReserveJerseyTile({
         )}
       </div>
 
-      {/* Name + thin stamina bar + POS · F:OVR */}
+      {/* Name + thin stamina bar + POS · OVR */}
       <p className="mt-1 w-full truncate text-[10px] font-bold leading-tight text-[var(--text-primary)]">
         {getShortPlayerName(player.name)}
       </p>
@@ -174,7 +180,7 @@ function ReserveJerseyTile({
         />
       </div>
       <p className="mt-0.5 font-mono text-[9px] font-bold text-[var(--text-secondary)]">
-        {player.primaryPosition} · F:{player.overall}
+        {player.primaryPosition} · OVR {player.overall}
       </p>
     </div>
   );
@@ -542,9 +548,9 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
 
                   <div className="grid gap-2 md:grid-cols-3">
                     <div className="space-y-0.5">
-                      <label className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
-                        <Shield className="h-3 w-3" />
-                        Capitão (C)
+                      <label className="inline-flex items-center gap-1.5 text-[10px] font-bold text-amber-300">
+                        <CaptainArmbandIcon size={15} />
+                        Capitão
                       </label>
                       <CustomSelect
                         value={effectiveRoles.captainId ?? ""}
@@ -556,9 +562,9 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       />
                     </div>
                     <div className="space-y-0.5">
-                      <label className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-300">
-                        <Target className="h-3 w-3" />
-                        Falta (F)
+                      <label className="inline-flex items-center gap-1.5 text-[10px] font-bold text-sky-300">
+                        <FreeKickIcon size={14} />
+                        Batedor de Falta
                       </label>
                       <CustomSelect
                         value={effectiveRoles.freeKickTakerId ?? ""}
@@ -572,9 +578,9 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       />
                     </div>
                     <div className="space-y-0.5">
-                      <label className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
-                        <Flag className="h-3 w-3" />
-                        Escanteio (E)
+                      <label className="inline-flex items-center gap-1.5 text-[10px] font-bold text-emerald-300">
+                        <CornerFlagIcon size={14} />
+                        Batedor de Escanteio
                       </label>
                       <CustomSelect
                         value={effectiveRoles.cornerTakerId ?? ""}
