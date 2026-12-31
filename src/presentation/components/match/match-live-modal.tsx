@@ -3,18 +3,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CloudRain,
-  Eye,
-  EyeOff,
   FastForward,
+  LayoutGrid,
   MonitorPlay,
   Pause,
   Play,
   RefreshCw,
+  Tv,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { WEATHER_LABELS_PT, type TacticalMentality } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { MatchClassicView } from "@/presentation/components/match/match-classic-view";
 import { MatchPitchCanvas } from "@/presentation/components/match/match-pitch-canvas";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { KNOCKOUT_STAGE_LABELS_PT } from "@/presentation/lib/format";
@@ -27,6 +28,8 @@ import {
 } from "@/presentation/lib/match-sound";
 import { useGameStore } from "@/presentation/stores/game-store";
 
+const VIEW_MODE_KEY = "brasfoot-web:match-view-mode";
+
 export function MatchLiveModal() {
   const liveMatch = useGameStore((s) => s.liveMatch);
   const activeSave = useGameStore((s) => s.activeSave);
@@ -34,7 +37,7 @@ export function MatchLiveModal() {
 
   const [minute, setMinute] = useState(0);
   const [speed, setSpeed] = useState<0 | 1 | 2 | 4>(2);
-  const [showPitch, setShowPitch] = useState(true);
+  const [viewMode, setViewMode] = useState<"pitch" | "classic">("pitch");
   const [muted, setMuted] = useState(false);
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
   const [subsUsed, setSubsUsed] = useState<Array<{ playerId: string; minute: number; name: string }>>([]);
@@ -42,7 +45,18 @@ export function MatchLiveModal() {
 
   useEffect(() => {
     setMuted(isMatchSoundMuted());
+    if (typeof window !== "undefined") {
+      const savedMode = window.localStorage.getItem(VIEW_MODE_KEY);
+      if (savedMode === "pitch" || savedMode === "classic") setViewMode(savedMode);
+    }
   }, []);
+
+  const switchViewMode = (mode: "pitch" | "classic") => {
+    setViewMode(mode);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(VIEW_MODE_KEY, mode);
+    }
+  };
 
   useEffect(() => {
     setMinute(0);
@@ -146,29 +160,45 @@ export function MatchLiveModal() {
       .sort((a, b) => b.minute - a.minute);
   }, [liveMatch, minute, subsUsed, activeSave?.userClubId]);
 
-  const { currentHomeGoals, currentAwayGoals, recentGoal, attackingSide } = useMemo(() => {
+  const { currentHomeGoals, currentAwayGoals } = useMemo(() => {
     if (!liveMatch) {
-      return { currentHomeGoals: 0, currentAwayGoals: 0, recentGoal: false, attackingSide: "neutral" as const };
+      return { currentHomeGoals: 0, currentAwayGoals: 0 };
     }
     let h = 0;
     let a = 0;
-    let flash = false;
-    let side: "home" | "away" | "neutral" = "neutral";
     for (const e of liveMatch.events) {
       if (e.minute > minute || e.type !== "goal") continue;
       if (e.clubId === liveMatch.homeClub.id) h += 1;
       else if (e.clubId === liveMatch.awayClub.id) a += 1;
-      if (minute - e.minute <= 3) {
-        flash = true;
-        side = e.clubId === liveMatch.homeClub.id ? "home" : "away";
-      }
     }
     if (minute >= 90) {
       h = liveMatch.finalHomeGoals;
       a = liveMatch.finalAwayGoals;
     }
-    return { currentHomeGoals: h, currentAwayGoals: a, recentGoal: flash, attackingSide: side };
+    return { currentHomeGoals: h, currentAwayGoals: a };
   }, [liveMatch, minute]);
+
+  const { homeStarters, awayStarters } = useMemo(() => {
+    if (!liveMatch || !activeSave) {
+      return { homeStarters: [], awayStarters: [] };
+    }
+    const pickStarters = (clubId: string, starterIds: readonly string[]) => {
+      const clubPlayers = activeSave.world.players.filter(
+        (p) => p.clubId === clubId && !p.isYouth,
+      );
+      const idSet = new Set(starterIds);
+      const chosen = clubPlayers.filter((p) => idSet.has(p.id));
+      if (chosen.length >= 11) return chosen.slice(0, 11);
+      const remaining = clubPlayers
+        .filter((p) => !idSet.has(p.id))
+        .sort((a, b) => b.overall - a.overall);
+      return [...chosen, ...remaining].slice(0, 11);
+    };
+    return {
+      homeStarters: pickStarters(liveMatch.homeClub.id, liveMatch.homeClub.tactics.starterIds),
+      awayStarters: pickStarters(liveMatch.awayClub.id, liveMatch.awayClub.tactics.starterIds),
+    };
+  }, [liveMatch, activeSave]);
 
   const activeVarBanner = useMemo(() => {
     if (!liveMatch) return null;
@@ -332,14 +362,32 @@ export function MatchLiveModal() {
             >
               {muted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowPitch((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-medium"
-            >
-              {showPitch ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              {showPitch ? "Ocultar Campo" : "Campo 2D"}
-            </button>
+            <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
+              <button
+                type="button"
+                onClick={() => switchViewMode("pitch")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                  viewMode === "pitch"
+                    ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Tv className="h-3.5 w-3.5" />
+                Campo 2D
+              </button>
+              <button
+                type="button"
+                onClick={() => switchViewMode("classic")}
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                  viewMode === "classic"
+                    ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Clássico Brasfoot
+              </button>
+            </div>
           </div>
         </div>
 
@@ -373,14 +421,29 @@ export function MatchLiveModal() {
             </div>
           )}
 
-          {showPitch && (
+          {viewMode === "pitch" ? (
             <MatchPitchCanvas
               homeClub={liveMatch.homeClub}
               awayClub={liveMatch.awayClub}
+              homeStarters={homeStarters}
+              awayStarters={awayStarters}
+              events={liveMatch.events}
+              homePossession={liveMatch.homePossession}
               weather={liveMatch.weather}
               minute={minute}
-              goalFlash={recentGoal}
-              attackingSide={attackingSide}
+              speed={speed}
+            />
+          ) : (
+            <MatchClassicView
+              homeClub={liveMatch.homeClub}
+              awayClub={liveMatch.awayClub}
+              homeStarters={homeStarters}
+              awayStarters={awayStarters}
+              events={liveMatch.events}
+              minute={minute}
+              homePossession={liveMatch.homePossession}
+              subsUsed={subsUsed}
+              userClubId={activeSave.userClubId}
             />
           )}
 
