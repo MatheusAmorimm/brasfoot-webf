@@ -16,8 +16,20 @@ const bodySchema = z.object({
   liveMatch: z.object({ fixture: z.object({ id: z.string() }).passthrough() }).passthrough(),
   overrideMentality: z.enum(["defensive", "balanced", "attacking"]).optional(),
   overrideFormation: z
-    .enum(["4-4-2", "4-3-3", "3-5-2", "4-2-3-1", "5-3-2", "4-1-4-1"])
+    .enum([
+      "5-4-1",
+      "5-3-2",
+      "4-5-1",
+      "4-4-2",
+      "4-3-3",
+      "3-5-2",
+      "3-4-3",
+      "4-2-3-1",
+      "4-1-4-1",
+    ])
     .optional(),
+  overrideMarkingStyle: z.enum(["light", "heavy", "very_heavy"]).optional(),
+  overrideAttackFocus: z.enum(["center", "wings"]).optional(),
   liveSubs: z
     .array(
       z.object({
@@ -61,6 +73,8 @@ export async function POST(req: NextRequest) {
       new Map(parsed.data.unlockedEntries),
       parsed.data.overrideFormation,
       parsed.data.livePenalties as readonly LivePenaltyDecisionDto[] | undefined,
+      parsed.data.overrideMarkingStyle,
+      parsed.data.overrideAttackFocus,
     );
     return jsonGzipResponse(result);
   } catch (err) {

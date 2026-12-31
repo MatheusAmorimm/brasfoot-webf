@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react";
 import {
-  ArrowLeftRight,
   Flag,
   LayoutGrid,
   List,
@@ -13,12 +12,22 @@ import {
   UserPlus,
 } from "lucide-react";
 import type { SquadPitchSlotDto } from "@/application/dtos/game-view.dto";
+import type { Club } from "@/domain/entities/club";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import type { Position, TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+import type {
+  AttackFocus,
+  MarkingStyle,
+  TacticalFormation,
+  TacticalMentality,
+} from "@/domain/types/enums";
+import { ClubBadge } from "@/presentation/components/club-badge";
 import { ContractRenewalModal } from "@/presentation/components/game/contract-renewal-modal";
 import { PlayerEditorModal } from "@/presentation/components/game/player-editor-modal";
-import { ClubJerseyGraphic } from "@/presentation/components/game/player-jersey-token";
+import {
+  ClubJerseyGraphic,
+  getShortPlayerName,
+} from "@/presentation/components/game/player-jersey-token";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { SquadPitchBoard } from "@/presentation/components/game/squad-pitch-board";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
@@ -31,35 +40,144 @@ import {
 import { useGameStore } from "@/presentation/stores/game-store";
 
 const FORMATIONS: readonly TacticalFormation[] = [
+  "5-4-1",
+  "5-3-2",
+  "4-5-1",
   "4-4-2",
   "4-3-3",
   "3-5-2",
+  "3-4-3",
   "4-2-3-1",
-  "5-3-2",
   "4-1-4-1",
 ];
 
-const MENTALITIES: ReadonlyArray<{ id: TacticalMentality; label: string }> = [
-  { id: "defensive", label: "Defensiva" },
-  { id: "balanced", label: "Equilibrada" },
-  { id: "attacking", label: "Ofensiva" },
+const PLAYING_STYLES: ReadonlyArray<{ id: TacticalMentality; label: string }> = [
+  { id: "balanced", label: "Equilibrado" },
+  { id: "attacking", label: "Ataque total" },
+  { id: "defensive", label: "Contra-ataque" },
 ];
 
-type SectorFilter = "ALL" | "GK" | "DEF" | "MID" | "ATT";
-
-const SECTOR_BUTTONS: ReadonlyArray<{ id: SectorFilter; label: string }> = [
-  { id: "ALL", label: "Todos" },
-  { id: "GK", label: "GOL" },
-  { id: "DEF", label: "DEF" },
-  { id: "MID", label: "MEI" },
-  { id: "ATT", label: "ATA" },
+const MARKING_OPTIONS: ReadonlyArray<{ id: MarkingStyle; label: string }> = [
+  { id: "light", label: "Leve" },
+  { id: "heavy", label: "Pesada" },
+  { id: "very_heavy", label: "Muito pesada" },
 ];
 
-function getUiSector(pos: Position): Exclude<SectorFilter, "ALL"> {
-  if (pos === "GOL") return "GK";
-  if (pos === "ZAG" || pos === "LD" || pos === "LE" || pos === "ALA") return "DEF";
-  if (pos === "PD" || pos === "PE" || pos === "SA" || pos === "ATA") return "ATT";
-  return "MID";
+const ATTACK_FOCUS_OPTIONS: ReadonlyArray<{ id: AttackFocus; label: string }> = [
+  { id: "center", label: "Pelo meio" },
+  { id: "wings", label: "Pelas laterais" },
+];
+
+function getPitchConditionLabel(condition: number): { label: string; cls: string } {
+  if (condition >= 85) return { label: "Excelente", cls: "text-emerald-400" };
+  if (condition >= 65) return { label: "Boa", cls: "text-lime-400" };
+  if (condition >= 45) return { label: "Regular", cls: "text-amber-400" };
+  return { label: "Precária", cls: "text-rose-400" };
+}
+
+function ReserveJerseyTile({
+  club,
+  player,
+  shirtNumber,
+  currentDate,
+  isSelected,
+  isSwapReady,
+  isRealistic,
+  onClick,
+  onDoubleClick,
+  onEdit,
+  onRenew,
+}: {
+  readonly club: Club;
+  readonly player: Player;
+  readonly shirtNumber: number | string;
+  readonly currentDate: string;
+  readonly isSelected: boolean;
+  readonly isSwapReady: boolean;
+  readonly isRealistic: boolean;
+  readonly onClick: () => void;
+  readonly onDoubleClick: () => void;
+  readonly onEdit: () => void;
+  readonly onRenew: () => void;
+}) {
+  const isInjured = Boolean(player.injuredUntil && player.injuredUntil > currentDate);
+  const isSuspended = player.suspendedMatches > 0;
+  const staminaBar =
+    player.stamina >= 68 ? "bg-emerald-400" : player.stamina >= 45 ? "bg-amber-400" : "bg-rose-400";
+
+  return (
+    <div
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", player.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onClick={onClick}
+      onDoubleClick={onDoubleClick}
+      title={`${player.name} (#${shirtNumber}) · ${player.primaryPosition} · F:${player.overall} · E:${player.stamina}% · POT:${player.potential}\nClique ou arraste até o campo para escalar. Duplo clique abre o perfil.`}
+      className={`group relative flex cursor-pointer flex-col items-center rounded-xl border px-1.5 py-2 text-center transition ${
+        isSelected
+          ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/60"
+          : isSwapReady
+            ? "border-emerald-400/60 bg-emerald-500/10 hover:border-emerald-400 hover:bg-emerald-500/20"
+            : "border-transparent bg-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]/65"
+      }`}
+    >
+      {/* Hover quick actions */}
+      <div
+        className="pointer-events-none absolute right-1 top-1 flex gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onEdit}
+          title="Editar"
+          className="rounded border border-[var(--border-subtle)] bg-slate-950/90 p-0.5 text-[var(--text-secondary)] hover:text-white"
+        >
+          <Pencil className="h-2.5 w-2.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onRenew}
+          title={isRealistic ? "Renovar" : "Renovar +3a"}
+          className="rounded border border-[var(--border-subtle)] bg-slate-950/90 px-1 py-px text-[8px] font-bold text-emerald-300 hover:text-emerald-200"
+        >
+          R
+        </button>
+      </div>
+
+      {/* Jersey + Number */}
+      <div className="relative flex h-12 w-12 items-center justify-center">
+        <ClubJerseyGraphic
+          club={club}
+          isGoalkeeper={player.primaryPosition === "GOL"}
+          size={46}
+        />
+        <span className="pointer-events-none absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded border border-white/50 bg-slate-950/90 px-1 py-px font-mono text-[9px] font-black leading-none text-white">
+          {shirtNumber}
+        </span>
+        {(isInjured || isSuspended) && (
+          <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border border-slate-950 bg-rose-600 px-0.5 text-[8px] font-black text-white">
+            {isInjured ? "✚" : "S"}
+          </span>
+        )}
+      </div>
+
+      {/* Name + thin stamina bar + POS · F:OVR */}
+      <p className="mt-1 w-full truncate text-[10px] font-bold leading-tight text-[var(--text-primary)]">
+        {getShortPlayerName(player.name)}
+      </p>
+      <div className="mt-0.5 h-[2px] w-11 overflow-hidden rounded-full bg-slate-900">
+        <div
+          className={`h-full ${staminaBar}`}
+          style={{ width: `${Math.max(8, Math.min(100, player.stamina))}%` }}
+        />
+      </div>
+      <p className="mt-0.5 font-mono text-[9px] font-bold text-[var(--text-secondary)]">
+        {player.primaryPosition} · F:{player.overall}
+      </p>
+    </div>
+  );
 }
 
 export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
@@ -68,8 +186,6 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const gameView = useGameStore((s) => s.gameView);
 
   const [viewMode, setViewMode] = useState<"pitch" | "table">("pitch");
-  const [listScope, setListScope] = useState<"bench" | "all">("bench");
-  const [sectorFilter, setSectorFilter] = useState<SectorFilter>("ALL");
   const [selectedSlotIndex, setSelectedSlotIndex] = useState<number | null>(null);
   const [selectedReserveId, setSelectedReserveId] = useState<string | null>(null);
   const [editorTarget, setEditorTarget] = useState<{ open: boolean; player: Player | null }>({
@@ -91,6 +207,20 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
 
   const playerById = useMemo(() => new Map(squad.map((p) => [p.id, p])), [squad]);
 
+  const nextOpponent = useMemo(() => {
+    if (!userClub) return null;
+    const nextFix = save.world.fixtures
+      .filter(
+        (f) =>
+          f.status === "scheduled" &&
+          (f.homeClubId === userClub.id || f.awayClubId === userClub.id),
+      )
+      .sort((a, b) => a.matchDate.localeCompare(b.matchDate))[0];
+    if (!nextFix) return null;
+    const oppId = nextFix.homeClubId === userClub.id ? nextFix.awayClubId : nextFix.homeClubId;
+    return save.world.clubs.find((c) => c.id === oppId) ?? null;
+  }, [save.world.fixtures, save.world.clubs, userClub]);
+
   if (!userClub) return null;
 
   const lineup = gameView?.squadLineup ?? null;
@@ -99,9 +229,43 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const shirtNumbers = lineup?.shirtNumbersByPlayerId ?? {};
   const chemistry = gameView?.chemistry ?? 0;
 
+  const activeMarking: MarkingStyle = userClub.tactics.markingStyle ?? "heavy";
+  const activeFocus: AttackFocus = userClub.tactics.attackFocus ?? "center";
+  const pitchCond = getPitchConditionLabel(userClub.pitchCondition);
+
+  const reservesAll = squad.filter((p) => !starterSet.has(p.id));
+  const benchList = reservesAll.slice(0, 12);
+  const availableList = reservesAll.slice(12);
+
+  const starterPlayers = orderedStarterIds
+    .map((id) => playerById.get(id))
+    .filter((p): p is Player => p !== undefined);
+
+  const effectiveRoles = lineup?.roles ?? {
+    captainId: userClub.tactics.captainId,
+    freeKickTakerId: userClub.tactics.freeKickTakerId ?? null,
+    cornerTakerId: userClub.tactics.cornerTakerId ?? null,
+  };
+
   const clearSelection = () => {
     setSelectedSlotIndex(null);
     setSelectedReserveId(null);
+  };
+
+  const saveTactics = (next: {
+    formation?: TacticalFormation;
+    mentality?: TacticalMentality;
+    starterIds?: readonly string[];
+    markingStyle?: MarkingStyle;
+    attackFocus?: AttackFocus;
+  }) => {
+    void updateTactics(
+      next.formation ?? userClub.tactics.formation,
+      next.mentality ?? userClub.tactics.mentality,
+      next.starterIds ?? orderedStarterIds,
+      next.markingStyle ?? activeMarking,
+      next.attackFocus ?? activeFocus,
+    );
   };
 
   const applySwapOrReplace = (targetSlotIndex: number, sourcePlayerId: string) => {
@@ -122,7 +286,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     }
 
     clearSelection();
-    void updateTactics(userClub.tactics.formation, userClub.tactics.mentality, next);
+    saveTactics({ starterIds: next });
   };
 
   const handleSlotClick = (slot: SquadPitchSlotDto) => {
@@ -139,11 +303,8 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
       return;
     }
     const sourceId = orderedStarterIds[selectedSlotIndex];
-    if (sourceId) {
-      applySwapOrReplace(slot.index, sourceId);
-    } else {
-      setSelectedSlotIndex(slot.index);
-    }
+    if (sourceId) applySwapOrReplace(slot.index, sourceId);
+    else setSelectedSlotIndex(slot.index);
   };
 
   const handleReserveClick = (player: Player) => {
@@ -151,42 +312,16 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
       applySwapOrReplace(selectedSlotIndex, player.id);
       return;
     }
-    if (starterSet.has(player.id)) {
-      const idx = orderedStarterIds.indexOf(player.id);
-      setSelectedSlotIndex(idx === selectedSlotIndex ? null : idx);
-      setSelectedReserveId(null);
-      return;
-    }
     setSelectedReserveId(selectedReserveId === player.id ? null : player.id);
   };
 
   const toggleStarterTable = (playerId: string) => {
     let next = [...orderedStarterIds];
-    if (next.includes(playerId)) {
-      next = next.filter((id) => id !== playerId);
-    } else if (next.length < 11) {
-      next.push(playerId);
-    } else {
-      next[next.length - 1] = playerId;
-    }
+    if (next.includes(playerId)) next = next.filter((id) => id !== playerId);
+    else if (next.length < 11) next.push(playerId);
+    else next[next.length - 1] = playerId;
     clearSelection();
-    void updateTactics(userClub.tactics.formation, userClub.tactics.mentality, next);
-  };
-
-  const filteredSideList = squad.filter((p) => {
-    if (listScope === "bench" && starterSet.has(p.id)) return false;
-    if (sectorFilter !== "ALL" && getUiSector(p.primaryPosition) !== sectorFilter) return false;
-    return true;
-  });
-
-  const benchCount = squad.filter((p) => !starterSet.has(p.id)).length;
-  const starterPlayers = orderedStarterIds
-    .map((id) => playerById.get(id))
-    .filter((p): p is Player => p !== undefined);
-  const effectiveRoles = lineup?.roles ?? {
-    captainId: userClub.tactics.captainId,
-    freeKickTakerId: userClub.tactics.freeKickTakerId ?? null,
-    cornerTakerId: userClub.tactics.cornerTakerId ?? null,
+    saveTactics({ starterIds: next });
   };
 
   const buildRoleHint = (p: Player, role: "captain" | "fk" | "ck"): string => {
@@ -197,17 +332,12 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     }
     if (role === "fk") {
       const fin = p.attributes.kind === "outfield" ? p.attributes.shooting : 20;
-      const tag = p.playStyles.includes("dead_ball") ? " · Bola Parada" : "";
-      return `#${num} ${p.primaryPosition} · ${p.name} (FIN ${fin}${tag})`;
+      const tag = p.playStyles.includes("dead_ball") ? " · BP" : "";
+      return `#${num} ${p.primaryPosition} · ${p.name} (${fin}${tag})`;
     }
     const pas = p.attributes.kind === "outfield" ? p.attributes.passing : 20;
-    const tag =
-      p.playStyles.includes("dead_ball")
-        ? " · Bola Parada"
-        : p.playStyles.includes("playmaker")
-          ? " · Armador"
-          : "";
-    return `#${num} ${p.primaryPosition} · ${p.name} (PAS ${pas}${tag})`;
+    const tag = p.playStyles.includes("dead_ball") ? " · BP" : "";
+    return `#${num} ${p.primaryPosition} · ${p.name} (${pas}${tag})`;
   };
 
   const updateRoles = (next: {
@@ -228,70 +358,19 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top FIFA/PES Tactical Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <p className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
-              Formação
-            </p>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {FORMATIONS.map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => {
-                    clearSelection();
-                    void updateTactics(f, userClub.tactics.mentality, orderedStarterIds);
-                  }}
-                  className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${
-                    userClub.tactics.formation === f
-                      ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--text-secondary)]"
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
-              Postura
-            </p>
-            <div className="mt-1 flex gap-1">
-              {MENTALITIES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() =>
-                    void updateTactics(userClub.tactics.formation, m.id, orderedStarterIds)
-                  }
-                  className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition ${
-                    userClub.tactics.mentality === m.id
-                      ? "border-[var(--accent-secondary)] bg-[var(--accent-secondary)] text-slate-950"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] hover:border-[var(--text-secondary)]"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
+    <div className="space-y-3">
+      {/* Header matching Image 1: ESCALAÇÃO E TÁTICAS */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 shadow">
+        <div className="flex items-center gap-3">
+          <h2 className="text-base font-black uppercase tracking-wider text-[var(--text-primary)]">
+            Escalação e Táticas
+          </h2>
+          <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)]">
+            Química {chemistry}/100
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="text-right">
-            <p className="text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
-              Química
-            </p>
-            <p className="text-xl font-black leading-tight text-[var(--accent-primary)]">
-              {chemistry}/100
-            </p>
-          </div>
-
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -301,8 +380,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                 formation: userClub.tactics.formation,
               });
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-secondary)]/60 bg-[var(--accent-secondary)]/15 px-3 py-2 text-xs font-bold text-[var(--accent-secondary)] transition hover:bg-[var(--accent-secondary)]/25"
-            title="Escalar os melhores jogadores disponíveis para cada posição"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-secondary)]/60 bg-[var(--accent-secondary)]/15 px-3 py-1.5 text-xs font-bold text-[var(--accent-secondary)] hover:bg-[var(--accent-secondary)]/25"
           >
             <Sparkles className="h-3.5 w-3.5" />
             Auto-Escalar
@@ -311,7 +389,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
           <button
             type="button"
             onClick={() => setEditorTarget({ open: true, player: null })}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-2 text-xs font-bold text-slate-950 transition hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
           >
             <UserPlus className="h-3.5 w-3.5" />
             Criar Jogador
@@ -321,101 +399,36 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
             <button
               type="button"
               onClick={() => setViewMode("pitch")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold transition ${
                 viewMode === "pitch"
                   ? "bg-[var(--accent-primary)] text-slate-950"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              Campo &amp; Elenco
+              Campo
             </button>
             <button
               type="button"
               onClick={() => setViewMode("table")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 font-semibold transition ${
+              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 font-semibold transition ${
                 viewMode === "table"
                   ? "bg-[var(--accent-primary)] text-slate-950"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <List className="h-3.5 w-3.5" />
-              Tabela &amp; Contratos
+              Contratos
             </button>
           </div>
         </div>
       </div>
 
-      {/* Set-Piece Roles Bar (Captain, Free-Kick, Corner + Live Penalty note) */}
-      {starterPlayers.length > 0 && (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] font-black uppercase tracking-wider text-[var(--text-secondary)]">
-              Funções em Campo
-            </p>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
-              <Target className="h-3 w-3" />
-              Pênaltis: escolhido ao vivo na hora da cobrança durante a partida!
-            </span>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-3">
-            <div className="space-y-1">
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
-                <Shield className="h-3.5 w-3.5" />
-                Capitão (C)
-              </label>
-              <CustomSelect
-                value={effectiveRoles.captainId ?? ""}
-                onChange={(v) => updateRoles({ captainId: v || null })}
-                options={starterPlayers.map((p) => ({
-                  value: p.id,
-                  label: buildRoleHint(p, "captain"),
-                }))}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-300">
-                <Target className="h-3.5 w-3.5" />
-                Batedor de Falta (F)
-              </label>
-              <CustomSelect
-                value={effectiveRoles.freeKickTakerId ?? ""}
-                onChange={(v) => updateRoles({ freeKickTakerId: v || null })}
-                options={starterPlayers
-                  .filter((p) => p.primaryPosition !== "GOL")
-                  .map((p) => ({
-                    value: p.id,
-                    label: buildRoleHint(p, "fk"),
-                  }))}
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
-                <Flag className="h-3.5 w-3.5" />
-                Batedor de Escanteio (E)
-              </label>
-              <CustomSelect
-                value={effectiveRoles.cornerTakerId ?? ""}
-                onChange={(v) => updateRoles({ cornerTakerId: v || null })}
-                options={starterPlayers
-                  .filter((p) => p.primaryPosition !== "GOL")
-                  .map((p) => ({
-                    value: p.id,
-                    label: buildRoleHint(p, "ck"),
-                  }))}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main View: FIFA/PES Pitch + Interactive Bench OR Detailed Table */}
       {viewMode === "pitch" && lineup ? (
-        <div className="grid gap-4 xl:grid-cols-12">
-          <div className="xl:col-span-7">
+        <>
+          {/* Exact Image 1 3-Column Layout: Pitch | Bench + Available | Formação Sidebar */}
+          <div className="grid gap-3 xl:grid-cols-[minmax(350px,420px)_1fr_170px]">
+            {/* Left: Vertical Football Pitch */}
             <SquadPitchBoard
               club={userClub}
               lineup={lineup}
@@ -428,221 +441,329 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
               onDropIntoSlot={applySwapOrReplace}
               onClearSelection={clearSelection}
             />
-          </div>
 
-          {/* Right Panel: Bench & Full Squad Cards */}
-          <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow">
-            <div className="space-y-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-black">Banco &amp; Elenco</h3>
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    Clique ou arraste um reserva até o campo para substituir.
-                  </p>
+            {/* Center: Banco de reservas + Jogadores disponíveis + Funções em Campo */}
+            <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow">
+              {/* Banco de reservas */}
+              <div>
+                <div className="mb-2 flex items-center justify-between rounded bg-[var(--bg-elevated)] px-2.5 py-1">
+                  <span className="text-xs font-black text-[var(--text-primary)]">
+                    Banco de reservas ({benchList.length}/12)
+                  </span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">
+                    Arraste ou clique para escalar
+                  </span>
                 </div>
-                <span className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 font-mono text-xs font-bold">
-                  {starterSet.size}/11 titulares
-                </span>
+
+                {benchList.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                    Nenhum reserva no banco.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 2xl:grid-cols-6">
+                    {benchList.map((p) => (
+                      <ReserveJerseyTile
+                        key={p.id}
+                        club={userClub}
+                        player={p}
+                        shirtNumber={shirtNumbers[p.id] ?? "-"}
+                        currentDate={save.currentDate}
+                        isSelected={selectedReserveId === p.id}
+                        isSwapReady={selectedSlotIndex !== null}
+                        isRealistic={isRealistic}
+                        onClick={() => handleReserveClick(p)}
+                        onDoubleClick={() => setProfilePlayer(p)}
+                        onEdit={() => setEditorTarget({ open: true, player: p })}
+                        onRenew={() =>
+                          isRealistic
+                            ? setRenewPlayer(p)
+                            : void dispatchCommand({
+                                type: "renew_contract_classic",
+                                playerId: p.id,
+                              })
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setListScope("bench")}
-                    className={`rounded-md px-2.5 py-1 transition ${
-                      listScope === "bench"
-                        ? "bg-[var(--accent-primary)] text-slate-950"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    Reservas ({benchCount})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setListScope("all")}
-                    className={`rounded-md px-2.5 py-1 transition ${
-                      listScope === "all"
-                        ? "bg-[var(--accent-primary)] text-slate-950"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    Todos ({squad.length})
-                  </button>
+              {/* Jogadores disponíveis */}
+              {availableList.length > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between rounded bg-[var(--bg-elevated)] px-2.5 py-1">
+                    <span className="text-xs font-black text-[var(--text-primary)]">
+                      Jogadores disponíveis ({availableList.length})
+                    </span>
+                    <span className="text-[10px] text-[var(--text-secondary)]">
+                      Fora do banco
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 2xl:grid-cols-6">
+                    {availableList.map((p) => (
+                      <ReserveJerseyTile
+                        key={p.id}
+                        club={userClub}
+                        player={p}
+                        shirtNumber={shirtNumbers[p.id] ?? "-"}
+                        currentDate={save.currentDate}
+                        isSelected={selectedReserveId === p.id}
+                        isSwapReady={selectedSlotIndex !== null}
+                        isRealistic={isRealistic}
+                        onClick={() => handleReserveClick(p)}
+                        onDoubleClick={() => setProfilePlayer(p)}
+                        onEdit={() => setEditorTarget({ open: true, player: p })}
+                        onRenew={() =>
+                          isRealistic
+                            ? setRenewPlayer(p)
+                            : void dispatchCommand({
+                                type: "renew_contract_classic",
+                                playerId: p.id,
+                              })
+                        }
+                      />
+                    ))}
+                  </div>
                 </div>
+              )}
 
-                <div className="flex flex-wrap gap-1">
-                  {SECTOR_BUTTONS.map((sec) => (
+              {/* Compact Funções em Campo */}
+              {starterPlayers.length > 0 && (
+                <div className="mt-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-2.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-[var(--text-secondary)]">
+                      Funções em Campo
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-300">
+                      <Target className="h-2.5 w-2.5" />
+                      Pênalti: escolhido na hora durante a partida
+                    </span>
+                  </div>
+
+                  <div className="grid gap-2 md:grid-cols-3">
+                    <div className="space-y-0.5">
+                      <label className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
+                        <Shield className="h-3 w-3" />
+                        Capitão (C)
+                      </label>
+                      <CustomSelect
+                        value={effectiveRoles.captainId ?? ""}
+                        onChange={(v) => updateRoles({ captainId: v || null })}
+                        options={starterPlayers.map((p) => ({
+                          value: p.id,
+                          label: buildRoleHint(p, "captain"),
+                        }))}
+                      />
+                    </div>
+                    <div className="space-y-0.5">
+                      <label className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-300">
+                        <Target className="h-3 w-3" />
+                        Falta (F)
+                      </label>
+                      <CustomSelect
+                        value={effectiveRoles.freeKickTakerId ?? ""}
+                        onChange={(v) => updateRoles({ freeKickTakerId: v || null })}
+                        options={starterPlayers
+                          .filter((p) => p.primaryPosition !== "GOL")
+                          .map((p) => ({
+                            value: p.id,
+                            label: buildRoleHint(p, "fk"),
+                          }))}
+                      />
+                    </div>
+                    <div className="space-y-0.5">
+                      <label className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
+                        <Flag className="h-3 w-3" />
+                        Escanteio (E)
+                      </label>
+                      <CustomSelect
+                        value={effectiveRoles.cornerTakerId ?? ""}
+                        onChange={(v) => updateRoles({ cornerTakerId: v || null })}
+                        options={starterPlayers
+                          .filter((p) => p.primaryPosition !== "GOL")
+                          .map((p) => ({
+                            value: p.id,
+                            label: buildRoleHint(p, "ck"),
+                          }))}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right: Vertical Formação Sidebar (exact Image 1!) */}
+            <div className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow">
+              <p className="text-center text-xs font-black uppercase tracking-wider text-[var(--text-primary)]">
+                Formação
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {FORMATIONS.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => {
+                      clearSelection();
+                      saveTactics({ formation: f });
+                    }}
+                    className={`w-full rounded-md border py-2 text-center font-mono text-xs font-black transition ${
+                      userClub.tactics.formation === f
+                        ? "border-sky-400 bg-sky-500 text-slate-950 shadow"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-sky-400/60"
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-auto grid grid-cols-2 gap-1 border-t border-[var(--border-subtle)] pt-2 text-center">
+                {[
+                  { label: "GER", val: lineup.ratings.overall },
+                  { label: "ATA", val: lineup.ratings.attack },
+                  { label: "MEI", val: lineup.ratings.midfield },
+                  { label: "DEF", val: lineup.ratings.defense },
+                ].map((r) => (
+                  <div
+                    key={r.label}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1"
+                  >
+                    <p className="text-[8px] font-bold text-[var(--text-secondary)]">{r.label}</p>
+                    <p className="font-mono text-xs font-black text-[var(--accent-primary)]">
+                      {r.val}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Tactical Bar (exact Image 1!) */}
+          <div className="grid gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow lg:grid-cols-[290px_1fr_170px] lg:items-center">
+            {/* Left: Adversário + Gramado + Camisas */}
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <ClubJerseyGraphic club={userClub} isGoalkeeper={false} size={34} />
+                {nextOpponent && (
+                  <ClubJerseyGraphic club={nextOpponent} isGoalkeeper={false} size={34} />
+                )}
+              </div>
+              <div className="min-w-0 text-xs">
+                <p className="text-[10px] text-[var(--text-secondary)]">Adversário:</p>
+                {nextOpponent ? (
+                  <div className="flex items-center gap-1.5">
+                    <ClubBadge
+                      assetKey={nextOpponent.assetKey}
+                      name={nextOpponent.name}
+                      primaryColor={nextOpponent.primaryColor}
+                      secondaryColor={nextOpponent.secondaryColor}
+                      size={18}
+                    />
+                    <span className="truncate font-bold">{nextOpponent.name}</span>
+                  </div>
+                ) : (
+                  <span className="font-semibold text-[var(--text-secondary)]">A definir</span>
+                )}
+                <p className="mt-0.5 text-[10px] text-[var(--text-secondary)]">
+                  Gramado: <strong className={pitchCond.cls}>{pitchCond.label}</strong> ({userClub.pitchCondition}%)
+                </p>
+              </div>
+            </div>
+
+            {/* Center: Estilo de jogo / Marcação / Concentrar ataques */}
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <p className="mb-1 text-[10px] font-bold text-[var(--text-secondary)]">
+                  Estilo de jogo
+                </p>
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
+                  {PLAYING_STYLES.map((st) => (
                     <button
-                      key={sec.id}
+                      key={st.id}
                       type="button"
-                      onClick={() => setSectorFilter(sec.id)}
-                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
-                        sectorFilter === sec.id
-                          ? "border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[var(--accent-secondary)]"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      onClick={() => saveTactics({ mentality: st.id })}
+                      className={`rounded border px-1.5 py-1.5 text-[10px] font-bold leading-tight transition ${
+                        userClub.tactics.mentality === st.id
+                          ? "border-sky-400 bg-sky-400 text-slate-950"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
                       }`}
                     >
-                      {sec.label}
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-1 text-[10px] font-bold text-[var(--text-secondary)]">
+                  Marcação
+                </p>
+                <div className="grid grid-cols-3 gap-1">
+                  {MARKING_OPTIONS.map((mk) => (
+                    <button
+                      key={mk.id}
+                      type="button"
+                      onClick={() => saveTactics({ markingStyle: mk.id })}
+                      className={`rounded border px-1.5 py-1.5 text-[10px] font-bold leading-tight transition ${
+                        activeMarking === mk.id
+                          ? "border-sky-400 bg-sky-400 text-slate-950"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
+                      }`}
+                    >
+                      {mk.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-1 text-[10px] font-bold text-[var(--text-secondary)]">
+                  Concentrar ataques
+                </p>
+                <div className="grid grid-cols-2 gap-1">
+                  {ATTACK_FOCUS_OPTIONS.map((af) => (
+                    <button
+                      key={af.id}
+                      type="button"
+                      onClick={() => saveTactics({ attackFocus: af.id })}
+                      className={`rounded border px-1.5 py-1.5 text-[10px] font-bold leading-tight transition ${
+                        activeFocus === af.id
+                          ? "border-sky-400 bg-sky-400 text-slate-950"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
+                      }`}
+                    >
+                      {af.label}
                     </button>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="max-h-[600px] flex-1 space-y-2 overflow-y-auto p-3">
-              {filteredSideList.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-elevated)]/30 px-4 py-10 text-center text-xs text-[var(--text-secondary)]">
-                  Nenhum jogador encontrado nesse filtro.
-                </div>
-              ) : (
-                filteredSideList.map((p) => {
-                  const isStarter = starterSet.has(p.id);
-                  const isSelected = selectedReserveId === p.id;
-                  const shirtNum = shirtNumbers[p.id] ?? "-";
-                  const isInjured = Boolean(p.injuredUntil && p.injuredUntil > save.currentDate);
-                  const isSuspended = p.suspendedMatches > 0;
-                  const isSwapReady = selectedSlotIndex !== null && !isStarter;
-                  const staminaColor =
-                    p.stamina >= 68
-                      ? "bg-emerald-400"
-                      : p.stamina >= 45
-                        ? "bg-amber-400"
-                        : "bg-rose-400";
-
-                  return (
-                    <div
-                      key={p.id}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("text/plain", p.id);
-                        e.dataTransfer.effectAllowed = "move";
-                      }}
-                      onClick={() => handleReserveClick(p)}
-                      className={`group flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border p-2.5 transition ${
-                        isSelected
-                          ? "border-amber-400 bg-amber-500/15 ring-1 ring-amber-400/50"
-                          : isSwapReady
-                            ? "border-emerald-400/50 bg-emerald-500/10 hover:border-emerald-400 hover:bg-emerald-500/20"
-                            : isStarter
-                              ? "border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/10"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 hover:border-[var(--accent-primary)]/60"
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                        {/* Mini Club Jersey + Shirt Number */}
-                        <div className="relative flex h-10 w-10 shrink-0 items-center justify-center">
-                          <ClubJerseyGraphic
-                            club={userClub}
-                            isGoalkeeper={p.primaryPosition === "GOL"}
-                            size={38}
-                          />
-                          <span className="pointer-events-none absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded border border-white/50 bg-slate-950/90 px-1 py-px font-mono text-[9px] font-black leading-none text-white">
-                            {shirtNum}
-                          </span>
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`shrink-0 rounded border px-1.5 py-px text-[9px] font-bold ${getPositionBadgeClass(p.primaryPosition)}`}
-                            >
-                              {p.primaryPosition}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setProfilePlayer(p);
-                              }}
-                              className="truncate text-left text-xs font-bold hover:text-[var(--accent-primary)] hover:underline"
-                            >
-                              {p.name}
-                            </button>
-                            {isStarter && (
-                              <span className="shrink-0 rounded bg-[var(--accent-primary)] px-1 py-px text-[8px] font-black uppercase text-slate-950">
-                                Titular
-                              </span>
-                            )}
-                            {isInjured && (
-                              <span className="shrink-0 text-[10px] font-black text-rose-400" title="Lesionado">
-                                ✚
-                              </span>
-                            )}
-                            {isSuspended && (
-                              <span className="shrink-0 rounded bg-rose-600 px-1 text-[8px] font-black text-white" title="Suspenso">
-                                S
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-[var(--text-secondary)]">
-                            <span>{p.age}a</span>
-                            <span>POT <strong className="text-[var(--text-primary)]">{p.potential}</strong></span>
-                            <div className="flex items-center gap-1">
-                              <div className="h-1.5 w-12 overflow-hidden rounded-full bg-[var(--bg-surface)]">
-                                <div
-                                  className={`h-full ${staminaColor}`}
-                                  style={{ width: `${p.stamina}%` }}
-                                />
-                              </div>
-                              <span>{p.stamina}%</span>
-                            </div>
-                            <span>Moral {p.morale}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-2">
-                        <div className="text-right">
-                          <span className="block font-mono text-sm font-black leading-none text-[var(--text-primary)]">
-                            {p.overall}
-                          </span>
-                          <span className="text-[8px] font-bold uppercase text-[var(--text-secondary)]">
-                            OVR
-                          </span>
-                        </div>
-
-                        {isSwapReady && (
-                          <ArrowLeftRight className="h-4 w-4 text-emerald-400" />
-                        )}
-
-                        <div
-                          className="flex flex-col gap-1"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => setEditorTarget({ open: true, player: p })}
-                            title="Editar jogador"
-                            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 text-[var(--text-secondary)] hover:border-[var(--accent-secondary)] hover:text-[var(--text-primary)]"
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              isRealistic
-                                ? setRenewPlayer(p)
-                                : void dispatchCommand({
-                                    type: "renew_contract_classic",
-                                    playerId: p.id,
-                                  })
-                            }
-                            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[9px] font-bold hover:border-[var(--accent-primary)]"
-                            title={isRealistic ? "Renovar contrato" : "Renovar +3 anos"}
-                          >
-                            Ren.
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
+            {/* Right: Quick Action Buttons */}
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("table")}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11px] font-bold hover:border-[var(--accent-primary)]"
+              >
+                Tabela &amp; Contratos
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearSelection();
+                  void dispatchCommand({
+                    type: "auto_pick_lineup",
+                    formation: userClub.tactics.formation,
+                  });
+                }}
+                className="rounded-lg bg-sky-400 py-1.5 text-[11px] font-black text-slate-950 hover:bg-sky-300"
+              >
+                Escalar Melhor XI
+              </button>
             </div>
           </div>
-        </div>
+        </>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
           <table className="w-full text-left text-xs">

@@ -142,9 +142,9 @@ function makeSave(club: Club, players: Player[]): GameSave {
 }
 
 describe("FIFA/PES Tactical Lineup Service", () => {
-  it("defines 11 well-spaced unique slots with GK at slot 0 for all 6 formations", () => {
+  it("defines 11 well-spaced unique slots with GK at slot 0 for all 9 formations", () => {
     const formations = Object.keys(FORMATION_SLOTS) as TacticalFormation[];
-    expect(formations).toHaveLength(6);
+    expect(formations).toHaveLength(9);
 
     for (const f of formations) {
       const slots = FORMATION_SLOTS[f];

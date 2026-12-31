@@ -19,7 +19,12 @@ import {
   resolvePenaltyShootout,
 } from "@/domain/services/knockout-engine";
 import { addDays, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
-import type { TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+import type {
+  AttackFocus,
+  MarkingStyle,
+  TacticalFormation,
+  TacticalMentality,
+} from "@/domain/types/enums";
 
 export interface LiveSubInput {
   readonly playerId: string;
@@ -83,10 +88,15 @@ export function commitLiveMatch(
   existingUnlockedMap: ReadonlyMap<string, string> = new Map(),
   overrideFormation?: TacticalFormation,
   livePenalties?: readonly LivePenaltyDecisionDto[],
+  overrideMarkingStyle?: MarkingStyle,
+  overrideAttackFocus?: AttackFocus,
 ): CommitLiveMatchResult {
   let nextSave = liveMatch.simulatedRoundSave;
 
-  if ((overrideMentality || overrideFormation) && nextSave.userClubId) {
+  if (
+    (overrideMentality || overrideFormation || overrideMarkingStyle || overrideAttackFocus) &&
+    nextSave.userClubId
+  ) {
     const clubs = nextSave.world.clubs.map((c) =>
       c.id === nextSave.userClubId
         ? {
@@ -95,6 +105,8 @@ export function commitLiveMatch(
               ...c.tactics,
               mentality: overrideMentality ?? c.tactics.mentality,
               formation: overrideFormation ?? c.tactics.formation,
+              markingStyle: overrideMarkingStyle ?? c.tactics.markingStyle,
+              attackFocus: overrideAttackFocus ?? c.tactics.attackFocus,
             },
           }
         : c,

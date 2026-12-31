@@ -1,8 +1,15 @@
-import type { TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+import type {
+  AttackFocus,
+  MarkingStyle,
+  TacticalFormation,
+  TacticalMentality,
+} from "@/domain/types/enums";
 
 export interface ClubTactics {
   readonly formation: TacticalFormation;
   readonly mentality: TacticalMentality;
+  readonly markingStyle?: MarkingStyle;
+  readonly attackFocus?: AttackFocus;
   readonly starterIds: readonly string[];
   readonly captainId: string | null;
   readonly freeKickTakerId?: string | null;

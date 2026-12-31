@@ -17,6 +17,8 @@ import type { MatchEvent } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
 import {
   WEATHER_LABELS_PT,
+  type AttackFocus,
+  type MarkingStyle,
   type TacticalFormation,
   type TacticalMentality,
 } from "@/domain/types/enums";
@@ -85,6 +87,8 @@ export function MatchLiveModal() {
   const [muted, setMuted] = useState(false);
   const [formation, setFormation] = useState<TacticalFormation>("4-4-2");
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
+  const [markingStyle, setMarkingStyle] = useState<MarkingStyle>("heavy");
+  const [attackFocus, setAttackFocus] = useState<AttackFocus>("center");
   const [halftimePaused, setHalftimePaused] = useState(false);
   const [showTacticsPanel, setShowTacticsPanel] = useState(false);
   const [activeVarCeremony, setActiveVarCeremony] = useState<VarCeremonyData | null>(null);
@@ -126,6 +130,8 @@ export function MatchLiveModal() {
     const uClub = liveMatch.isUserHome ? liveMatch.homeClub : liveMatch.awayClub;
     setFormation(uClub.tactics.formation);
     setMentality(uClub.tactics.mentality);
+    setMarkingStyle(uClub.tactics.markingStyle ?? "heavy");
+    setAttackFocus(uClub.tactics.attackFocus ?? "center");
     setLiveUserStarters(
       resolveClubStarters(
         activeSave.world.players,
@@ -397,7 +403,7 @@ export function MatchLiveModal() {
     return resolveClubStarters(
       activeSave.world.players,
       oppClub.id,
-      oppClub.tactics.starterIds,
+      liveMatch.opponentLineup?.orderedStarterIds ?? oppClub.tactics.starterIds,
     );
   }, [liveMatch, activeSave]);
 
@@ -595,7 +601,11 @@ export function MatchLiveModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
+      <div
+        className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl transition-all duration-200 ${
+          showTacticsPanel ? "max-w-[96vw] xl:max-w-[1440px]" : "max-w-6xl"
+        }`}
+      >
         {/* Scoreboard */}
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
@@ -716,11 +726,14 @@ export function MatchLiveModal() {
               onChange={(v) => handleFormationChange(v as TacticalFormation)}
               className="w-24"
               options={[
+                { value: "5-4-1", label: "5-4-1" },
+                { value: "5-3-2", label: "5-3-2" },
+                { value: "4-5-1", label: "4-5-1" },
                 { value: "4-4-2", label: "4-4-2" },
                 { value: "4-3-3", label: "4-3-3" },
                 { value: "3-5-2", label: "3-5-2" },
+                { value: "3-4-3", label: "3-4-3" },
                 { value: "4-2-3-1", label: "4-2-3-1" },
-                { value: "5-3-2", label: "5-3-2" },
                 { value: "4-1-4-1", label: "4-1-4-1" },
               ]}
             />
@@ -781,30 +794,58 @@ export function MatchLiveModal() {
             </div>
           )}
 
-          {/* Full Interactive Tactics & Substitution Panel */}
+          {/* Full Interactive Tactics & Substitution Panel (Dual-Pitch Brasfoot Layout!) */}
           {showTacticsPanel && (() => {
             const userClubObj = liveMatch.isUserHome ? liveMatch.homeClub : liveMatch.awayClub;
+            const oppClubObj = liveMatch.isUserHome ? liveMatch.awayClub : liveMatch.homeClub;
             const shirtNumbers = liveMatch.userLineup?.shirtNumbersByPlayerId ?? {};
+            const oppShirtNumbers = liveMatch.opponentLineup?.shirtNumbersByPlayerId ?? {};
             const roles = liveMatch.userLineup?.roles ?? {
               captainId: userClubObj.tactics.captainId,
               freeKickTakerId: userClubObj.tactics.freeKickTakerId ?? null,
               cornerTakerId: userClubObj.tactics.cornerTakerId ?? null,
             };
+            const oppRoles = liveMatch.opponentLineup?.roles ?? {
+              captainId: oppClubObj.tactics.captainId,
+              freeKickTakerId: oppClubObj.tactics.freeKickTakerId ?? null,
+              cornerTakerId: oppClubObj.tactics.cornerTakerId ?? null,
+            };
 
             return (
               <MatchTacticsPanel
                 userClub={userClubObj}
+                opponentClub={oppClubObj}
+                homeClub={liveMatch.homeClub}
+                awayClub={liveMatch.awayClub}
+                currentHomeGoals={currentHomeGoals}
+                currentAwayGoals={currentAwayGoals}
+                isUserHome={liveMatch.isUserHome}
+                stadiumName={liveMatch.homeClub.stadiumName}
+                attendance={liveMatch.attendance ?? 0}
+                gateRevenue={liveMatch.gateRevenue ?? 0}
+                homePossession={liveMatch.homePossession}
+                homeShots={liveMatch.homeShots}
+                awayShots={liveMatch.awayShots}
+                homeXg={liveMatch.homeXg}
+                awayXg={liveMatch.awayXg}
                 currentDate={activeSave.currentDate}
                 formation={formation}
                 mentality={mentality}
+                markingStyle={markingStyle}
+                attackFocus={attackFocus}
                 onFormationChange={handleFormationChange}
                 onMentalityChange={handleMentalityChange}
+                onMarkingStyleChange={setMarkingStyle}
+                onAttackFocusChange={setAttackFocus}
                 onPitchPlayers={liveUserStarters}
+                opponentStarters={oppStarters}
                 benchPlayers={bench}
                 shirtNumbersByPlayerId={shirtNumbers}
+                opponentShirtNumbersByPlayerId={oppShirtNumbers}
                 roles={roles}
+                opponentRoles={oppRoles}
                 formationLayouts={liveMatch.formationLayouts}
-                events={liveMatch.events}
+                events={visibleEvents}
                 minute={minute}
                 subsUsed={subsUsed}
                 isHalftime={halftimePaused}
@@ -963,6 +1004,8 @@ export function MatchLiveModal() {
                 })),
                 formation,
                 resolvedPenalties,
+                markingStyle,
+                attackFocus,
               )
             }
             className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"

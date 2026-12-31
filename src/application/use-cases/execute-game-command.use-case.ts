@@ -132,6 +132,8 @@ export function executeGameCommand(
             ...c.tactics,
             formation: command.formation,
             mentality: command.mentality,
+            markingStyle: command.markingStyle ?? c.tactics.markingStyle,
+            attackFocus: command.attackFocus ?? c.tactics.attackFocus,
             starterIds: nextStarterIds,
             slotOrdered,
           },

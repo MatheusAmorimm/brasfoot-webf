@@ -9,7 +9,13 @@ import type {
 import type { Achievement } from "@/domain/entities/award";
 import type { Player, PlayerAttributes } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import type { Position, TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+import type {
+  AttackFocus,
+  MarkingStyle,
+  Position,
+  TacticalFormation,
+  TacticalMentality,
+} from "@/domain/types/enums";
 
 export interface GameViewResponseDto {
   readonly view: GameDerivedViewDto;
@@ -179,11 +185,15 @@ export async function commitLiveMatchApi(
   unlockedEntries: ReadonlyArray<readonly [string, string]>,
   overrideFormation?: TacticalFormation,
   livePenalties?: readonly LivePenaltyDecisionDto[],
+  overrideMarkingStyle?: MarkingStyle,
+  overrideAttackFocus?: AttackFocus,
 ): Promise<CommitMatchResponseDto> {
   const res = await postJsonCompressed("/api/game/match/commit", {
     liveMatch,
     overrideMentality,
     overrideFormation,
+    overrideMarkingStyle,
+    overrideAttackFocus,
     liveSubs,
     livePenalties,
     unlockedEntries,

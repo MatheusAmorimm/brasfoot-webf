@@ -14,7 +14,9 @@ import {
 import type { Achievement } from "@/domain/entities/award";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
 import type {
+  AttackFocus,
   GameMode,
+  MarkingStyle,
   TacticalFormation,
   TacticalMentality,
   ThemeId,
@@ -280,6 +282,8 @@ interface GameStoreState {
     }>,
     overrideFormation?: TacticalFormation,
     livePenalties?: readonly LivePenaltyDecisionDto[],
+    overrideMarkingStyle?: MarkingStyle,
+    overrideAttackFocus?: AttackFocus,
   ) => Promise<void>;
 
   addOverride: (override: TransferOverride) => Promise<void>;
@@ -290,6 +294,8 @@ interface GameStoreState {
     formation: TacticalFormation,
     mentality: TacticalMentality,
     starterIds: readonly string[],
+    markingStyle?: MarkingStyle,
+    attackFocus?: AttackFocus,
   ) => Promise<void>;
 }
 
@@ -755,8 +761,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  updateTactics: async (formation, mentality, starterIds) => {
-    await get().dispatchCommand({ type: "update_tactics", formation, mentality, starterIds });
+  updateTactics: async (formation, mentality, starterIds, markingStyle, attackFocus) => {
+    await get().dispatchCommand({
+      type: "update_tactics",
+      formation,
+      mentality,
+      starterIds,
+      markingStyle,
+      attackFocus,
+    });
   },
 
   prepareNextMatch: async () => {
@@ -790,6 +803,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     liveSubs,
     overrideFormation,
     livePenalties,
+    overrideMarkingStyle,
+    overrideAttackFocus,
   ) => {
     const { liveMatch, unlockedAchievements, authUser } = get();
     if (!liveMatch) return;
@@ -801,6 +816,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         toUnlockedEntries(unlockedAchievements),
         overrideFormation,
         livePenalties,
+        overrideMarkingStyle,
+        overrideAttackFocus,
       );
       await saveActiveSave(authUser, res.save);
       const saves = await listActiveSaveSummaries(authUser);

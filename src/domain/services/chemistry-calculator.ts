@@ -4,11 +4,14 @@ import { clamp } from "@/domain/services/seeded-rng";
 import type { Position, TacticalFormation } from "@/domain/types/enums";
 
 export const FORMATION_SLOTS: Record<TacticalFormation, readonly Position[]> = {
+  "5-4-1": ["GOL", "ALA", "ZAG", "ZAG", "ZAG", "ALA", "MD", "MC", "MC", "ME", "ATA"],
+  "5-3-2": ["GOL", "ALA", "ZAG", "ZAG", "ZAG", "ALA", "VOL", "MC", "MC", "SA", "ATA"],
+  "4-5-1": ["GOL", "LD", "ZAG", "ZAG", "LE", "MD", "VOL", "MC", "MEI", "ME", "ATA"],
   "4-4-2": ["GOL", "LD", "ZAG", "ZAG", "LE", "MD", "MC", "MC", "ME", "SA", "ATA"],
   "4-3-3": ["GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "MC", "MEI", "PD", "ATA", "PE"],
   "3-5-2": ["GOL", "ZAG", "ZAG", "ZAG", "ALA", "VOL", "MC", "MEI", "ALA", "SA", "ATA"],
+  "3-4-3": ["GOL", "ZAG", "ZAG", "ZAG", "MD", "VOL", "MC", "ME", "PD", "ATA", "PE"],
   "4-2-3-1": ["GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "VOL", "MD", "MEI", "ME", "ATA"],
-  "5-3-2": ["GOL", "ALA", "ZAG", "ZAG", "ZAG", "ALA", "VOL", "MC", "MC", "SA", "ATA"],
   "4-1-4-1": ["GOL", "LD", "ZAG", "ZAG", "LE", "VOL", "MD", "MC", "MC", "ME", "ATA"],
 };
 

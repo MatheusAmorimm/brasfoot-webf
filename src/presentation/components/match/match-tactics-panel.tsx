@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowLeftRight, CheckCircle2, Play, Shield } from "lucide-react";
+import { Banknote, CheckCircle2, MapPin, Play, Users } from "lucide-react";
 import type {
   FormationSlotTemplateDto,
   SquadLineupViewDto,
@@ -12,15 +12,20 @@ import type { Club } from "@/domain/entities/club";
 import type { MatchEvent } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
 import type {
+  AttackFocus,
+  MarkingStyle,
   Position,
   TacticalFormation,
   TacticalMentality,
 } from "@/domain/types/enums";
+import { ClubBadge } from "@/presentation/components/club-badge";
 import {
   ClubJerseyGraphic,
+  getShortPlayerName,
   type LivePlayerPitchStatus,
 } from "@/presentation/components/game/player-jersey-token";
 import { SquadPitchBoard } from "@/presentation/components/game/squad-pitch-board";
+import { formatMoney } from "@/presentation/lib/format";
 
 export interface LiveSubRecord {
   readonly playerId: string;
@@ -32,15 +37,36 @@ export interface LiveSubRecord {
 
 interface MatchTacticsPanelProps {
   readonly userClub: Club;
+  readonly opponentClub: Club;
+  readonly homeClub: Club;
+  readonly awayClub: Club;
+  readonly currentHomeGoals: number;
+  readonly currentAwayGoals: number;
+  readonly isUserHome: boolean;
+  readonly stadiumName: string;
+  readonly attendance: number;
+  readonly gateRevenue: number;
+  readonly homePossession: number;
+  readonly homeShots: number;
+  readonly awayShots: number;
+  readonly homeXg: number;
+  readonly awayXg: number;
   readonly currentDate: string;
   readonly formation: TacticalFormation;
   readonly mentality: TacticalMentality;
+  readonly markingStyle: MarkingStyle;
+  readonly attackFocus: AttackFocus;
   readonly onFormationChange: (f: TacticalFormation) => void;
   readonly onMentalityChange: (m: TacticalMentality) => void;
+  readonly onMarkingStyleChange: (mk: MarkingStyle) => void;
+  readonly onAttackFocusChange: (af: AttackFocus) => void;
   readonly onPitchPlayers: readonly Player[];
+  readonly opponentStarters: readonly Player[];
   readonly benchPlayers: readonly Player[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
+  readonly opponentShirtNumbersByPlayerId: Readonly<Record<string, number>>;
   readonly roles: SquadRolesDto;
+  readonly opponentRoles: SquadRolesDto;
   readonly formationLayouts?: Readonly<
     Record<TacticalFormation, readonly FormationSlotTemplateDto[]>
   >;
@@ -55,31 +81,52 @@ interface MatchTacticsPanelProps {
 }
 
 const FORMATIONS: readonly TacticalFormation[] = [
+  "5-4-1",
+  "5-3-2",
+  "4-5-1",
   "4-4-2",
   "4-3-3",
   "3-5-2",
+  "3-4-3",
   "4-2-3-1",
-  "5-3-2",
   "4-1-4-1",
 ];
 
-const MENTALITIES: ReadonlyArray<{ id: TacticalMentality; label: string }> = [
-  { id: "defensive", label: "Defensiva" },
-  { id: "balanced", label: "Equilibrada" },
-  { id: "attacking", label: "Ofensiva" },
+const PLAYING_STYLES: ReadonlyArray<{ id: TacticalMentality; label: string }> = [
+  { id: "balanced", label: "Equilibrado" },
+  { id: "attacking", label: "Ataque total" },
+  { id: "defensive", label: "Contra-ataque" },
 ];
 
-type SectorFilter = "ALL" | "GK" | "DEF" | "MID" | "ATT";
-
-const SECTOR_BUTTONS: ReadonlyArray<{ id: SectorFilter; label: string }> = [
-  { id: "ALL", label: "Todos" },
-  { id: "GK", label: "GOL" },
-  { id: "DEF", label: "DEF" },
-  { id: "MID", label: "MEI" },
-  { id: "ATT", label: "ATA" },
+const MARKING_OPTIONS: ReadonlyArray<{ id: MarkingStyle; label: string }> = [
+  { id: "light", label: "Leve" },
+  { id: "heavy", label: "Pesada" },
+  { id: "very_heavy", label: "Muito pesada" },
 ];
 
-function getUiSector(pos: Position): Exclude<SectorFilter, "ALL"> {
+const ATTACK_FOCUS_OPTIONS: ReadonlyArray<{ id: AttackFocus; label: string }> = [
+  { id: "center", label: "Pelo meio" },
+  { id: "wings", label: "Pelas laterais" },
+];
+
+const STYLE_LABELS: Readonly<Record<TacticalMentality, string>> = {
+  balanced: "Equilibrado",
+  attacking: "Ataque total",
+  defensive: "Contra-ataque",
+};
+
+const MARKING_LABELS: Readonly<Record<MarkingStyle, string>> = {
+  light: "Leve",
+  heavy: "Pesada",
+  very_heavy: "Muito pesada",
+};
+
+const FOCUS_LABELS: Readonly<Record<AttackFocus, string>> = {
+  center: "Pelo meio",
+  wings: "Pelas laterais",
+};
+
+function getUiSector(pos: Position): "GK" | "DEF" | "MID" | "ATT" {
   if (pos === "GOL") return "GK";
   if (pos === "ZAG" || pos === "LD" || pos === "LE" || pos === "ALA") return "DEF";
   if (pos === "PD" || pos === "PE" || pos === "SA" || pos === "ATA") return "ATT";
@@ -124,17 +171,123 @@ const FALLBACK_SLOTS: readonly FormationSlotTemplateDto[] = [
   { index: 10, roleLabel: "PD", preferredPositions: ["PD", "MD", "SA"], sector: "ATT", xPercent: 82, yPercent: 24, defaultNumber: 7 },
 ];
 
+function buildLiveStatusMap(
+  players: readonly Player[],
+  events: readonly MatchEvent[],
+  minute: number,
+  subsUsed: readonly LiveSubRecord[],
+): Record<string, LivePlayerPitchStatus> {
+  const subInMap = new Map(subsUsed.map((s) => [s.playerId, s.minute]));
+  const statusMap: Record<string, LivePlayerPitchStatus> = {};
+
+  for (const p of players) {
+    let yellow = false;
+    let red = false;
+    let injured = false;
+    let goals = 0;
+    for (const ev of events) {
+      if (ev.minute > minute || ev.playerId !== p.id) continue;
+      if (ev.type === "yellow_card") yellow = true;
+      else if (ev.type === "red_card") red = true;
+      else if (ev.type === "injury") injured = true;
+      else if (ev.type === "goal") goals += 1;
+    }
+    const subInMinute = subInMap.get(p.id);
+    const elapsed = subInMinute !== undefined ? Math.max(0, minute - subInMinute) : minute;
+    const drain = Math.round((elapsed / 90) * 34);
+    statusMap[p.id] = {
+      liveStamina: Math.max(18, Math.min(100, p.stamina - drain)),
+      yellow,
+      red,
+      injured,
+      goals,
+      subInMinute,
+    };
+  }
+  return statusMap;
+}
+
+function buildLineupDto(
+  formation: TacticalFormation,
+  templateSlots: readonly FormationSlotTemplateDto[],
+  players: readonly Player[],
+  shirtNumbers: Readonly<Record<string, number>>,
+  roles: SquadRolesDto,
+): SquadLineupViewDto {
+  const slots: SquadPitchSlotDto[] = templateSlots.map((tpl, idx) => {
+    const player = players[idx] ?? null;
+    return {
+      index: tpl.index,
+      roleLabel: tpl.roleLabel,
+      sector: tpl.sector,
+      xPercent: tpl.xPercent,
+      yPercent: tpl.yPercent,
+      playerId: player?.id ?? null,
+      shirtNumber: (player ? shirtNumbers[player.id] : undefined) ?? tpl.defaultNumber,
+      fit: player ? getDisplayFit(player, tpl) : "out_of_position",
+    };
+  });
+
+  const avg = (list: readonly Player[]) =>
+    list.length === 0 ? 0 : Math.round(list.reduce((s, p) => s + p.overall, 0) / list.length);
+  const att: Player[] = [];
+  const mid: Player[] = [];
+  const def: Player[] = [];
+  slots.forEach((s, idx) => {
+    const p = players[idx];
+    if (!p) return;
+    if (s.sector === "ATT") att.push(p);
+    else if (s.sector === "MID") mid.push(p);
+    else def.push(p);
+  });
+
+  return {
+    formation,
+    slots,
+    orderedStarterIds: players.map((p) => p.id),
+    shirtNumbersByPlayerId: shirtNumbers,
+    ratings: {
+      overall: avg(players),
+      attack: avg(att),
+      midfield: avg(mid),
+      defense: avg(def),
+    },
+    roles,
+  };
+}
+
 export function MatchTacticsPanel({
   userClub,
+  opponentClub,
+  homeClub,
+  awayClub,
+  currentHomeGoals,
+  currentAwayGoals,
+  isUserHome,
+  stadiumName,
+  attendance,
+  gateRevenue,
+  homePossession,
+  homeShots,
+  awayShots,
+  homeXg,
+  awayXg,
   currentDate,
   formation,
   mentality,
+  markingStyle,
+  attackFocus,
   onFormationChange,
   onMentalityChange,
+  onMarkingStyleChange,
+  onAttackFocusChange,
   onPitchPlayers,
+  opponentStarters,
   benchPlayers,
   shirtNumbersByPlayerId,
+  opponentShirtNumbersByPlayerId,
   roles,
+  opponentRoles,
   formationLayouts,
   events,
   minute,
@@ -147,97 +300,81 @@ export function MatchTacticsPanel({
 }: MatchTacticsPanelProps) {
   const [selectedSlotIndex, setSelectedSlotIndex] = useState<number | null>(null);
   const [selectedReserveId, setSelectedReserveId] = useState<string | null>(null);
-  const [sectorFilter, setSectorFilter] = useState<SectorFilter>("ALL");
 
   const subsRemaining = Math.max(0, maxSubs - subsUsed.length);
-  const templateSlots = formationLayouts?.[formation] ?? FALLBACK_SLOTS;
+  const userTemplate = formationLayouts?.[formation] ?? FALLBACK_SLOTS;
+  const oppTemplate = formationLayouts?.[opponentClub.tactics.formation] ?? FALLBACK_SLOTS;
 
-  const allPlayersMap = useMemo(() => {
+  const userPlayersMap = useMemo(() => {
     const map = new Map<string, Player>();
     for (const p of onPitchPlayers) map.set(p.id, p);
     for (const p of benchPlayers) map.set(p.id, p);
     return map;
   }, [onPitchPlayers, benchPlayers]);
 
-  const liveStatusByPlayerId = useMemo(() => {
-    const subInMap = new Map(subsUsed.map((s) => [s.playerId, s.minute]));
-    const statusMap: Record<string, LivePlayerPitchStatus> = {};
+  const oppPlayersMap = useMemo(
+    () => new Map(opponentStarters.map((p) => [p.id, p])),
+    [opponentStarters],
+  );
 
-    for (const p of onPitchPlayers) {
-      let yellow = false;
-      let red = false;
-      let injured = false;
-      let goals = 0;
-      for (const ev of events) {
-        if (ev.minute > minute || ev.playerId !== p.id) continue;
-        if (ev.type === "yellow_card") yellow = true;
-        else if (ev.type === "red_card") red = true;
-        else if (ev.type === "injury") injured = true;
-        else if (ev.type === "goal") goals += 1;
-      }
-      const subInMinute = subInMap.get(p.id);
-      const elapsed = subInMinute !== undefined ? Math.max(0, minute - subInMinute) : minute;
-      const drain = Math.round((elapsed / 90) * 34);
-      statusMap[p.id] = {
-        liveStamina: Math.max(18, Math.min(100, p.stamina - drain)),
-        yellow,
-        red,
-        injured,
-        goals,
-        subInMinute,
-      };
-    }
-    return statusMap;
-  }, [onPitchPlayers, events, minute, subsUsed]);
+  const userStatusMap = useMemo(
+    () => buildLiveStatusMap(onPitchPlayers, events, minute, subsUsed),
+    [onPitchPlayers, events, minute, subsUsed],
+  );
 
-  const liveLineup: SquadLineupViewDto = useMemo(() => {
-    const slots: SquadPitchSlotDto[] = templateSlots.map((tpl, idx) => {
-      const player = onPitchPlayers[idx] ?? null;
-      return {
-        index: tpl.index,
-        roleLabel: tpl.roleLabel,
-        sector: tpl.sector,
-        xPercent: tpl.xPercent,
-        yPercent: tpl.yPercent,
-        playerId: player?.id ?? null,
-        shirtNumber:
-          (player ? shirtNumbersByPlayerId[player.id] : undefined) ?? tpl.defaultNumber,
-        fit: player ? getDisplayFit(player, tpl) : "out_of_position",
-      };
-    });
+  const oppStatusMap = useMemo(
+    () => buildLiveStatusMap(opponentStarters, events, minute, []),
+    [opponentStarters, events, minute],
+  );
 
-    const avg = (list: readonly Player[]) =>
-      list.length === 0 ? 0 : Math.round(list.reduce((s, p) => s + p.overall, 0) / list.length);
-    const att: Player[] = [];
-    const mid: Player[] = [];
-    const def: Player[] = [];
-    slots.forEach((s, idx) => {
-      const p = onPitchPlayers[idx];
-      if (!p) return;
-      if (s.sector === "ATT") att.push(p);
-      else if (s.sector === "MID") mid.push(p);
-      else def.push(p);
-    });
+  const userLineup = useMemo(
+    () => buildLineupDto(formation, userTemplate, onPitchPlayers, shirtNumbersByPlayerId, roles),
+    [formation, userTemplate, onPitchPlayers, shirtNumbersByPlayerId, roles],
+  );
 
-    return {
-      formation,
-      slots,
-      orderedStarterIds: onPitchPlayers.map((p) => p.id),
-      shirtNumbersByPlayerId,
-      ratings: {
-        overall: avg(onPitchPlayers),
-        attack: avg(att),
-        midfield: avg(mid),
-        defense: avg(def),
-      },
-      roles,
-    };
-  }, [formation, templateSlots, onPitchPlayers, shirtNumbersByPlayerId, roles]);
+  const oppLineup = useMemo(
+    () =>
+      buildLineupDto(
+        opponentClub.tactics.formation,
+        oppTemplate,
+        opponentStarters,
+        opponentShirtNumbersByPlayerId,
+        opponentRoles,
+      ),
+    [
+      opponentClub.tactics.formation,
+      oppTemplate,
+      opponentStarters,
+      opponentShirtNumbersByPlayerId,
+      opponentRoles,
+    ],
+  );
 
-  const effectiveClub: Club = {
+  const effectiveUserClub: Club = {
     ...userClub,
-    tactics: { ...userClub.tactics, formation, mentality },
+    tactics: { ...userClub.tactics, formation, mentality, markingStyle, attackFocus },
   };
+
+  const visibleFeed = useMemo(
+    () =>
+      events
+        .filter((ev) => ev.minute <= minute && ev.type !== "weather_note")
+        .sort((a, b) => b.minute - a.minute),
+    [events, minute],
+  );
+
+  const homeCards = events.filter(
+    (e) =>
+      e.minute <= minute &&
+      e.clubId === homeClub.id &&
+      (e.type === "yellow_card" || e.type === "red_card"),
+  ).length;
+  const awayCards = events.filter(
+    (e) =>
+      e.minute <= minute &&
+      e.clubId === awayClub.id &&
+      (e.type === "yellow_card" || e.type === "red_card"),
+  ).length;
 
   const clearSelection = () => {
     setSelectedSlotIndex(null);
@@ -247,17 +384,14 @@ export function MatchTacticsPanel({
   const attemptSubstitution = (slotIndex: number, inPlayer: Player) => {
     if (subsRemaining <= 0 || minute >= 90) return;
     const outPlayer = onPitchPlayers[slotIndex];
-    if (!outPlayer) return;
-    if (liveStatusByPlayerId[outPlayer.id]?.red) return;
+    if (!outPlayer || userStatusMap[outPlayer.id]?.red) return;
     onSubstitute(outPlayer, inPlayer, slotIndex);
     clearSelection();
   };
 
   const handleSlotClick = (slot: SquadPitchSlotDto) => {
-    const clickedPlayer = slot.playerId ? allPlayersMap.get(slot.playerId) : null;
-    if (clickedPlayer && liveStatusByPlayerId[clickedPlayer.id]?.red) {
-      return;
-    }
+    const clicked = slot.playerId ? userPlayersMap.get(slot.playerId) : null;
+    if (clicked && userStatusMap[clicked.id]?.red) return;
 
     if (selectedReserveId) {
       const reserve = benchPlayers.find((p) => p.id === selectedReserveId);
@@ -280,16 +414,12 @@ export function MatchTacticsPanel({
   const handleDropIntoSlot = (targetSlotIndex: number, sourcePlayerId: string) => {
     const pitchIdx = onPitchPlayers.findIndex((p) => p.id === sourcePlayerId);
     if (pitchIdx !== -1) {
-      if (pitchIdx !== targetSlotIndex) {
-        onSwapPitchSlots(pitchIdx, targetSlotIndex);
-      }
+      if (pitchIdx !== targetSlotIndex) onSwapPitchSlots(pitchIdx, targetSlotIndex);
       clearSelection();
       return;
     }
     const benchPlayer = benchPlayers.find((p) => p.id === sourcePlayerId);
-    if (benchPlayer) {
-      attemptSubstitution(targetSlotIndex, benchPlayer);
-    }
+    if (benchPlayer) attemptSubstitution(targetSlotIndex, benchPlayer);
   };
 
   const handleBenchClick = (inPlayer: Player) => {
@@ -301,232 +431,376 @@ export function MatchTacticsPanel({
     setSelectedReserveId(selectedReserveId === inPlayer.id ? null : inPlayer.id);
   };
 
-  const filteredBench = benchPlayers.filter((p) => {
-    if (sectorFilter === "ALL") return true;
-    return getUiSector(p.primaryPosition) === sectorFilter;
-  });
-
   const selectedOutPlayer =
     selectedSlotIndex !== null ? onPitchPlayers[selectedSlotIndex] ?? null : null;
 
   return (
-    <div className="space-y-4 rounded-2xl border border-[var(--accent-primary)]/40 bg-[var(--bg-elevated)]/90 p-4 shadow-xl">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
-        <div>
-          <p className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[var(--accent-primary)]">
-            <Shield className="h-4 w-4" />
-            {isHalftime ? "Vestiário — Intervalo (45')" : `Prancheta Tática ao Vivo (${minute}')`}
-          </p>
-          <p className="text-[11px] text-[var(--text-secondary)]">
-            Troque posições no campo (grátis) ou arraste/clique um reserva para substituir ({subsUsed.length}/{maxSubs} trocas).
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onResume}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-black text-slate-950 shadow hover:opacity-90"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          {isHalftime ? "Iniciar 2º Tempo" : "Voltar ao Jogo"}
-        </button>
+    <div className="space-y-3 rounded-2xl border border-[var(--accent-primary)]/40 bg-[#0d1f2d] p-3.5 text-white shadow-2xl">
+      {/* Header matching Image 2: VISÃO TÁTICA E SUBSTITUIÇÕES */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+        <h2 className="text-sm font-black uppercase tracking-wider text-white">
+          Visão Tática e Substituições
+        </h2>
+        <span className="text-[11px] text-slate-300">
+          {selectedOutPlayer
+            ? `Sai: ${selectedOutPlayer.name} — clique no reserva à esquerda!`
+            : selectedReserveId
+              ? "Clique em uma camisa no seu campo para substituir."
+              : "Arraste ou clique em um reserva e depois no titular · Clique em 2 titulares para trocar posição."}
+        </span>
       </div>
 
-      {/* Live Formation & Mentality selectors */}
-      <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-1.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-            Esquema Tático
+      {/* Exact Image 2 5-Column Layout: Bench | User Pitch | Center Match Hub | Opp Pitch | Opp Tactics */}
+      <div className="grid gap-3 xl:grid-cols-[170px_minmax(275px,1fr)_220px_minmax(275px,1fr)_165px]">
+        {/* Col 1: 2-col Bench Jersey Grid */}
+        <div className="flex flex-col overflow-hidden rounded-xl border border-white/10 bg-slate-950/65 p-2">
+          <p className="mb-1.5 text-center text-[10px] font-black uppercase tracking-wider text-slate-300">
+            Banco ({benchPlayers.length})
           </p>
-          <div className="flex flex-wrap gap-1.5">
-            {FORMATIONS.map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => onFormationChange(f)}
-                className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-                  formation === f
-                    ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {f}
-              </button>
-            ))}
+          <div className="grid max-h-[455px] grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
+            {benchPlayers.map((p) => {
+              const shirtNum = shirtNumbersByPlayerId[p.id] ?? "-";
+              const isSelected = selectedReserveId === p.id;
+              const isSwapReady = Boolean(selectedOutPlayer) && subsRemaining > 0;
+              const disabled = subsRemaining <= 0 || minute >= 90;
+              const stamBar =
+                p.stamina >= 68
+                  ? "bg-emerald-400"
+                  : p.stamina >= 45
+                    ? "bg-amber-400"
+                    : "bg-rose-400";
+
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  draggable={!disabled}
+                  disabled={disabled}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/plain", p.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  onClick={() => handleBenchClick(p)}
+                  title={`${p.name} (#${shirtNum}) · ${p.primaryPosition} · F:${p.overall} · E:${p.stamina}%`}
+                  className={`flex flex-col items-center rounded-lg border px-1 py-1.5 text-center transition ${
+                    isSelected
+                      ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50"
+                      : isSwapReady
+                        ? "border-emerald-400/60 bg-emerald-500/15 hover:border-emerald-300"
+                        : "border-transparent bg-slate-900/40 hover:border-white/25 hover:bg-slate-900/80"
+                  } disabled:opacity-40`}
+                >
+                  <div className="relative flex h-10 w-10 items-center justify-center">
+                    <ClubJerseyGraphic
+                      club={userClub}
+                      isGoalkeeper={p.primaryPosition === "GOL"}
+                      size={38}
+                    />
+                    <span className="pointer-events-none absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded border border-white/50 bg-slate-950/90 px-1 py-px font-mono text-[8px] font-black leading-none text-white">
+                      {shirtNum}
+                    </span>
+                  </div>
+                  <span className="mt-0.5 w-full truncate text-[9px] font-bold leading-tight text-white">
+                    {getShortPlayerName(p.name)}
+                  </span>
+                  <div className="mt-[1px] h-[2px] w-10 overflow-hidden rounded-full bg-slate-800">
+                    <div
+                      className={`h-full ${stamBar}`}
+                      style={{ width: `${Math.max(8, Math.min(100, p.stamina))}%` }}
+                    />
+                  </div>
+                  <span className="mt-[1px] font-mono text-[8px] font-bold text-slate-300">
+                    {p.primaryPosition} · F:{p.overall}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="space-y-1.5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-            Postura da Equipe
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {MENTALITIES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onMentalityChange(m.id)}
-                className={`rounded-lg border px-3 py-1 text-xs font-bold transition ${
-                  mentality === m.id
-                    ? "border-[var(--accent-secondary)] bg-[var(--accent-secondary)] text-slate-950"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+        {/* Col 2: YOUR Pitch */}
+        <SquadPitchBoard
+          club={effectiveUserClub}
+          lineup={userLineup}
+          playerById={userPlayersMap}
+          currentDate={currentDate}
+          selectedSlotIndex={selectedSlotIndex}
+          selectedReserveId={selectedReserveId}
+          liveStatusByPlayerId={userStatusMap}
+          compact
+          hideHeader
+          hideFooter
+          footerFormationLabel
+          onSlotClick={handleSlotClick}
+          onSlotDoubleClick={() => undefined}
+          onDropIntoSlot={handleDropIntoSlot}
+          onClearSelection={clearSelection}
+        />
 
-      {/* Main Tactical Split: FIFA/PES Pitch + Interactive Bench */}
-      <div className="grid gap-4 xl:grid-cols-12">
-        <div className="xl:col-span-7">
-          <SquadPitchBoard
-            club={effectiveClub}
-            lineup={liveLineup}
-            playerById={allPlayersMap}
-            currentDate={currentDate}
-            selectedSlotIndex={selectedSlotIndex}
-            selectedReserveId={selectedReserveId}
-            liveStatusByPlayerId={liveStatusByPlayerId}
-            compact
-            helperHint="Arraste um reserva sobre uma camisa para substituir · Clique em dois titulares para trocar posição."
-            onSlotClick={handleSlotClick}
-            onSlotDoubleClick={() => undefined}
-            onDropIntoSlot={handleDropIntoSlot}
-            onClearSelection={clearSelection}
-          />
-        </div>
-
-        {/* Bench Cards */}
-        <div className="flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 shadow">
-          <div className="space-y-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
-            <div className="flex items-center justify-between gap-2 text-xs font-black">
-              <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
-                <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />
-                Banco de Reservas ({benchPlayers.length})
+        {/* Col 3: Center Match Hub (Score + Stadium/Revenue + Events + Stats) */}
+        <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-white/10 bg-slate-950/75 p-3">
+          {/* Scoreboard */}
+          <div className="space-y-2 border-b border-white/10 pb-2.5 text-center">
+            <div className="flex items-center justify-center gap-2.5">
+              <ClubBadge
+                assetKey={homeClub.assetKey}
+                name={homeClub.name}
+                primaryColor={homeClub.primaryColor}
+                secondaryColor={homeClub.secondaryColor}
+                size={34}
+              />
+              <span className="rounded-lg border border-white/15 bg-black px-3 py-1 font-mono text-xl font-black tracking-wider text-amber-400">
+                {currentHomeGoals} x {currentAwayGoals}
               </span>
-              <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-primary)]">
-                {subsRemaining} troca(s) restante(s)
-              </span>
+              <ClubBadge
+                assetKey={awayClub.assetKey}
+                name={awayClub.name}
+                primaryColor={awayClub.primaryColor}
+                secondaryColor={awayClub.secondaryColor}
+                size={34}
+              />
             </div>
 
-            <div className="flex flex-wrap gap-1">
-              {SECTOR_BUTTONS.map((sec) => (
+            <p className="font-mono text-sm font-black text-emerald-400">
+              {isHalftime ? "INTERVALO · 45'" : `${minute}'`}
+            </p>
+
+            <div className="space-y-1 text-[10px] text-slate-300">
+              <p className="inline-flex items-center justify-center gap-1 truncate">
+                <MapPin className="h-3 w-3 shrink-0 text-sky-400" />
+                {stadiumName || "Estádio"}
+              </p>
+              <div className="flex items-center justify-center gap-3 font-mono font-bold text-slate-200">
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3 w-3 text-slate-400" />
+                  {attendance.toLocaleString("pt-BR")}
+                </span>
+                <span className="inline-flex items-center gap-1 text-emerald-300">
+                  <Banknote className="h-3 w-3" />
+                  {formatMoney(gateRevenue)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Live Event Feed */}
+          <div className="min-h-[150px] flex-1 overflow-y-auto pr-1 text-[10px]">
+            {visibleFeed.length === 0 ? (
+              <p className="py-4 text-center text-slate-400">Sem lances importantes ainda.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {visibleFeed.slice(0, 12).map((ev, idx) => (
+                  <li
+                    key={`${ev.minute}-${ev.type}-${idx}`}
+                    className={`rounded px-2 py-1 leading-snug ${
+                      ev.type === "goal"
+                        ? "bg-emerald-500/20 font-bold text-emerald-200"
+                        : ev.type === "red_card" || ev.type === "var_goal_disallowed"
+                          ? "bg-rose-500/20 text-rose-200"
+                          : ev.type === "yellow_card" || ev.type === "var_penalty_awarded"
+                            ? "bg-amber-500/20 text-amber-200"
+                            : "bg-slate-900/70 text-slate-200"
+                    }`}
+                  >
+                    <span className="mr-1 font-mono font-black text-slate-400">
+                      {ev.minute}&apos;
+                    </span>
+                    {ev.description}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Centered Stats Table (exact Image 2!) */}
+          <div className="space-y-1 border-t border-white/10 pt-2 text-[11px]">
+            {[
+              { label: "posse de bola", h: `${homePossession}%`, a: `${100 - homePossession}%` },
+              { label: "finalizações", h: String(homeShots), a: String(awayShots) },
+              { label: "xG esperado", h: homeXg.toFixed(1), a: awayXg.toFixed(1) },
+              { label: "cartões", h: String(homeCards), a: String(awayCards) },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 font-mono"
+              >
+                <span className="text-right font-black text-white">{row.h}</span>
+                <span className="text-center font-sans text-[10px] text-slate-400">
+                  {row.label}
+                </span>
+                <span className="text-left font-black text-white">{row.a}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Col 4: OPPONENT Pitch (Read-Only!) */}
+        <SquadPitchBoard
+          club={opponentClub}
+          lineup={oppLineup}
+          playerById={oppPlayersMap}
+          currentDate={currentDate}
+          selectedSlotIndex={null}
+          selectedReserveId={null}
+          liveStatusByPlayerId={oppStatusMap}
+          compact
+          readOnly
+          hideHeader
+          hideFooter
+          footerFormationLabel
+          onSlotClick={() => undefined}
+          onSlotDoubleClick={() => undefined}
+          onDropIntoSlot={() => undefined}
+          onClearSelection={() => undefined}
+        />
+
+        {/* Col 5: Tática adversária + compact Sua Formação */}
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/65 p-2.5 text-xs">
+          <div className="space-y-2.5">
+            <h3 className="border-b border-white/10 pb-1 text-center text-[11px] font-black uppercase tracking-wider text-slate-200">
+              Tática adversária
+            </h3>
+            <div className="space-y-2 text-[11px]">
+              <div>
+                <p className="text-[10px] text-slate-400">Formação</p>
+                <p className="font-mono font-black text-amber-300">
+                  {opponentClub.tactics.formation}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">Estilo de jogo</p>
+                <p className="font-bold text-amber-300">
+                  {STYLE_LABELS[opponentClub.tactics.mentality]}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">Marcação</p>
+                <p className="font-bold text-amber-300">
+                  {MARKING_LABELS[opponentClub.tactics.markingStyle ?? "heavy"]}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-slate-400">Concentrar ataques</p>
+                <p className="font-bold text-amber-300">
+                  {FOCUS_LABELS[opponentClub.tactics.attackFocus ?? "center"]}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 border-t border-white/10 pt-2">
+            <p className="text-center text-[10px] font-black uppercase tracking-wider text-slate-300">
+              Sua formação
+            </p>
+            <div className="grid grid-cols-2 gap-1">
+              {FORMATIONS.map((f) => (
                 <button
-                  key={sec.id}
+                  key={f}
                   type="button"
-                  onClick={() => setSectorFilter(sec.id)}
-                  className={`rounded-md border px-2 py-0.5 text-[10px] font-bold transition ${
-                    sectorFilter === sec.id
-                      ? "border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/20 text-[var(--accent-secondary)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  onClick={() => onFormationChange(f)}
+                  className={`rounded border py-1 font-mono text-[10px] font-black transition ${
+                    formation === f
+                      ? "border-sky-400 bg-sky-400 text-slate-950"
+                      : "border-white/15 bg-slate-900 text-slate-200 hover:border-sky-400/60"
                   }`}
                 >
-                  {sec.label}
+                  {f}
                 </button>
               ))}
             </div>
-
-            {selectedOutPlayer && subsRemaining > 0 && (
-              <p className="rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[10px] font-bold text-amber-200">
-                Sai: {selectedOutPlayer.name} — clique no reserva que vai entrar!
-              </p>
-            )}
-          </div>
-
-          <div className="max-h-[470px] flex-1 space-y-1.5 overflow-y-auto p-2.5 text-xs">
-            {filteredBench.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3 py-8 text-center text-[11px] text-[var(--text-secondary)]">
-                Nenhum reserva disponível nessa posição.
-              </p>
-            ) : (
-              filteredBench.map((p) => {
-                const shirtNum = shirtNumbersByPlayerId[p.id] ?? "-";
-                const isSelected = selectedReserveId === p.id;
-                const isSwapReady = Boolean(selectedOutPlayer) && subsRemaining > 0;
-                const disabled = subsRemaining <= 0 || minute >= 90;
-                const stamClass =
-                  p.stamina >= 68
-                    ? "bg-emerald-400"
-                    : p.stamina >= 45
-                      ? "bg-amber-400"
-                      : "bg-rose-400";
-
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    draggable={!disabled}
-                    disabled={disabled}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData("text/plain", p.id);
-                      e.dataTransfer.effectAllowed = "move";
-                    }}
-                    onClick={() => handleBenchClick(p)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
-                      isSelected
-                        ? "border-amber-400 bg-amber-500/20 ring-1 ring-amber-400/50"
-                        : isSwapReady
-                          ? "border-emerald-400/60 bg-emerald-500/10 hover:border-emerald-400 hover:bg-emerald-500/20"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-emerald-400/70"
-                    } disabled:opacity-45`}
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <div className="relative flex h-9 w-9 shrink-0 items-center justify-center">
-                        <ClubJerseyGraphic
-                          club={userClub}
-                          isGoalkeeper={p.primaryPosition === "GOL"}
-                          size={34}
-                        />
-                        <span className="pointer-events-none absolute left-1/2 top-[54%] -translate-x-1/2 -translate-y-1/2 rounded border border-white/50 bg-slate-950/90 px-1 py-px font-mono text-[8px] font-black leading-none text-white">
-                          {shirtNum}
-                        </span>
-                      </div>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-[var(--bg-surface)] px-1 py-px font-mono text-[9px] font-bold text-emerald-300">
-                            {p.primaryPosition}
-                          </span>
-                          <span className="truncate font-bold">{p.name}</span>
-                        </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[9px] text-[var(--text-secondary)]">
-                          <div className="h-1 w-14 overflow-hidden rounded-full bg-[var(--bg-surface)]">
-                            <div
-                              className={`h-full ${stamClass}`}
-                              style={{ width: `${p.stamina}%` }}
-                            />
-                          </div>
-                          <span>Energia {p.stamina}%</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="font-mono text-sm font-black text-emerald-300">
-                        {p.overall}
-                      </span>
-                      {isSwapReady && (
-                        <ArrowLeftRight className="h-3.5 w-3.5 text-emerald-400" />
-                      )}
-                    </div>
-                  </button>
-                );
-              })
-            )}
           </div>
         </div>
+      </div>
+
+      {/* Bottom Tactical Bar (exact Image 2!) */}
+      <div className="grid gap-3 border-t border-white/10 pt-2.5 lg:grid-cols-[170px_1fr_175px] lg:items-center">
+        <div className="text-xs font-bold text-slate-200">
+          Substituições restantes:{" "}
+          <span className="font-mono text-sm font-black text-amber-300">{subsRemaining}</span>
+          <p className="text-[10px] font-normal text-slate-400">
+            {isUserHome ? "Mandante" : "Visitante"} · {userClub.name}
+          </p>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-3">
+          <div>
+            <p className="mb-1 text-[10px] font-bold text-slate-300">Estilo de jogo</p>
+            <div className="grid grid-cols-3 gap-1">
+              {PLAYING_STYLES.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => onMentalityChange(st.id)}
+                  className={`rounded border px-1.5 py-1.5 text-[10px] font-bold leading-tight transition ${
+                    mentality === st.id
+                      ? "border-sky-400 bg-sky-400 text-slate-950"
+                      : "border-white/15 bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-[10px] font-bold text-slate-300">Marcação</p>
+            <div className="grid grid-cols-3 gap-1">
+              {MARKING_OPTIONS.map((mk) => (
+                <button
+                  key={mk.id}
+                  type="button"
+                  onClick={() => onMarkingStyleChange(mk.id)}
+                  className={`rounded border px-1.5 py-1.5 text-[10px] font-bold leading-tight transition ${
+                    markingStyle === mk.id
+                      ? "border-sky-400 bg-sky-400 text-slate-950"
+                      : "border-white/15 bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {mk.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1 text-[10px] font-bold text-slate-300">Concentrar ataques</p>
+            <div className="grid grid-cols-2 gap-1">
+              {ATTACK_FOCUS_OPTIONS.map((af) => (
+                <button
+                  key={af.id}
+                  type="button"
+                  onClick={() => onAttackFocusChange(af.id)}
+                  className={`rounded border px-1.5 py-1.5 text-[10px] font-bold leading-tight transition ${
+                    attackFocus === af.id
+                      ? "border-sky-400 bg-sky-400 text-slate-950"
+                      : "border-white/15 bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+                >
+                  {af.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onResume}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-black text-slate-950 shadow-lg transition hover:bg-slate-200"
+        >
+          <Play className="h-3.5 w-3.5 fill-current" />
+          {isHalftime ? "Iniciar 2º tempo" : "Voltar ao jogo"}
+        </button>
       </div>
 
       {/* Completed Subs Summary */}
       {subsUsed.length > 0 && (
-        <div className="flex flex-wrap gap-2 border-t border-[var(--border-subtle)] pt-2.5 text-[11px]">
+        <div className="flex flex-wrap gap-1.5 border-t border-white/10 pt-2 text-[10px]">
           {subsUsed.map((s) => (
             <span
               key={`${s.outPlayerId}-${s.playerId}`}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2.5 py-0.5 text-indigo-200"
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-500/20 px-2 py-0.5 text-indigo-200"
             >
               <CheckCircle2 className="h-3 w-3 text-emerald-400" />
               {s.minute}&apos;: <span className="text-rose-300 line-through">{s.outName}</span> ⇄{" "}

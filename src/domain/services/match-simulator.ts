@@ -173,6 +173,35 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const mentalityShift = (m: Club["tactics"]["mentality"]): number =>
     m === "attacking" ? 0.14 : m === "defensive" ? -0.14 : 0;
 
+  const markingDefShift = (mk: Club["tactics"]["markingStyle"]): number =>
+    mk === "very_heavy" ? 0.14 : mk === "heavy" ? 0.06 : -0.05;
+
+  const focusAttackBonus = (club: Club, starters: readonly Player[]): number => {
+    const focus = club.tactics.attackFocus;
+    if (!focus) return 0;
+    const pool =
+      focus === "wings"
+        ? starters.filter((p) =>
+            p.primaryPosition === "LD" ||
+            p.primaryPosition === "LE" ||
+            p.primaryPosition === "ALA" ||
+            p.primaryPosition === "MD" ||
+            p.primaryPosition === "ME" ||
+            p.primaryPosition === "PD" ||
+            p.primaryPosition === "PE",
+          )
+        : starters.filter((p) =>
+            p.primaryPosition === "VOL" ||
+            p.primaryPosition === "MC" ||
+            p.primaryPosition === "MEI" ||
+            p.primaryPosition === "SA" ||
+            p.primaryPosition === "ATA",
+          );
+    if (pool.length === 0) return 0;
+    const avg = pool.reduce((s, p) => s + p.overall, 0) / pool.length;
+    return clamp((avg - 65) * 0.006, -0.05, 0.12);
+  };
+
   const homeDiff = (homePower - awayPower) / 14;
   const weatherNoise =
     weather.modifiers.longShotBonus * 0.45 +
@@ -180,12 +209,23 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
     weather.modifiers.passAccuracyDelta * 0.3;
 
   const homeXg = clamp(
-    1.38 + homeDiff + 0.24 + mentalityShift(homeClub.tactics.mentality) + weatherNoise - awayDefBonus,
+    1.38 +
+      homeDiff +
+      0.24 +
+      mentalityShift(homeClub.tactics.mentality) +
+      focusAttackBonus(homeClub, homeStarters) +
+      weatherNoise -
+      (awayDefBonus + markingDefShift(awayClub.tactics.markingStyle)),
     0.25,
     4.2,
   );
   const awayXg = clamp(
-    1.08 - homeDiff + mentalityShift(awayClub.tactics.mentality) + weatherNoise - homeDefBonus,
+    1.08 -
+      homeDiff +
+      mentalityShift(awayClub.tactics.mentality) +
+      focusAttackBonus(awayClub, awayStarters) +
+      weatherNoise -
+      (homeDefBonus + markingDefShift(homeClub.tactics.markingStyle)),
     0.2,
     3.8,
   );
@@ -297,7 +337,9 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   registerGoals(awayGoals, awayClub, awayStarters);
 
   const registerCards = (club: Club, starters: readonly Player[]): void => {
-    const numYellows = rng.int(0, 3);
+    const mk = club.tactics.markingStyle;
+    const maxYellows = mk === "very_heavy" ? 4 : mk === "light" ? 2 : 3;
+    const numYellows = rng.int(0, maxYellows);
     for (let i = 0; i < numYellows; i++) {
       const p = starters.length > 0 ? rng.pick(starters) : null;
       if (!p) continue;
@@ -311,7 +353,8 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
         description: `Cartão amarelo para ${p.name} (${club.name}).`,
       });
     }
-    if (rng.chance(0.06) && starters.length > 0) {
+    const redChance = mk === "very_heavy" ? 0.11 : mk === "light" ? 0.03 : 0.06;
+    if (rng.chance(redChance) && starters.length > 0) {
       const p = rng.pick(starters);
       redsByPlayer.set(p.id, 1);
       events.push({
@@ -595,6 +638,7 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const playerDeltas: PlayerMatchDelta[] = [];
 
   const recordTeamDeltas = (
+    club: Club,
     starters: readonly Player[],
     goalsFor: number,
     goalsAgainst: number,
@@ -603,6 +647,12 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
     const drew = goalsFor === goalsAgainst;
     const resultDelta = won ? 0.5 : drew ? 0 : -0.4;
     const injuryRisk = homeClub.pitchCondition < 55 ? 0.032 : 0.012;
+    const markingDrainMult =
+      club.tactics.markingStyle === "very_heavy"
+        ? 1.15
+        : club.tactics.markingStyle === "light"
+          ? 0.92
+          : 1;
 
     for (const p of starters) {
       const goals = goalsByPlayer.get(p.id) ?? 0;
@@ -629,7 +679,10 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
       ratings[p.id] = rating;
       const engineFactor = p.playStyles.includes("engine") ? 0.75 : 1;
       const staminaLoss = Math.round(
-        rng.int(8, 16) * weather.modifiers.staminaDrainMultiplier * engineFactor,
+        rng.int(8, 16) *
+          weather.modifiers.staminaDrainMultiplier *
+          engineFactor *
+          markingDrainMult,
       );
       const injured = rng.chance(injuryRisk);
       const injuryUntil = injured ? addDays(fixture.matchDate, rng.int(7, 35)) : null;
@@ -662,8 +715,8 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
     }
   };
 
-  recordTeamDeltas(homeStarters, homeGoals, awayGoals);
-  recordTeamDeltas(awayStarters, awayGoals, homeGoals);
+  recordTeamDeltas(homeClub, homeStarters, homeGoals, awayGoals);
+  recordTeamDeltas(awayClub, awayStarters, awayGoals, homeGoals);
 
   const homePitchWear = weather.type === "heavy_rain" ? 7 : weather.type === "snow" ? 6 : weather.type === "rain" ? 4 : 2;
 

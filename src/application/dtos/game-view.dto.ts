@@ -22,6 +22,8 @@ import type {
   PositionFit,
 } from "@/domain/services/lineup-service";
 import type {
+  AttackFocus,
+  MarkingStyle,
   Position,
   SponsorshipSlot,
   TacticalFormation,
@@ -189,6 +191,9 @@ export interface LiveMatchSessionDto {
     Record<TacticalFormation, readonly FormationSlotTemplateDto[]>
   >;
   readonly userLineup?: SquadLineupViewDto;
+  readonly opponentLineup?: SquadLineupViewDto;
+  readonly attendance?: number;
+  readonly gateRevenue?: number;
 }
 
 export type GameCommand =
@@ -197,6 +202,8 @@ export type GameCommand =
       readonly formation: TacticalFormation;
       readonly mentality: TacticalMentality;
       readonly starterIds: readonly string[];
+      readonly markingStyle?: MarkingStyle;
+      readonly attackFocus?: AttackFocus;
     }
   | {
       readonly type: "update_roles";

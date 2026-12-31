@@ -159,10 +159,33 @@ export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
 
   const isUserHome = homeClub.id === activeSave.userClubId;
   const userClub = isUserHome ? homeClub : awayClub;
+  const oppClub = isUserHome ? awayClub : homeClub;
   const userSquad = activeSave.world.players.filter(
     (p) => p.clubId === userClub.id && !p.isYouth,
   );
+  const oppSquad = activeSave.world.players.filter(
+    (p) => p.clubId === oppClub.id && !p.isYouth,
+  );
   const resolvedUserLineup = resolveSquadLineup(userClub, userSquad);
+  const resolvedOppLineup = resolveSquadLineup(oppClub, oppSquad);
+
+  const toLineupDto = (resolved: typeof resolvedUserLineup) => ({
+    formation: resolved.formation,
+    slots: resolved.slots.map((rs) => ({
+      index: rs.slot.index,
+      roleLabel: rs.slot.roleLabel,
+      sector: rs.slot.sector,
+      xPercent: rs.slot.xPercent,
+      yPercent: rs.slot.yPercent,
+      playerId: rs.playerId,
+      shirtNumber: rs.shirtNumber,
+      fit: rs.fit,
+    })),
+    orderedStarterIds: resolved.orderedStarterIds,
+    shirtNumbersByPlayerId: resolved.shirtNumbersByPlayerId,
+    ratings: resolved.ratings,
+    roles: resolved.roles,
+  });
 
   return {
     kind: "ready",
@@ -190,23 +213,10 @@ export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
       simulatedRoundSave: simResult.save,
       roundSummary,
       formationLayouts: FORMATION_SLOTS,
-      userLineup: {
-        formation: resolvedUserLineup.formation,
-        slots: resolvedUserLineup.slots.map((rs) => ({
-          index: rs.slot.index,
-          roleLabel: rs.slot.roleLabel,
-          sector: rs.slot.sector,
-          xPercent: rs.slot.xPercent,
-          yPercent: rs.slot.yPercent,
-          playerId: rs.playerId,
-          shirtNumber: rs.shirtNumber,
-          fit: rs.fit,
-        })),
-        orderedStarterIds: resolvedUserLineup.orderedStarterIds,
-        shirtNumbersByPlayerId: resolvedUserLineup.shirtNumbersByPlayerId,
-        ratings: resolvedUserLineup.ratings,
-        roles: resolvedUserLineup.roles,
-      },
+      userLineup: toLineupDto(resolvedUserLineup),
+      opponentLineup: toLineupDto(resolvedOppLineup),
+      attendance: playedLog?.attendance ?? fallbackSim?.matchLog.attendance ?? 0,
+      gateRevenue: playedLog?.gateRevenue ?? fallbackSim?.matchLog.gateRevenue ?? 0,
     },
   };
 }
