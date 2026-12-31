@@ -164,12 +164,12 @@ export function GameShell() {
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:flex">
           {/* Club Identity Card */}
           <div
-            className="relative overflow-hidden border-b border-[var(--border-subtle)] p-4"
+            className="relative overflow-hidden border-b border-[var(--border-subtle)]/70 p-4 pb-4"
             style={{
               background: `linear-gradient(135deg, ${userClub?.primaryColor ?? "#16a34a"}2b 0%, transparent 72%)`,
             }}
           >
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3.5">
               <ClubBadge
                 assetKey={userClub?.assetKey}
                 name={userClub?.name ?? "Clube"}
@@ -177,14 +177,14 @@ export function GameShell() {
                 secondaryColor={userClub?.secondaryColor}
                 size={46}
               />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 space-y-1">
                 <h1 className="truncate text-sm font-black leading-tight">
                   {userClub?.name ?? activeSave.name}
                 </h1>
                 <p className="truncate text-[10px] text-[var(--text-secondary)]">
                   {leagueBadgeLabel}
                 </p>
-                <div className="mt-1 flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 pt-0.5">
                   <span className="rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
                     {activeSave.gameMode === "realistic" ? "Realista" : "Padrão"}
                   </span>
@@ -197,12 +197,14 @@ export function GameShell() {
                 </div>
               </div>
             </div>
+          </div>
 
-            {/* Big FIFA/PES Advance Matchday CTA */}
+          {/* Big FIFA/PES Advance Matchday CTA */}
+          <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/25 px-4 py-3.5">
             <button
               type="button"
               onClick={prepareNextMatch}
-              className="mt-3.5 w-full rounded-xl bg-[var(--accent-primary)] px-3.5 py-2.5 text-left text-slate-950 shadow-lg transition hover:opacity-90"
+              className="w-full rounded-xl bg-[var(--accent-primary)] px-3.5 py-2.5 text-left text-slate-950 shadow-lg transition hover:opacity-90"
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-black uppercase tracking-wider">
