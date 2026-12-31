@@ -3,10 +3,19 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  extractSaveSummary,
+} from "@/application/dtos/save-summary.dto";
+import type { GameSave } from "@/domain/entities/save";
+import {
   ensureCatalogLoaded,
   resetCatalogCache,
 } from "@/infrastructure/catalog/catalog-loader";
+import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
+import {
+  compressWorldState,
+  decompressWorldState,
+} from "@/infrastructure/repositories/supabase-save.repository";
 import { getRefAssetUrl } from "@/presentation/lib/assets-url";
 
 describe("readJsonBody", () => {
@@ -146,5 +155,137 @@ describe("ensureCatalogLoaded", () => {
         process.env.NEXT_PUBLIC_ASSETS_BASE_URL = prevBase;
       }
     }
+  });
+});
+
+function makeMinimalSave(): GameSave {
+  return {
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "Carreira Teste",
+    gameMode: "classic",
+    currentDate: "2026-01-15",
+    userClubId: "00000000-0000-4000-8000-000000000010",
+    boardConfidence: 75,
+    activeCountryCodes: ["BRA"],
+    rngState: 12345,
+    snapshotVersion: 1,
+    world: {
+      regions: [],
+      leagues: [
+        {
+          id: "00000000-0000-4000-8000-000000000100",
+          regionId: "00000000-0000-4000-8000-000000000200",
+          name: "Paulistão A2",
+          competitionType: "state_cup",
+          division: 2,
+          clubCount: 16,
+          promotedCount: 2,
+          relegatedCount: 2,
+          doubleRoundRobin: false,
+          stateCode: "SP",
+          seasonStartMonth: 1,
+          seasonEndMonth: 4,
+        },
+      ],
+      seasons: [],
+      clubs: [
+        {
+          id: "00000000-0000-4000-8000-000000000010",
+          regionId: "00000000-0000-4000-8000-000000000200",
+          leagueId: null,
+          stateLeagueId: "00000000-0000-4000-8000-000000000100",
+          stateCode: "SP",
+          slug: "juventussp",
+          assetKey: "juventussp_bra",
+          name: "Juventus-SP",
+          primaryColor: "#7f1d1d",
+          secondaryColor: "#ffffff",
+          stadiumName: "Rua Javari",
+          stadiumCapacity: 4000,
+          stadiumNamingRights: null,
+          pitchCondition: 90,
+          coachName: "Técnico",
+          reputation: 50,
+          youthLevel: 50,
+          cohesion: 60,
+          finances: {
+            balance: 2_500_000,
+            totalDebt: 0,
+            monthlyWageBill: 200_000,
+            missedPayments: 0,
+            transferbanUntil: null,
+            ffpPointsDeducted: 0,
+          },
+          tactics: {
+            formation: "4-4-2",
+            mentality: "balanced",
+            starterIds: [],
+            captainId: null,
+          },
+        },
+      ],
+      players: [],
+      playerHistory: [],
+      contracts: [],
+      sponsorships: [],
+      loans: [],
+      stadiumEvents: [],
+      fixtures: [],
+      matchLogs: [],
+      awards: [],
+      news: [],
+    },
+  };
+}
+
+describe("compressed cloud saves & summaries", () => {
+  it("extracts SaveSummaryDto cleanly from a full save", () => {
+    const save = makeMinimalSave();
+    const summary = extractSaveSummary(save);
+    expect(summary).toEqual({
+      id: save.id,
+      name: "Carreira Teste",
+      gameMode: "classic",
+      currentDate: "2026-01-15",
+      userClubId: save.userClubId,
+      clubName: "Juventus-SP",
+      clubAssetKey: "juventussp_bra",
+      primaryColor: "#7f1d1d",
+      secondaryColor: "#ffffff",
+      natLeagueName: null,
+      stateLeagueName: "Paulistão A2",
+      balance: 2_500_000,
+    });
+  });
+
+  it("round-trips compressed world_state envelope and supports legacy uncompressed objects", () => {
+    const save = makeMinimalSave();
+    const envelope = compressWorldState(save);
+    expect(envelope.__gz).toBe("v1");
+    expect(typeof envelope.data).toBe("string");
+    expect(envelope.summary.clubName).toBe("Juventus-SP");
+
+    const restored = decompressWorldState(envelope);
+    expect(restored?.clubs[0]?.name).toBe("Juventus-SP");
+
+    const legacyRestored = decompressWorldState(save.world);
+    expect(legacyRestored?.clubs[0]?.name).toBe("Juventus-SP");
+  });
+});
+
+describe("jsonGzipResponse", () => {
+  it("returns plain JSON for small payloads", async () => {
+    const res = jsonGzipResponse({ ok: true, count: 3 });
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(await res.json()).toEqual({ ok: true, count: 3 });
+  });
+
+  it("returns gzip-encoded JSON for payloads larger than 64 KB", async () => {
+    const large = { data: "Brasfoot".repeat(12_000) };
+    const res = jsonGzipResponse(large);
+    expect(res.headers.get("content-encoding")).toBe("gzip");
+    const rawBuf = Buffer.from(await res.arrayBuffer());
+    const decoded = JSON.parse(zlib.gunzipSync(rawBuf).toString("utf8")) as { data: string };
+    expect(decoded.data.length).toBe(large.data.length);
   });
 });

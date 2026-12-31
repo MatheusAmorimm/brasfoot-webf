@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parseSaveBackup } from "@/domain/services/save-backup";
 
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
+import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
-    return NextResponse.json({ save: result.save });
+    return jsonGzipResponse({ save: result.save });
   } catch {
     return NextResponse.json(
       { error: "Não foi possível ler o arquivo de backup." },

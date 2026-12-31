@@ -33,7 +33,7 @@ export interface CommitMatchResponseDto {
 
 const GZIP_THRESHOLD_BYTES = 64 * 1024;
 
-async function postJsonCompressed(url: string, payload: unknown): Promise<Response> {
+export async function postJsonCompressed(url: string, payload: unknown): Promise<Response> {
   const json = JSON.stringify(payload);
   const encoded = new TextEncoder().encode(json);
 

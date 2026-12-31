@@ -8,7 +8,10 @@ import {
   validateHoneypot,
 } from "@/domain/services/input-security";
 import { ensureCatalogLoaded } from "@/infrastructure/catalog/catalog-loader";
+import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
+import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
+import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +52,19 @@ export async function POST(req: NextRequest) {
     }
     const catalog = await ensureCatalogLoaded();
     const save = createSaveFromCatalog(catalog, parsed.data, parsed.data.overrides);
-    return NextResponse.json({ save });
+
+    let persistedToCloud = false;
+    const client = await createServerSupabaseClient();
+    if (client) {
+      const { data: userData } = await client.auth.getUser();
+      if (userData.user) {
+        const repo = new SupabaseSaveRepository(client);
+        await repo.save(save);
+        persistedToCloud = true;
+      }
+    }
+
+    return jsonGzipResponse({ save, persistedToCloud });
   } catch (err) {
     console.error("[api/saves/bootstrap]", err);
     return NextResponse.json(

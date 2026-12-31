@@ -6,6 +6,10 @@ import type {
   GameDerivedViewDto,
   LiveMatchSessionDto,
 } from "@/application/dtos/game-view.dto";
+import {
+  extractSaveSummary,
+  type SaveSummaryDto,
+} from "@/application/dtos/save-summary.dto";
 import type { Achievement } from "@/domain/entities/award";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
 import type {
@@ -19,32 +23,38 @@ import {
   LocalTransferOverrideRepository,
 } from "@/infrastructure/repositories/local-save.repository";
 import {
-  loadCloudAchievements,
   loadLocalAchievements,
-  saveCloudAchievements,
   saveLocalAchievements,
 } from "@/infrastructure/repositories/profile-achievements.repository";
-import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
-import {
-  loadCloudTheme,
-  saveCloudTheme,
-} from "@/infrastructure/repositories/profile-preferences.repository";
-import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
-import { SupabaseTransferOverrideRepository } from "@/infrastructure/repositories/supabase-transfer-override.repository";
 import { parseEncryptedSaveBackup } from "@/infrastructure/security/encrypted-backup";
 import {
-  createBrowserSupabaseClient,
-  isSupabaseConfigured,
-} from "@/infrastructure/supabase/client";
+  addCloudOverrideApi,
+  deleteCloudSaveApi,
+  exchangeRecoveryTokensApi,
+  getCloudSaveApi,
+  getSessionApi,
+  listCloudOverridesApi,
+  listCloudSavesApi,
+  removeCloudOverrideApi,
+  resetPasswordApi,
+  saveCloudAchievementsApi,
+  saveCloudSaveApi,
+  saveCloudThemeApi,
+  signInApi,
+  signOutApi,
+  signUpApi,
+  updatePasswordApi,
+} from "@/presentation/lib/backend-api-client";
 import {
   commitLiveMatchApi,
   fetchGameViewApi,
   parseSaveBackupApi,
+  postJsonCompressed,
   prepareLiveMatchApi,
   sendGameCommandApi,
 } from "@/presentation/lib/game-api-client";
 import { playMatchSound } from "@/presentation/lib/match-sound";
-import { GENERIC_APP_ERROR, toSafeAuthError } from "@/presentation/lib/safe-error";
+import { GENERIC_APP_ERROR } from "@/presentation/lib/safe-error";
 import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 
 export type LiveMatchSession = LiveMatchSessionDto;
@@ -71,20 +81,49 @@ const THEME_KEY = "brasfoot-web:theme";
 const localSaveRepo = new LocalStorageSaveRepository();
 const localOverrideRepo = new LocalTransferOverrideRepository();
 
-function getActiveSaveRepo(authUser: AuthUserSummary | null) {
-  if (authUser) {
-    const client = createBrowserSupabaseClient();
-    if (client) return new SupabaseSaveRepository(client);
-  }
-  return localSaveRepo;
+async function listActiveSaveSummaries(
+  authUser: AuthUserSummary | null,
+): Promise<readonly SaveSummaryDto[]> {
+  if (authUser) return listCloudSavesApi();
+  const local = await localSaveRepo.listSaves();
+  return local.map(extractSaveSummary);
 }
 
-function getActiveOverrideRepo(authUser: AuthUserSummary | null) {
+async function getActiveSaveById(
+  authUser: AuthUserSummary | null,
+  saveId: string,
+): Promise<GameSave | null> {
+  if (authUser) return getCloudSaveApi(saveId);
+  return localSaveRepo.getSave(saveId);
+}
+
+async function saveActiveSave(
+  authUser: AuthUserSummary | null,
+  save: GameSave,
+): Promise<void> {
   if (authUser) {
-    const client = createBrowserSupabaseClient();
-    if (client) return new SupabaseTransferOverrideRepository(client);
+    await saveCloudSaveApi(save);
+    return;
   }
-  return localOverrideRepo;
+  await localSaveRepo.save(save);
+}
+
+async function deleteActiveSaveById(
+  authUser: AuthUserSummary | null,
+  saveId: string,
+): Promise<void> {
+  if (authUser) {
+    await deleteCloudSaveApi(saveId);
+    return;
+  }
+  await localSaveRepo.deleteSave(saveId);
+}
+
+async function listActiveOverrides(
+  authUser: AuthUserSummary | null,
+): Promise<readonly TransferOverride[]> {
+  if (authUser) return listCloudOverridesApi();
+  return localOverrideRepo.listOverrides();
 }
 
 function toUnlockedEntries(
@@ -95,16 +134,42 @@ function toUnlockedEntries(
     .map((a) => [a.key, a.unlockedAt as string]);
 }
 
+function entriesToAchievements(
+  entries: ReadonlyArray<readonly [string, string]>,
+): Achievement[] {
+  return entries.map(([key, unlockedAt]) => ({
+    id: key,
+    key,
+    title: key,
+    description: "",
+    unlockedAt,
+  }));
+}
+
 function persistUnlockedAchievements(
   authUser: AuthUserSummary | null,
   achievements: readonly Achievement[],
 ): void {
-  const map = new Map(toUnlockedEntries(achievements));
-  saveLocalAchievements(map);
+  const entries = toUnlockedEntries(achievements);
+  saveLocalAchievements(new Map(entries));
   if (authUser) {
-    const client = createBrowserSupabaseClient();
-    if (client) void saveCloudAchievements(client, map);
+    void saveCloudAchievementsApi(entries);
   }
+}
+
+async function tryExchangeHashTokens(): Promise<void> {
+  if (typeof window === "undefined" || !window.location.hash) return;
+  const raw = window.location.hash.replace(/^#/, "");
+  const params = new URLSearchParams(raw);
+  const accessToken = params.get("access_token");
+  const refreshToken = params.get("refresh_token");
+  if (!accessToken || !refreshToken) return;
+  await exchangeRecoveryTokensApi(accessToken, refreshToken);
+  window.history.replaceState(
+    null,
+    "",
+    `${window.location.pathname}${window.location.search}`,
+  );
 }
 
 interface GameStoreState {
@@ -113,7 +178,7 @@ interface GameStoreState {
   supabaseEnabled: boolean;
   authUser: AuthUserSummary | null;
   guestAccessGranted: boolean;
-  saves: readonly GameSave[];
+  saves: readonly SaveSummaryDto[];
   activeSave: GameSave | null;
   gameView: GameDerivedViewDto | null;
   activeTab: GameTab;
@@ -146,6 +211,7 @@ interface GameStoreState {
     botCheck?: { trap: string; elapsedMs: number };
   }) => Promise<boolean>;
   openSave: (saveId: string) => Promise<boolean>;
+  getSaveForExport: (saveId: string) => Promise<GameSave | null>;
   importSaveBackup: (rawJson: string) => Promise<boolean>;
   importEncryptedSaveBackup: (rawJson: string, passphrase: string) => Promise<boolean>;
   deleteSave: (saveId: string) => Promise<void>;
@@ -172,7 +238,8 @@ interface GameStoreState {
 
 /**
  * Pure client-side presentation store.
- * ZERO business calculations live here — every action calls the backend API.
+ * ZERO business calculations and ZERO direct database/Supabase calls live here —
+ * every online operation goes through our server-side BFF API routes.
  */
 export const useGameStore = create<GameStoreState>((set, get) => ({
   initialized: false,
@@ -200,50 +267,43 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       document.documentElement.dataset.theme = theme;
     }
 
-    const supabaseEnabled = isSupabaseConfigured();
-    let authUser: AuthUserSummary | null = null;
-    if (supabaseEnabled) {
-      const client = createBrowserSupabaseClient();
-      if (client) {
-        const { data } = await client.auth.getUser();
-        if (data.user) {
-          const isAdmin = await resolveIsAdmin(client, data.user);
-          authUser = { id: data.user.id, email: data.user.email ?? "usuário", isAdmin };
-        }
-      }
-    }
+    await tryExchangeHashTokens();
+
+    const session = await getSessionApi();
+    const authUser: AuthUserSummary | null = session.authenticated ? session.user : null;
 
     try {
-      const client = authUser ? createBrowserSupabaseClient() : null;
-      const [saves, transferOverrides, achMap, cloudTheme] = await Promise.all([
-        getActiveSaveRepo(authUser).listSaves(),
-        getActiveOverrideRepo(authUser).listOverrides(),
-        client ? loadCloudAchievements(client) : loadLocalAchievements(),
-        client ? loadCloudTheme(client) : Promise.resolve(null),
+      const [saves, transferOverrides, localAchMap] = await Promise.all([
+        listActiveSaveSummaries(authUser),
+        listActiveOverrides(authUser),
+        authUser ? Promise.resolve(null) : loadLocalAchievements(),
       ]);
-      const resolvedTheme = cloudTheme ?? theme;
+      const resolvedTheme = session.preferredTheme ?? theme;
       if (typeof window !== "undefined") {
         document.documentElement.dataset.theme = resolvedTheme;
         window.localStorage.setItem(THEME_KEY, resolvedTheme);
       }
-      const unlockedList: Achievement[] = [...achMap.entries()].map(([key, unlockedAt]) => ({
-        id: key,
-        key,
-        title: key,
-        description: "",
-        unlockedAt,
-      }));
+      const unlockedList = authUser
+        ? entriesToAchievements(session.unlockedAchievements)
+        : entriesToAchievements([...(localAchMap ?? new Map()).entries()]);
+
       set({
         initialized: true,
         theme: resolvedTheme,
-        supabaseEnabled,
+        supabaseEnabled: session.supabaseEnabled,
         authUser,
         saves,
         transferOverrides,
         unlockedAchievements: unlockedList,
       });
     } catch {
-      set({ initialized: true, theme, supabaseEnabled, authUser, error: GENERIC_APP_ERROR });
+      set({
+        initialized: true,
+        theme,
+        supabaseEnabled: session.supabaseEnabled,
+        authUser,
+        error: GENERIC_APP_ERROR,
+      });
     }
   },
 
@@ -254,8 +314,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     set({ theme });
     if (get().authUser) {
-      const client = createBrowserSupabaseClient();
-      if (client) void saveCloudTheme(client, theme);
+      void saveCloudThemeApi(theme);
     }
   },
 
@@ -264,38 +323,37 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   showToast: (toast) => set({ toast }),
 
   signIn: async (email, password) => {
-    const client = createBrowserSupabaseClient();
-    if (!client) {
-      set({ error: "Acesso online indisponível no momento. Use o modo offline." });
-      return false;
-    }
     set({ loading: true, error: null });
-    const { data, error } = await client.auth.signInWithPassword({ email, password });
-    if (error || !data.user) {
-      set({ loading: false, error: toSafeAuthError(error?.message) });
+    try {
+      const result = await signInApi(email, password);
+      if (!result.ok) {
+        set({ loading: false, error: result.error });
+        return false;
+      }
+      const authUser = result.user;
+      const [saves, transferOverrides] = await Promise.all([
+        listActiveSaveSummaries(authUser),
+        listActiveOverrides(authUser),
+      ]);
+      const nextTheme = result.preferredTheme ?? get().theme;
+      if (result.preferredTheme && typeof window !== "undefined") {
+        window.localStorage.setItem(THEME_KEY, result.preferredTheme);
+        document.documentElement.dataset.theme = result.preferredTheme;
+      }
+      set({
+        loading: false,
+        theme: nextTheme,
+        authUser,
+        saves,
+        transferOverrides,
+        unlockedAchievements: entriesToAchievements(result.unlockedAchievements),
+        toast: "Bem-vindo de volta, professor!",
+      });
+      return true;
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
     }
-    const isAdmin = await resolveIsAdmin(client, data.user);
-    const authUser = { id: data.user.id, email: data.user.email ?? email, isAdmin };
-    const [saves, transferOverrides, cloudTheme] = await Promise.all([
-      getActiveSaveRepo(authUser).listSaves(),
-      getActiveOverrideRepo(authUser).listOverrides(),
-      loadCloudTheme(client),
-    ]);
-    const nextTheme = cloudTheme ?? get().theme;
-    if (cloudTheme && typeof window !== "undefined") {
-      window.localStorage.setItem(THEME_KEY, cloudTheme);
-      document.documentElement.dataset.theme = cloudTheme;
-    }
-    set({
-      loading: false,
-      theme: nextTheme,
-      authUser,
-      saves,
-      transferOverrides,
-      toast: "Bem-vindo de volta, professor!",
-    });
-    return true;
   },
 
   signUp: async (email, password) => {
@@ -303,52 +361,44 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
       return false;
     }
-    const client = createBrowserSupabaseClient();
-    if (!client) {
-      set({ error: "Acesso online indisponível no momento. Use o modo offline." });
-      return false;
-    }
     set({ loading: true, error: null });
-    const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
-    const { data, error } = await client.auth.signUp({
-      email,
-      password,
-      options: redirectTo ? { emailRedirectTo: redirectTo } : undefined,
-    });
-    if (error) {
-      set({ loading: false, error: toSafeAuthError(error.message) });
+    try {
+      const result = await signUpApi(email, password);
+      if (!result.ok) {
+        set({ loading: false, error: result.error });
+        return false;
+      }
+      if (result.signedIn && result.user) {
+        const authUser = result.user;
+        const [saves, transferOverrides] = await Promise.all([
+          listActiveSaveSummaries(authUser),
+          listActiveOverrides(authUser),
+        ]);
+        set({ loading: false, authUser, saves, transferOverrides, toast: result.message });
+      } else {
+        set({ loading: false, toast: result.message });
+      }
+      return true;
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
     }
-    if (data.session && data.user) {
-      const isAdmin = await resolveIsAdmin(client, data.user);
-      const authUser = { id: data.user.id, email: data.user.email ?? email, isAdmin };
-      const [saves, transferOverrides] = await Promise.all([
-        getActiveSaveRepo(authUser).listSaves(),
-        getActiveOverrideRepo(authUser).listOverrides(),
-      ]);
-      set({ loading: false, authUser, saves, transferOverrides, toast: "Conta criada! Bom jogo!" });
-    } else {
-      set({ loading: false, toast: "Quase lá! Confira seu e-mail para ativar sua conta." });
-    }
-    return true;
   },
 
   requestPasswordReset: async (email) => {
-    const client = createBrowserSupabaseClient();
-    if (!client) {
-      set({ error: "Acesso online indisponível no momento." });
-      return false;
-    }
     set({ loading: true, error: null });
-    const redirectTo =
-      typeof window !== "undefined" ? `${window.location.origin}/auth/reset-password` : undefined;
-    const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
-    if (error) {
-      set({ loading: false, error: toSafeAuthError(error.message) });
+    try {
+      const result = await resetPasswordApi(email);
+      if (!result.ok) {
+        set({ loading: false, error: result.error });
+        return false;
+      }
+      set({ loading: false, toast: result.message });
+      return true;
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
     }
-    set({ loading: false, toast: "Se o e-mail existir, enviamos o link de recuperação." });
-    return true;
   },
 
   updatePassword: async (newPassword) => {
@@ -356,26 +406,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
       return false;
     }
-    const client = createBrowserSupabaseClient();
-    if (!client) {
-      set({ error: "Acesso online indisponível no momento." });
-      return false;
-    }
     set({ loading: true, error: null });
-    const { error } = await client.auth.updateUser({ password: newPassword });
-    if (error) {
-      set({ loading: false, error: toSafeAuthError(error.message) });
+    try {
+      const result = await updatePasswordApi(newPassword);
+      if (!result.ok) {
+        set({ loading: false, error: result.error });
+        return false;
+      }
+      set({ loading: false, toast: result.message });
+      return true;
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
     }
-    set({ loading: false, toast: "Senha atualizada com sucesso!" });
-    return true;
   },
 
   signOut: async () => {
-    const client = createBrowserSupabaseClient();
-    if (client) await client.auth.signOut();
+    await signOutApi();
     const [saves, transferOverrides] = await Promise.all([
-      localSaveRepo.listSaves(),
+      listActiveSaveSummaries(null),
       localOverrideRepo.listOverrides(),
     ]);
     set({
@@ -400,9 +449,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const localSaves = await localSaveRepo.listSaves();
-      const cloudRepo = getActiveSaveRepo(authUser);
-      for (const s of localSaves) await cloudRepo.save(s);
-      const saves = await cloudRepo.listSaves();
+      for (const s of localSaves) {
+        await saveCloudSaveApi(s);
+      }
+      const saves = await listCloudSavesApi();
       set({
         loading: false,
         saves,
@@ -416,20 +466,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   createNewSave: async (input) => {
     set({ loading: true, error: null });
     try {
-      const res = await fetch("/api/saves/bootstrap", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...input, overrides: get().transferOverrides }),
+      const res = await postJsonCompressed("/api/saves/bootstrap", {
+        ...input,
+        overrides: get().transferOverrides,
       });
-      const json = (await res.json()) as { save?: GameSave; error?: string };
+      const json = (await res.json()) as {
+        save?: GameSave;
+        persistedToCloud?: boolean;
+        error?: string;
+      };
       if (!res.ok || !json.save) {
         set({ loading: false, error: json.error ?? "Não foi possível iniciar sua carreira." });
         return false;
       }
-      const repo = getActiveSaveRepo(get().authUser);
-      await repo.save(json.save);
+      const authUser = get().authUser;
+      if (!json.persistedToCloud) {
+        await saveActiveSave(authUser, json.save);
+      }
       const [saves, viewRes] = await Promise.all([
-        repo.listSaves(),
+        listActiveSaveSummaries(authUser),
         fetchGameViewApi(json.save, toUnlockedEntries(get().unlockedAchievements)),
       ]);
       set({
@@ -451,8 +506,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   openSave: async (saveId) => {
     set({ loading: true, error: null });
     try {
-      const repo = getActiveSaveRepo(get().authUser);
-      const found = await repo.getSave(saveId);
+      const found = await getActiveSaveById(get().authUser, saveId);
       if (!found) {
         set({ loading: false, error: "Carreira não encontrada." });
         return false;
@@ -472,6 +526,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  getSaveForExport: async (saveId) => {
+    try {
+      return await getActiveSaveById(get().authUser, saveId);
+    } catch {
+      set({ error: GENERIC_APP_ERROR });
+      return null;
+    }
+  },
+
   importSaveBackup: async (rawJson) => {
     set({ loading: true, error: null });
     try {
@@ -480,9 +543,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         set({ loading: false, error: parsed.error });
         return false;
       }
-      const repo = getActiveSaveRepo(get().authUser);
-      await repo.save(parsed.save);
-      const saves = await repo.listSaves();
+      const authUser = get().authUser;
+      await saveActiveSave(authUser, parsed.save);
+      const saves = await listActiveSaveSummaries(authUser);
       set({
         loading: false,
         saves,
@@ -503,9 +566,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         set({ loading: false, error: parsed.error });
         return false;
       }
-      const repo = getActiveSaveRepo(get().authUser);
-      await repo.save(parsed.save);
-      const saves = await repo.listSaves();
+      const authUser = get().authUser;
+      await saveActiveSave(authUser, parsed.save);
+      const saves = await listActiveSaveSummaries(authUser);
       set({
         loading: false,
         saves,
@@ -519,16 +582,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   deleteSave: async (saveId) => {
-    const repo = getActiveSaveRepo(get().authUser);
-    await repo.deleteSave(saveId);
-    const saves = await repo.listSaves();
-    const isCurrent = get().activeSave?.id === saveId;
-    set({
-      saves,
-      activeSave: isCurrent ? null : get().activeSave,
-      gameView: isCurrent ? null : get().gameView,
-      toast: "Carreira removida.",
-    });
+    try {
+      const authUser = get().authUser;
+      await deleteActiveSaveById(authUser, saveId);
+      const saves = await listActiveSaveSummaries(authUser);
+      const isCurrent = get().activeSave?.id === saveId;
+      set({
+        saves,
+        activeSave: isCurrent ? null : get().activeSave,
+        gameView: isCurrent ? null : get().gameView,
+        toast: "Carreira removida.",
+      });
+    } catch {
+      set({ error: GENERIC_APP_ERROR });
+    }
   },
 
   refreshGameView: async () => {
@@ -558,9 +625,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         set({ error: res.error ?? "Não foi possível concluir a ação." });
         return false;
       }
-      const repo = getActiveSaveRepo(authUser);
-      await repo.save(res.save);
-      const saves = await repo.listSaves();
+      await saveActiveSave(authUser, res.save);
+      const saves = await listActiveSaveSummaries(authUser);
       if (res.newlyUnlocked.length > 0) {
         persistUnlockedAchievements(authUser, res.unlockedAchievements);
       }
@@ -589,9 +655,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     try {
       const res = await prepareLiveMatchApi(activeSave);
       if (res.kind === "season_advanced") {
-        const repo = getActiveSaveRepo(authUser);
-        await repo.save(res.save);
-        const saves = await repo.listSaves();
+        await saveActiveSave(authUser, res.save);
+        const saves = await listActiveSaveSummaries(authUser);
         set({
           activeSave: res.save,
           gameView: res.view,
@@ -620,9 +685,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         liveSubs,
         toUnlockedEntries(unlockedAchievements),
       );
-      const repo = getActiveSaveRepo(authUser);
-      await repo.save(res.save);
-      const saves = await repo.listSaves();
+      await saveActiveSave(authUser, res.save);
+      const saves = await listActiveSaveSummaries(authUser);
       if (res.newlyUnlocked.length > 0) {
         persistUnlockedAchievements(authUser, res.unlockedAchievements);
       }
@@ -649,9 +713,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
     try {
-      const repo = getActiveOverrideRepo(authUser);
-      await repo.addOverride(override);
-      const transferOverrides = await repo.listOverrides();
+      await addCloudOverrideApi(override);
+      const transferOverrides = await listCloudOverridesApi();
       set({ transferOverrides, toast: "Atualização de transferência salva!" });
     } catch {
       set({ error: "Não foi possível salvar a atualização da base." });
@@ -665,9 +728,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
     try {
-      const repo = getActiveOverrideRepo(authUser);
-      await repo.removeOverride(overrideId);
-      const transferOverrides = await repo.listOverrides();
+      await removeCloudOverrideApi(overrideId);
+      const transferOverrides = await listCloudOverridesApi();
       set({ transferOverrides, toast: "Atualização removida." });
     } catch {
       set({ error: "Não foi possível remover a atualização da base." });

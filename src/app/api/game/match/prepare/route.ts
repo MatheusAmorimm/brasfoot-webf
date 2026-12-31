@@ -4,6 +4,7 @@ import { prepareLiveMatch } from "@/application/use-cases/prepare-live-match.use
 import type { GameSave } from "@/domain/entities/save";
 
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
+import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
     }
     const result = prepareLiveMatch(parsed.data.save as unknown as GameSave);
-    return NextResponse.json(result);
+    return jsonGzipResponse(result);
   } catch (err) {
     console.error("[api/game/match/prepare]", err);
     return NextResponse.json(

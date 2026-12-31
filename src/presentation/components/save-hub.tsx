@@ -43,6 +43,7 @@ export function SaveHub() {
   const transferOverrides = useGameStore((s) => s.transferOverrides);
   const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
   const openSave = useGameStore((s) => s.openSave);
+  const getSaveForExport = useGameStore((s) => s.getSaveForExport);
   const importSaveBackup = useGameStore((s) => s.importSaveBackup);
   const importEncryptedSaveBackup = useGameStore((s) => s.importEncryptedSaveBackup);
   const deleteSave = useGameStore((s) => s.deleteSave);
@@ -67,9 +68,11 @@ export function SaveHub() {
     URL.revokeObjectURL(url);
   };
 
-  const handleExportSave = (save: GameSave) => {
+  const handleExportSave = async (saveId: string) => {
+    const full = await getSaveForExport(saveId);
+    if (!full) return;
     setBackupPassword("");
-    setCryptoModal({ kind: "export", save });
+    setCryptoModal({ kind: "export", save: full });
   };
 
   const confirmExport = async (encrypted: boolean) => {
@@ -326,88 +329,78 @@ export function SaveHub() {
                   </div>
                 ) : (
                   <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {saves.map((s) => {
-                      const userClub = s.world.clubs.find((c) => c.id === s.userClubId);
-                      const natLeague = userClub?.leagueId
-                        ? s.world.leagues.find((l) => l.id === userClub.leagueId)
-                        : null;
-                      const stateLeague = userClub?.stateLeagueId
-                        ? s.world.leagues.find((l) => l.id === userClub.stateLeagueId)
-                        : null;
-
-                      return (
-                        <div
-                          key={s.id}
-                          className="group flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-lg transition hover:border-[var(--accent-primary)]/60"
-                        >
-                          <div className="flex items-start gap-3">
-                            <ClubBadge
-                              assetKey={userClub?.assetKey}
-                              name={userClub?.name ?? s.name}
-                              primaryColor={userClub?.primaryColor}
-                              secondaryColor={userClub?.secondaryColor}
-                              size={48}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <h4 className="truncate font-bold">{s.name}</h4>
-                              <p className="truncate text-xs text-[var(--text-secondary)]">
-                                {userClub?.name ?? "Clube"}
-                              </p>
-                              <p className="truncate text-[11px] font-medium text-[var(--accent-secondary)]">
-                                {natLeague
-                                  ? `${natLeague.name}${stateLeague ? ` · ${stateLeague.name}` : ""}`
-                                  : `Sem Divisão · ${stateLeague?.name ?? "Estadual"}`}
-                              </p>
-                              <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
-                                <span
-                                  className={`rounded-full px-2 py-0.5 font-bold ${
-                                    s.gameMode === "realistic"
-                                      ? "bg-sky-500/20 text-sky-300"
-                                      : "bg-emerald-500/20 text-emerald-300"
-                                  }`}
-                                >
-                                  {s.gameMode === "realistic" ? "Realista" : "Padrão"}
-                                </span>
-                                <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-                                  <Calendar className="h-3 w-3" />
-                                  {formatDatePtBr(s.currentDate)}
-                                </span>
-                                <span className="font-semibold text-[var(--accent-primary)]">
-                                  {formatMoney(userClub?.finances.balance ?? 0)}
-                                </span>
-                              </div>
+                    {saves.map((s) => (
+                      <div
+                        key={s.id}
+                        className="group flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-lg transition hover:border-[var(--accent-primary)]/60"
+                      >
+                        <div className="flex items-start gap-3">
+                          <ClubBadge
+                            assetKey={s.clubAssetKey}
+                            name={s.clubName}
+                            primaryColor={s.primaryColor}
+                            secondaryColor={s.secondaryColor}
+                            size={48}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <h4 className="truncate font-bold">{s.name}</h4>
+                            <p className="truncate text-xs text-[var(--text-secondary)]">
+                              {s.clubName}
+                            </p>
+                            <p className="truncate text-[11px] font-medium text-[var(--accent-secondary)]">
+                              {s.natLeagueName
+                                ? `${s.natLeagueName}${s.stateLeagueName ? ` · ${s.stateLeagueName}` : ""}`
+                                : `Sem Divisão · ${s.stateLeagueName ?? "Estadual"}`}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px]">
+                              <span
+                                className={`rounded-full px-2 py-0.5 font-bold ${
+                                  s.gameMode === "realistic"
+                                    ? "bg-sky-500/20 text-sky-300"
+                                    : "bg-emerald-500/20 text-emerald-300"
+                                }`}
+                              >
+                                {s.gameMode === "realistic" ? "Realista" : "Padrão"}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
+                                <Calendar className="h-3 w-3" />
+                                {formatDatePtBr(s.currentDate)}
+                              </span>
+                              <span className="font-semibold text-[var(--accent-primary)]">
+                                {formatMoney(s.balance)}
+                              </span>
                             </div>
                           </div>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleOpen(s.id)}
-                              className="flex-1 rounded-xl bg-[var(--accent-primary)] py-2 text-xs font-bold text-[var(--accent-contrast)] transition hover:opacity-90"
-                            >
-                              Continuar Carreira
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleExportSave(s)}
-                              aria-label={`Exportar backup de ${s.name}`}
-                              title="Exportar backup"
-                              className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] transition hover:border-[var(--accent-secondary)] hover:text-[var(--accent-secondary)]"
-                            >
-                              <Download className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void deleteSave(s.id)}
-                              aria-label={`Excluir ${s.name}`}
-                              className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] transition hover:border-rose-500/60 hover:text-rose-400"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
                         </div>
-                      );
-                    })}
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handleOpen(s.id)}
+                            className="flex-1 rounded-xl bg-[var(--accent-primary)] py-2 text-xs font-bold text-[var(--accent-contrast)] transition hover:opacity-90"
+                          >
+                            Continuar Carreira
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleExportSave(s.id)}
+                            aria-label={`Exportar backup de ${s.name}`}
+                            title="Exportar backup"
+                            className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] transition hover:border-[var(--accent-secondary)] hover:text-[var(--accent-secondary)]"
+                          >
+                            <Download className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void deleteSave(s.id)}
+                            aria-label={`Excluir ${s.name}`}
+                            className="rounded-xl border border-[var(--border-subtle)] p-2 text-[var(--text-secondary)] transition hover:border-rose-500/60 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </section>

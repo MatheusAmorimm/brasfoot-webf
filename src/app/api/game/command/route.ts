@@ -5,6 +5,7 @@ import { executeGameCommand } from "@/application/use-cases/execute-game-command
 import type { GameSave } from "@/domain/entities/save";
 
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
+import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
     const unlockedMap = new Map(parsed.data.unlockedEntries);
 
     const result = executeGameCommand(save, command, unlockedMap);
-    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+    return jsonGzipResponse(result, result.ok ? 200 : 400);
   } catch (err) {
     console.error("[api/game/command]", err);
     return NextResponse.json(

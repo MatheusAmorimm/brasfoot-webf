@@ -11,6 +11,13 @@ const AWARD_IMAGE_SLUGS: Readonly<Record<string, string>> = {
   golden_glove: "golden-glove",
 };
 
+const AVAILABLE_FLAG_CODES = new Set([
+  "ALE", "ARG", "AUS", "BEL", "BRA", "CAM", "CAN", "CHI",
+  "COL", "COR", "CRO", "DIN", "EGI", "EQU", "ESP", "EUA",
+  "FRA", "HOL", "ING", "ITA", "JAP", "MAR", "MEX", "NIG",
+  "PAR", "PER", "POL", "POR", "SEN", "SUE", "SUI", "URU",
+]);
+
 interface CountryFlagProps {
   readonly code: string;
   readonly name?: string;
@@ -22,7 +29,7 @@ export function CountryFlag({ code, name, size = 20 }: CountryFlagProps) {
   const upper = code.toUpperCase();
   const height = Math.round(size * 0.72);
 
-  if (!failed && upper.length >= 2) {
+  if (!failed && AVAILABLE_FLAG_CODES.has(upper)) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img

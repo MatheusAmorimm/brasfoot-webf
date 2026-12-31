@@ -113,6 +113,9 @@ const forbiddenPresentationImports = [
   /from\s+["']@\/domain\/services\//,
   /from\s+["']@\/application\/use-cases\//,
   /from\s+["']@\/infrastructure\/catalog\//,
+  /from\s+["']@\/infrastructure\/supabase\/client["']/,
+  /from\s+["']@\/infrastructure\/repositories\/supabase-/,
+  /from\s+["']@supabase\/supabase-js["']/,
 ];
 for (const file of presentationFiles) {
   const content = fs.readFileSync(file, "utf8");

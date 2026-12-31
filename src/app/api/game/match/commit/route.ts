@@ -4,6 +4,7 @@ import type { LiveMatchSessionDto } from "@/application/dtos/game-view.dto";
 import { commitLiveMatch } from "@/application/use-cases/commit-live-match.use-case";
 
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
+import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
       parsed.data.liveSubs,
       new Map(parsed.data.unlockedEntries),
     );
-    return NextResponse.json(result);
+    return jsonGzipResponse(result);
   } catch (err) {
     console.error("[api/game/match/commit]", err);
     return NextResponse.json(

@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { safeEmailSchema } from "@/domain/services/input-security";
+import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
+import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
+
+export const dynamic = "force-dynamic";
+
+const bodySchema = z.object({
+  email: safeEmailSchema,
+});
+
+export async function POST(req: NextRequest) {
+  const client = await createServerSupabaseClient();
+  if (!client) {
+    return NextResponse.json(
+      { ok: false, error: "Acesso online indisponível no momento." },
+      { status: 503 },
+    );
+  }
+
+  try {
+    const raw: unknown = await req.json();
+    const parsed = bodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { ok: false, error: "Informe um e-mail válido." },
+        { status: 400 },
+      );
+    }
+
+    const { error } = await client.auth.resetPasswordForEmail(parsed.data.email, {
+      redirectTo: `${req.nextUrl.origin}/auth/reset-password`,
+    });
+    if (error) {
+      return NextResponse.json(
+        { ok: false, error: toSafeAuthErrorMessage(error.message) },
+        { status: 400 },
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      message: "Se o e-mail existir, enviamos o link de recuperação.",
+    });
+  } catch (err) {
+    console.error("[api/auth/reset-password]", err);
+    return NextResponse.json(
+      { ok: false, error: "Não foi possível enviar o link agora. Tente novamente." },
+      { status: 500 },
+    );
+  }
+}
+

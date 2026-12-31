@@ -74,6 +74,22 @@ export async function middleware(req: NextRequest) {
         },
       },
     });
+    // Handle PKCE OAuth/confirmation/recovery code exchange server-side so tokens never hit client JS
+    const code = !pathname.startsWith("/api/") ? req.nextUrl.searchParams.get("code") : null;
+    if (code) {
+      await supabase.auth.exchangeCodeForSession(code).catch(() => null);
+      const cleanUrl = req.nextUrl.clone();
+      cleanUrl.searchParams.delete("code");
+      const redirectRes = NextResponse.redirect(cleanUrl);
+      for (const cookie of res.cookies.getAll()) {
+        redirectRes.cookies.set(cookie);
+      }
+      redirectRes.headers.set("X-Content-Type-Options", "nosniff");
+      redirectRes.headers.set("X-Frame-Options", "DENY");
+      redirectRes.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+      return redirectRes;
+    }
+
     // Server-verified JWT check refreshes expired access tokens safely
     await supabase.auth.getUser().catch(() => null);
   }
