@@ -17,6 +17,7 @@ import {
 } from "@/domain/services/calendar-scheduler";
 import { selectBestStarters } from "@/domain/services/chemistry-calculator";
 import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
+import { createInitialInboxEmails } from "@/domain/services/inbox-service";
 import { runSeasonSanityCheck } from "@/domain/services/season-transition-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
 import type {
@@ -543,7 +544,7 @@ export function createSaveFromCatalog(
   const userRegion = regionByCode.get(userCatalogClub.countryCode);
   const startDate = userRegion?.calendarType === "european" ? `${baseYear}-08-01` : `${baseYear}-01-10`;
 
-  return {
+  const initialSave: GameSave = {
     id: rng.uuid(),
     name: input.name.trim() || `Carreira — ${userCatalogClub.name}`,
     gameMode: input.gameMode,
@@ -554,5 +555,13 @@ export function createSaveFromCatalog(
     rngState: rng.state,
     snapshotVersion: 1,
     world,
+  };
+
+  return {
+    ...initialSave,
+    world: {
+      ...initialSave.world,
+      inbox: createInitialInboxEmails(initialSave),
+    },
   };
 }

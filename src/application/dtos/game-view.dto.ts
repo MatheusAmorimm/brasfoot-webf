@@ -7,7 +7,9 @@ import type { Achievement } from "@/domain/entities/award";
 import type { Club } from "@/domain/entities/club";
 import type { StandingRow } from "@/domain/entities/competition";
 import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
+import type { ManagerEmail } from "@/domain/entities/inbox";
 import type { GameSave } from "@/domain/entities/save";
+import type { BankCreditProfile } from "@/domain/services/bank-credit-service";
 import type { BoardEvaluation } from "@/domain/services/board-service";
 import type { ClubMomentumProfile } from "@/domain/services/club-progression-service";
 import type {
@@ -34,8 +36,12 @@ export interface SlotSponsorOffers {
 
 export interface GameFinancesViewDto {
   readonly momentum: ClubMomentumProfile;
+  readonly creditProfile: BankCreditProfile;
   readonly loanOffers: readonly BankLoanOffer[];
   readonly sponsorGroups: readonly SlotSponsorOffers[];
+  readonly pendingSponsorEmails: readonly ManagerEmail[];
+  readonly pendingEventEmails: readonly ManagerEmail[];
+  readonly canSelfScheduleEvents: boolean;
   readonly unlockedEvents: readonly StadiumEventPreset[];
   readonly lockedEvents: readonly StadiumEventPreset[];
   readonly estimatedEventRevenueById: Readonly<Record<string, number>>;
@@ -46,6 +52,7 @@ export interface GameFinancesViewDto {
 
 export interface GameDerivedViewDto {
   readonly chemistry: number;
+  readonly unreadInboxCount: number;
   readonly sortedStandingsBySeasonId: Readonly<Record<string, readonly StandingRow[]>>;
   readonly board: BoardEvaluation;
   readonly youthCosts: {
@@ -122,7 +129,13 @@ export type GameCommand =
   | { readonly type: "recruit_youth"; readonly category: "sub17" | "sub20" }
   | { readonly type: "promote_youth"; readonly playerId: string }
   | { readonly type: "edit_player"; readonly input: EditPlayerInput }
-  | { readonly type: "create_custom_player"; readonly input: EditPlayerInput };
+  | { readonly type: "create_custom_player"; readonly input: EditPlayerInput }
+  | { readonly type: "mark_email_read"; readonly emailId: string }
+  | {
+      readonly type: "respond_inbox_offer";
+      readonly emailId: string;
+      readonly decision: "accept" | "decline";
+    };
 
 export interface GameCommandResponseDto {
   readonly ok: boolean;

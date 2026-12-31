@@ -7,6 +7,7 @@ import type {
   TransferContract,
 } from "@/domain/entities/economy";
 import type { Player } from "@/domain/entities/player";
+import { adjustCreditScore } from "@/domain/services/bank-credit-service";
 import { addDays, clamp, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
 
 export interface MonthlyEconomyResult {
@@ -62,19 +63,27 @@ export function processMonthlyEconomy(
     if (club.finances.balance >= due) {
       const nextBalance = Math.max(0, loan.remainingBalance + interest - due);
       const remainingMonths = loan.remainingMonths - 1;
+      const isPaidOff = remainingMonths <= 0 || nextBalance <= 0;
+      const nextCreditHistory = adjustCreditScore(
+        club,
+        null,
+        isPaidOff ? 65 : 12,
+        { onTimeDelta: 1, repaidDelta: isPaidOff ? 1 : 0 },
+      );
       clubMap.set(club.id, {
         ...club,
         finances: {
           ...club.finances,
           balance: club.finances.balance - due,
           totalDebt: Math.max(0, club.finances.totalDebt - Math.max(0, due - interest)),
+          creditHistory: nextCreditHistory,
         },
       });
       nextLoans.push({
         ...loan,
         remainingBalance: nextBalance,
         remainingMonths,
-        active: remainingMonths > 0 && nextBalance > 0,
+        active: !isPaidOff,
       });
     } else {
       const missedPayments = club.finances.missedPayments + 1;
@@ -84,6 +93,7 @@ export function processMonthlyEconomy(
         : club.finances.transferbanUntil;
       const ffpFine = shouldBan ? 250_000 : 0;
       const ffpPointsDeducted = missedPayments >= 4 ? club.finances.ffpPointsDeducted + 3 : club.finances.ffpPointsDeducted;
+      const nextCreditHistory = adjustCreditScore(club, null, -60, { missedDelta: 1 });
 
       clubMap.set(club.id, {
         ...club,
@@ -93,6 +103,7 @@ export function processMonthlyEconomy(
           missedPayments,
           transferbanUntil,
           ffpPointsDeducted,
+          creditHistory: nextCreditHistory,
         },
       });
       nextLoans.push({

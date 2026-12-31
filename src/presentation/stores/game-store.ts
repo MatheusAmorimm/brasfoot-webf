@@ -62,6 +62,7 @@ export type LiveMatchSession = LiveMatchSessionDto;
 
 export type GameTab =
   | "overview"
+  | "inbox"
   | "squad"
   | "market"
   | "finances"

@@ -8,6 +8,7 @@ import type {
   TransferContract,
 } from "@/domain/entities/economy";
 import type { Fixture, MatchLog } from "@/domain/entities/fixture";
+import type { ManagerEmail } from "@/domain/entities/inbox";
 import type { InternationalTournament } from "@/domain/entities/international";
 import type { Player, PlayerHistorySnapshot } from "@/domain/entities/player";
 import type { ScoutMission } from "@/domain/entities/scouting";
@@ -48,6 +49,7 @@ export interface SaveWorldState {
   readonly scoutMissions?: readonly ScoutMission[];
   readonly scoutedPlayerIds?: readonly string[];
   readonly internationalTournaments?: readonly InternationalTournament[];
+  readonly inbox?: readonly ManagerEmail[];
 }
 
 export interface GameSave {

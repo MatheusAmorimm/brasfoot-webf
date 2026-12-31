@@ -7,6 +7,13 @@ export interface ClubTactics {
   readonly captainId: string | null;
 }
 
+export interface ClubCreditHistory {
+  readonly score: number; // 0-1000
+  readonly loansRepaidCount: number;
+  readonly installmentsPaidOnTime: number;
+  readonly missedLoanPayments: number;
+}
+
 export interface ClubFinances {
   readonly balance: number;
   readonly totalDebt: number;
@@ -14,6 +21,7 @@ export interface ClubFinances {
   readonly missedPayments: number;
   readonly transferbanUntil: string | null; // YYYY-MM-DD
   readonly ffpPointsDeducted: number;
+  readonly creditHistory?: ClubCreditHistory;
 }
 
 export interface Club {

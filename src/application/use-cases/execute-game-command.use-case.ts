@@ -17,6 +17,10 @@ import {
   renewPlayerContractRealistic,
 } from "@/application/use-cases/manage-contract.use-case";
 import {
+  markInboxEmailRead,
+  respondToInboxOffer,
+} from "@/application/use-cases/manage-inbox.use-case";
+import {
   promoteYouthPlayer,
   recruitYouthProspect,
   upgradeYouthAcademy,
@@ -282,6 +286,17 @@ export function executeGameCommand(
       const res = createCustomPlayer(save, command.input);
       if (!res.ok) return failResult(save, unlockedAchievementsMap, res.error ?? "Falha ao criar jogador.");
       return finalizeResult(res.save, unlockedAchievementsMap, `${res.player?.name ?? "Jogador"} criado no elenco!`);
+    }
+
+    case "mark_email_read": {
+      const nextSave = markInboxEmailRead(save, command.emailId);
+      return finalizeResult(nextSave, unlockedAchievementsMap);
+    }
+
+    case "respond_inbox_offer": {
+      const res = respondToInboxOffer(save, command.emailId, command.decision);
+      if (!res.ok) return failResult(res.save, unlockedAchievementsMap, res.error ?? "Não foi possível responder à proposta.");
+      return finalizeResult(res.save, unlockedAchievementsMap, res.toast, res.soundEffect);
     }
   }
 }

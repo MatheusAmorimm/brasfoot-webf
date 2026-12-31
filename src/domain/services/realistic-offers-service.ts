@@ -197,7 +197,15 @@ export function estimateStadiumEventRevenue(
   momentum?: ClubMomentumProfile,
 ): number {
   const mult = momentum?.offerMultiplier ?? 1.0;
-  return Math.round(club.stadiumCapacity * 32 * preset.revenueMultiplier * mult);
+  const appeal = momentum?.commercialAppeal ?? Math.round(club.reputation * 0.85);
+  // Modest local events for small/low-appeal arenas; full scale for major arenas
+  const perSeat =
+    club.stadiumCapacity < 12_000 && appeal < 30
+      ? 10
+      : club.stadiumCapacity < 25_000
+        ? 20
+        : 32;
+  return Math.max(8_000, Math.round((club.stadiumCapacity * perSeat * preset.revenueMultiplier * mult) / 1_000) * 1_000);
 }
 
 export function getSuggestedFreeEventDates(
@@ -321,9 +329,16 @@ export function generateSponsorOffersBySlot(
   const stadiumTier = momentum?.stadiumTier ?? getStadiumTier(club.stadiumCapacity);
   const momentumMult = momentum?.offerMultiplier ?? 1.0;
 
-  const appealBase = Math.pow(Math.max(appeal, 12) / 36, 2.3) * 2_800_000 * momentumMult;
+  // Humble realistic curve for small clubs (Tier 1 ~R$ 15k-95k), strong scaling for elite
+  const appealBase =
+    appeal < 30
+      ? Math.pow(Math.max(appeal, 10) / 30, 1.8) * 75_000 * momentumMult
+      : Math.pow(appeal / 36, 2.3) * 2_800_000 * momentumMult;
   const stadiumBoost = 0.72 + stadiumTier.level * 0.14 + Math.min(club.stadiumCapacity, 90_000) / 180_000;
-  const round50k = (n: number): number => Math.max(100_000, Math.round(n / 50_000) * 50_000);
+  const roundOffer = (n: number): number => {
+    if (n < 250_000) return Math.max(15_000, Math.round(n / 5_000) * 5_000);
+    return Math.round(n / 50_000) * 50_000;
+  };
   const slots: readonly SponsorshipSlot[] = ["master", "sleeve", "back", "shorts", "naming_rights"];
   const brandPool = TIERED_BRANDS[tier.level];
 
@@ -340,8 +355,8 @@ export function generateSponsorOffersBySlot(
         profileLabel: "Fixo Alto",
         tierLevel: tier.level,
         tierLabel: tier.label,
-        annualValue: round50k(baseAnnual * 1.12),
-        performanceBonus: round50k(baseAnnual * cfg.bonus * 0.7),
+        annualValue: roundOffer(baseAnnual * 1.12),
+        performanceBonus: roundOffer(baseAnnual * cfg.bonus * 0.7),
         durationYears: cfg.years,
         startDate: currentDate,
         endDate: addDays(currentDate, cfg.years * 365),
@@ -353,8 +368,8 @@ export function generateSponsorOffersBySlot(
         profileLabel: "Bônus por Metas",
         tierLevel: tier.level,
         tierLabel: tier.label,
-        annualValue: round50k(baseAnnual * 0.94),
-        performanceBonus: round50k(baseAnnual * cfg.bonus * 1.75),
+        annualValue: roundOffer(baseAnnual * 0.94),
+        performanceBonus: roundOffer(baseAnnual * cfg.bonus * 1.75),
         durationYears: cfg.years,
         startDate: currentDate,
         endDate: addDays(currentDate, cfg.years * 365),
@@ -366,8 +381,8 @@ export function generateSponsorOffersBySlot(
         profileLabel: "Longo Prazo",
         tierLevel: tier.level,
         tierLabel: tier.label,
-        annualValue: round50k(baseAnnual * 1.04),
-        performanceBonus: round50k(baseAnnual * cfg.bonus * 1.1),
+        annualValue: roundOffer(baseAnnual * 1.04),
+        performanceBonus: roundOffer(baseAnnual * cfg.bonus * 1.1),
         durationYears: cfg.years + 2,
         startDate: currentDate,
         endDate: addDays(currentDate, (cfg.years + 2) * 365),

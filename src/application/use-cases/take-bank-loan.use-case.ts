@@ -1,5 +1,12 @@
 import type { BankLoan } from "@/domain/entities/economy";
 import type { GameSave } from "@/domain/entities/save";
+import {
+  adjustCreditScore,
+  evaluateBankCreditProfile,
+  getBankCreditTier,
+  resolveClubCreditHistory,
+} from "@/domain/services/bank-credit-service";
+import { createBankCreditEmail } from "@/domain/services/inbox-service";
 import type { BankLoanOffer } from "@/domain/services/realistic-offers-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
 
@@ -22,10 +29,20 @@ export function takeBankLoan(
     return { ok: false, error: "Clube não encontrado.", save: gameSave };
   }
 
+  const profile = evaluateBankCreditProfile(gameSave, clubId);
   const activeLoans = gameSave.world.loans.filter((l) => l.clubId === clubId && l.active);
-  if (activeLoans.length >= 3) {
-    return { ok: false, error: "Limite máximo de 3 empréstimos bancários ativos atingido.", save: gameSave };
+  if (activeLoans.length >= profile.maxActiveLoans) {
+    return {
+      ok: false,
+      error: `Seu nível de crédito (${profile.tier.label}) permite até ${profile.maxActiveLoans} empréstimo(s) ativo(s). Construa histórico para ampliar o limite.`,
+      save: gameSave,
+    };
   }
+
+  const natLeague = club.leagueId
+    ? gameSave.world.leagues.find((l) => l.id === club.leagueId)
+    : null;
+  const creditHistory = resolveClubCreditHistory(club, natLeague?.division ?? null);
 
   const rng = createSeededRng(gameSave.rngState);
   const loan: BankLoan = {
@@ -49,6 +66,7 @@ export function takeBankLoan(
             ...c.finances,
             balance: c.finances.balance + offer.principal,
             totalDebt: c.finances.totalDebt + offer.principal,
+            creditHistory,
           },
         }
       : c,
@@ -93,6 +111,15 @@ export function repayBankLoan(
     return { ok: false, error: "Saldo insuficiente para quitar este empréstimo.", save: gameSave };
   }
 
+  const natLeague = club.leagueId
+    ? gameSave.world.leagues.find((l) => l.id === club.leagueId)
+    : null;
+  const division = natLeague?.division ?? null;
+  const beforeHistory = resolveClubCreditHistory(club, division);
+  const beforeTier = getBankCreditTier(beforeHistory.score);
+  const afterHistory = adjustCreditScore(club, division, 65, { repaidDelta: 1 });
+  const afterTier = getBankCreditTier(afterHistory.score);
+
   const clubs = gameSave.world.clubs.map((c) =>
     c.id === clubId
       ? {
@@ -101,6 +128,7 @@ export function repayBankLoan(
             ...c.finances,
             balance: c.finances.balance - loan.remainingBalance,
             totalDebt: Math.max(0, c.finances.totalDebt - loan.remainingBalance),
+            creditHistory: afterHistory,
           },
         }
       : c,
@@ -110,12 +138,32 @@ export function repayBankLoan(
     l.id === loanId ? { ...l, remainingBalance: 0, remainingMonths: 0, active: false } : l,
   );
 
+  const inboxRng = createSeededRng((gameSave.rngState ^ 0x9e3779b1) >>> 0);
+  const upgraded = afterTier.level > beforeTier.level;
+  const inbox =
+    clubId === gameSave.userClubId
+      ? [
+          ...(gameSave.world.inbox ?? []),
+          createBankCreditEmail({
+            id: inboxRng.uuid(),
+            date: gameSave.currentDate,
+            senderName: loan.bankName,
+            subject: upgraded
+              ? `Novo nível de crédito desbloqueado: ${afterTier.label}!`
+              : `Empréstimo quitado — Score elevado para ${afterHistory.score}`,
+            body: upgraded
+              ? `Parabéns! Ao quitar seu contrato com ${loan.bankName}, o score de crédito do ${club.name} subiu de ${beforeHistory.score} para ${afterHistory.score}/1000. ` +
+                `Você agora é "${afterTier.label}" (até ${afterTier.maxActiveLoans} empréstimos ativos e novas linhas com juros menores disponíveis em Finanças).`
+              : `O contrato com ${loan.bankName} foi quitado com sucesso. Seu score bancário subiu para ${afterHistory.score}/1000 (${afterTier.label}).`,
+          }),
+        ].slice(-80)
+      : gameSave.world.inbox;
+
   return {
     ok: true,
     save: {
       ...gameSave,
-      world: { ...gameSave.world, clubs, loans },
+      world: { ...gameSave.world, clubs, loans, inbox },
     },
   };
 }
-

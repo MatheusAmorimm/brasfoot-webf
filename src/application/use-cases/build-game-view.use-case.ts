@@ -14,13 +14,13 @@ import {
 } from "@/application/use-cases/manage-youth-academy.use-case";
 import type { StandingRow } from "@/domain/entities/competition";
 import type { GameSave } from "@/domain/entities/save";
+import { evaluateBankCreditProfile } from "@/domain/services/bank-credit-service";
 import { evaluateBoardStatus } from "@/domain/services/board-service";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
 import {
   estimateStadiumEventRevenue,
-  generateBankLoanOffers,
   generateSponsorOffersBySlot,
   getAvailableStadiumEvents,
   getPitchRepairCost,
@@ -54,6 +54,8 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
   }
 
   const board = evaluateBoardStatus(save);
+  const inbox = save.world.inbox ?? [];
+  const unreadInboxCount = inbox.filter((m) => !m.read).length;
 
   const scoutedSet = new Set(save.world.scoutedPlayerIds ?? []);
   const isRealistic = save.gameMode === "realistic";
@@ -76,6 +78,7 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
   let finances: GameFinancesViewDto | null = null;
   if (userClub && isRealistic) {
     const momentum = evaluateClubMomentum(save, userClub.id);
+    const creditProfile = evaluateBankCreditProfile(save, userClub.id);
     const eventGroups = getAvailableStadiumEvents(userClub, momentum);
     const estimatedEventRevenueById: Record<string, number> = {};
     for (const preset of eventGroups.unlocked) {
@@ -85,10 +88,23 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
         momentum,
       );
     }
+    const pendingSponsorEmails = inbox
+      .filter((m) => m.category === "sponsor_offer" && m.actionStatus === "pending")
+      .reverse();
+    const pendingEventEmails = inbox
+      .filter((m) => m.category === "stadium_event_offer" && m.actionStatus === "pending")
+      .reverse();
+    const canSelfScheduleEvents =
+      momentum.stadiumTier.level >= 2 || momentum.commercialAppeal >= 28;
+
     finances = {
       momentum,
-      loanOffers: generateBankLoanOffers(userClub),
+      creditProfile,
+      loanOffers: creditProfile.unlockedOffers,
       sponsorGroups: generateSponsorOffersBySlot(userClub, save.currentDate, momentum),
+      pendingSponsorEmails,
+      pendingEventEmails,
+      canSelfScheduleEvents,
       unlockedEvents: eventGroups.unlocked,
       lockedEvents: eventGroups.locked,
       estimatedEventRevenueById,
@@ -100,6 +116,7 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
 
   return {
     chemistry,
+    unreadInboxCount,
     sortedStandingsBySeasonId,
     board,
     youthCosts: {

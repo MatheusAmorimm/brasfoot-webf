@@ -5,7 +5,12 @@ import type { Player, PlayerHistorySnapshot } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { calculatePotm, calculateTotw } from "@/domain/services/award-calculator";
 import { evaluateBoardStatus } from "@/domain/services/board-service";
+import { getBankCreditTier } from "@/domain/services/bank-credit-service";
 import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
+import {
+  createBankCreditEmail,
+  generatePeriodicInboxOffers,
+} from "@/domain/services/inbox-service";
 import { applyMatchToStandings } from "@/domain/services/calendar-scheduler";
 import {
   evaluateMandatoryBuyTriggers,
@@ -385,28 +390,69 @@ export function simulateMatchday(
   clubs = [...bracketRes.clubs];
   news.push(...bracketRes.news);
 
+  const nextSaveBase: GameSave = {
+    ...gameSave,
+    currentDate: upToDate,
+    boardConfidence,
+    rngState: rng.state,
+    world: {
+      ...world,
+      clubs,
+      players,
+      playerHistory,
+      seasons: bracketRes.seasons,
+      fixtures: bracketRes.fixtures,
+      matchLogs: [...world.matchLogs, ...newLogs],
+      loans,
+      contracts,
+      stadiumEvents,
+      awards,
+      news: news.slice(-150),
+      scoutMissions,
+      scoutedPlayerIds,
+      internationalTournaments,
+      inbox: world.inbox,
+    },
+  };
+
+  let nextInbox = generatePeriodicInboxOffers(
+    nextSaveBase,
+    upToDate,
+    nextMonth !== prevMonth,
+  );
+
+  // Notify user in inbox if their bank credit tier leveled up from on-time payments
+  if (gameSave.gameMode === "realistic" && gameSave.userClubId) {
+    const prevClub = world.clubs.find((c) => c.id === gameSave.userClubId);
+    const nextClub = clubs.find((c) => c.id === gameSave.userClubId);
+    const prevScore = prevClub?.finances.creditHistory?.score;
+    const nextScore = nextClub?.finances.creditHistory?.score;
+    if (prevScore !== undefined && nextScore !== undefined && nextScore > prevScore) {
+      const prevTier = getBankCreditTier(prevScore);
+      const nextTier = getBankCreditTier(nextScore);
+      if (nextTier.level > prevTier.level) {
+        const mailRng = createSeededRng((rng.state ^ 0x51e7a3b9) >>> 0);
+        nextInbox = [
+          ...nextInbox,
+          createBankCreditEmail({
+            id: mailRng.uuid(),
+            date: upToDate,
+            subject: `Crédito aprovado: agora você é ${nextTier.label}!`,
+            body:
+              `Com os pagamentos em dia, o score bancário do ${nextClub?.name ?? "clube"} subiu para ${nextScore}/1000. ` +
+              `Novas linhas de crédito com taxas reduzidas e limite de até ${nextTier.maxActiveLoans} empréstimos ativos foram liberadas em Finanças.`,
+          }),
+        ].slice(-80);
+      }
+    }
+  }
+
   return {
     save: {
-      ...gameSave,
-      currentDate: upToDate,
-      boardConfidence,
-      rngState: rng.state,
+      ...nextSaveBase,
       world: {
-        ...world,
-        clubs,
-        players,
-        playerHistory,
-        seasons: bracketRes.seasons,
-        fixtures: bracketRes.fixtures,
-        matchLogs: [...world.matchLogs, ...newLogs],
-        loans,
-        contracts,
-        stadiumEvents,
-        awards,
-        news: news.slice(-150),
-        scoutMissions,
-        scoutedPlayerIds,
-        internationalTournaments,
+        ...nextSaveBase.world,
+        inbox: nextInbox,
       },
     },
     simulatedMatches: dueFixtures.length,
