@@ -4,13 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CloudRain,
   FastForward,
-  LayoutGrid,
   MonitorPlay,
   Pause,
   Play,
   RefreshCw,
   Shield,
-  Tv,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -23,7 +21,6 @@ import {
 } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { MatchClassicView } from "@/presentation/components/match/match-classic-view";
-import { MatchPitchCanvas } from "@/presentation/components/match/match-pitch-canvas";
 import {
   MatchTacticsPanel,
   type LiveSubRecord,
@@ -43,8 +40,6 @@ import {
   type VarCeremonyData,
 } from "@/presentation/lib/var-ceremony";
 import { useGameStore } from "@/presentation/stores/game-store";
-
-const VIEW_MODE_KEY = "brasfoot-web:match-view-mode";
 
 const MENTALITY_LABELS: Readonly<Record<TacticalMentality, string>> = {
   defensive: "Defensiva",
@@ -74,7 +69,6 @@ export function MatchLiveModal() {
 
   const [minute, setMinute] = useState(0);
   const [speed, setSpeed] = useState<0 | 1 | 2 | 4>(2);
-  const [viewMode, setViewMode] = useState<"pitch" | "classic">("pitch");
   const [muted, setMuted] = useState(false);
   const [formation, setFormation] = useState<TacticalFormation>("4-4-2");
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
@@ -92,18 +86,7 @@ export function MatchLiveModal() {
 
   useEffect(() => {
     setMuted(isMatchSoundMuted());
-    if (typeof window !== "undefined") {
-      const savedMode = window.localStorage.getItem(VIEW_MODE_KEY);
-      if (savedMode === "pitch" || savedMode === "classic") setViewMode(savedMode);
-    }
   }, []);
-
-  const switchViewMode = (mode: "pitch" | "classic") => {
-    setViewMode(mode);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(VIEW_MODE_KEY, mode);
-    }
-  };
 
   useEffect(() => {
     if (!liveMatch || !activeSave) return;
@@ -455,7 +438,7 @@ export function MatchLiveModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
+      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
         {/* Scoreboard */}
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
@@ -604,33 +587,6 @@ export function MatchLiveModal() {
             >
               {muted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
             </button>
-
-            <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
-              <button
-                type="button"
-                onClick={() => switchViewMode("pitch")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
-                  viewMode === "pitch"
-                    ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Tv className="h-3.5 w-3.5" />
-                Campo 2D
-              </button>
-              <button
-                type="button"
-                onClick={() => switchViewMode("classic")}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
-                  viewMode === "classic"
-                    ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <LayoutGrid className="h-3.5 w-3.5" />
-                Clássico
-              </button>
-            </div>
           </div>
         </div>
 
@@ -714,59 +670,30 @@ export function MatchLiveModal() {
             </div>
           )}
 
-          {viewMode === "pitch" ? (
-            <MatchPitchCanvas
-              homeClub={effectiveHomeClub}
-              awayClub={effectiveAwayClub}
-              homeStarters={effectiveHomeStarters}
-              awayStarters={effectiveAwayStarters}
-              homeFormation={effectiveHomeClub.tactics.formation}
-              awayFormation={effectiveAwayClub.tactics.formation}
-              events={liveMatch.events}
-              homePossession={liveMatch.homePossession}
-              weather={liveMatch.weather}
-              minute={minute}
-              speed={speed}
-            />
-          ) : (
-            <MatchClassicView
-              homeClub={effectiveHomeClub}
-              awayClub={effectiveAwayClub}
-              homeStarters={effectiveHomeStarters}
-              awayStarters={effectiveAwayStarters}
-              events={liveMatch.events}
-              minute={minute}
-              homePossession={liveMatch.homePossession}
-              subsUsed={subsUsed.map((s) => ({
-                playerId: s.playerId,
-                minute: s.minute,
-                name: `${s.outName} ⇄ ${s.inName}`,
-              }))}
-              userClubId={activeSave.userClubId}
-            />
-          )}
-
-          {/* Live Match Stats Bar */}
-          <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-center text-xs">
-            <div>
-              <p className="text-[10px] uppercase text-[var(--text-secondary)]">Posse de Bola</p>
-              <p className="font-black">
-                {liveMatch.homePossession}% <span className="text-[var(--text-secondary)]">/</span> {100 - liveMatch.homePossession}%
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase text-[var(--text-secondary)]">Finalizações</p>
-              <p className="font-black">
-                {liveMatch.homeShots} <span className="text-[var(--text-secondary)]">x</span> {liveMatch.awayShots}
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase text-[var(--text-secondary)]">xG Esperado</p>
-              <p className="font-black text-[var(--accent-secondary)]">
-                {liveMatch.homeXg.toFixed(2)} <span className="text-[var(--text-secondary)]">x</span> {liveMatch.awayXg.toFixed(2)}
-              </p>
-            </div>
-          </div>
+          <MatchClassicView
+            homeClub={effectiveHomeClub}
+            awayClub={effectiveAwayClub}
+            homeStarters={effectiveHomeStarters}
+            awayStarters={effectiveAwayStarters}
+            events={liveMatch.events}
+            minute={minute}
+            homePossession={liveMatch.homePossession}
+            homeShots={liveMatch.homeShots}
+            awayShots={liveMatch.awayShots}
+            homeXg={liveMatch.homeXg}
+            awayXg={liveMatch.awayXg}
+            currentHomeGoals={currentHomeGoals}
+            currentAwayGoals={currentAwayGoals}
+            roundSummary={liveMatch.roundSummary}
+            competitionName={liveMatch.competitionName}
+            subsUsed={subsUsed.map((s) => ({
+              playerId: s.playerId,
+              outPlayerId: s.outPlayerId,
+              minute: s.minute,
+              name: `${s.outName} ⇄ ${s.inName}`,
+            }))}
+            userClubId={activeSave.userClubId}
+          />
 
           <div className="grid gap-4 md:grid-cols-3">
             {/* Live ticker */}
@@ -847,24 +774,6 @@ export function MatchLiveModal() {
             </div>
           </div>
 
-          {minute >= 90 && liveMatch.roundSummary.length > 0 && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/50 p-3">
-              <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Outros Resultados
-              </h3>
-              <div className="grid gap-1.5 text-xs sm:grid-cols-2">
-                {liveMatch.roundSummary.map((r) => (
-                  <div key={r.fixtureId} className="flex items-center justify-between rounded bg-[var(--bg-surface)] px-3 py-1.5">
-                    <span className="truncate">{r.homeName}</span>
-                    <span className="mx-2 font-black text-[var(--accent-primary)]">
-                      {r.homeGoals} x {r.awayGoals}
-                    </span>
-                    <span className="truncate text-right">{r.awayName}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         <div className="flex items-center justify-end border-t border-[var(--border-subtle)] px-6 py-3">

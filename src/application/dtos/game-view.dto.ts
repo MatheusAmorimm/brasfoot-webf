@@ -70,6 +70,32 @@ export interface GameDerivedViewDto {
   readonly finances: GameFinancesViewDto | null;
 }
 
+export interface LiveRoundGoalEventDto {
+  readonly minute: number;
+  readonly side: "home" | "away";
+  readonly scorerName: string;
+}
+
+export interface LiveRoundMatchDto {
+  readonly fixtureId: string;
+  readonly competitionName: string;
+  readonly isUserMatch: boolean;
+  readonly isSameCompetition: boolean;
+  readonly homeName: string;
+  readonly awayName: string;
+  readonly homeAssetKey?: string;
+  readonly awayAssetKey?: string;
+  readonly homePrimaryColor: string;
+  readonly homeSecondaryColor: string;
+  readonly awayPrimaryColor: string;
+  readonly awaySecondaryColor: string;
+  readonly homeGoals: number;
+  readonly awayGoals: number;
+  readonly penaltyHomeGoals: number | null;
+  readonly penaltyAwayGoals: number | null;
+  readonly goalEvents: readonly LiveRoundGoalEventDto[];
+}
+
 export interface LiveMatchSessionDto {
   readonly fixture: Fixture;
   readonly homeClub: Club;
@@ -90,13 +116,7 @@ export interface LiveMatchSessionDto {
   readonly competitionName: string;
   readonly isUserHome: boolean;
   readonly simulatedRoundSave: GameSave;
-  readonly roundSummary: ReadonlyArray<{
-    readonly fixtureId: string;
-    readonly homeName: string;
-    readonly awayName: string;
-    readonly homeGoals: number;
-    readonly awayGoals: number;
-  }>;
+  readonly roundSummary: readonly LiveRoundMatchDto[];
 }
 
 export type GameCommand =

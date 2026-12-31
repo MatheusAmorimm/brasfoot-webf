@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
+import type { LiveRoundMatchDto } from "@/application/dtos/game-view.dto";
 import type { Club } from "@/domain/entities/club";
 import type { MatchEvent } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
 import { POSITION_LABELS_PT } from "@/domain/types/enums";
+import { ClubBadge } from "@/presentation/components/club-badge";
 
 interface MatchClassicViewProps {
   readonly homeClub: Club;
@@ -13,8 +16,17 @@ interface MatchClassicViewProps {
   readonly events: readonly MatchEvent[];
   readonly minute: number;
   readonly homePossession: number;
+  readonly homeShots: number;
+  readonly awayShots: number;
+  readonly homeXg: number;
+  readonly awayXg: number;
+  readonly currentHomeGoals: number;
+  readonly currentAwayGoals: number;
+  readonly roundSummary: readonly LiveRoundMatchDto[];
+  readonly competitionName: string;
   readonly subsUsed: ReadonlyArray<{
     readonly playerId: string;
+    readonly outPlayerId?: string;
     readonly minute: number;
     readonly name: string;
   }>;
@@ -50,12 +62,14 @@ function TeamLineupColumn({
   starters,
   events,
   minute,
+  subInMinuteByPlayerId,
   align,
 }: {
   readonly club: Club;
   readonly starters: readonly Player[];
   readonly events: readonly MatchEvent[];
   readonly minute: number;
+  readonly subInMinuteByPlayerId: ReadonlyMap<string, number>;
   readonly align: "left" | "right";
 }) {
   return (
@@ -65,9 +79,12 @@ function TeamLineupColumn({
           align === "right" ? "flex-row-reverse text-right" : ""
         }`}
       >
-        <span
-          className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/40"
-          style={{ backgroundColor: club.primaryColor || "#16a34a" }}
+        <ClubBadge
+          assetKey={club.assetKey}
+          name={club.name}
+          primaryColor={club.primaryColor}
+          secondaryColor={club.secondaryColor}
+          size={22}
         />
         <div className="min-w-0">
           <p className="truncate text-xs font-black">{club.name}</p>
@@ -80,7 +97,9 @@ function TeamLineupColumn({
       <ul className="space-y-1.5 text-xs">
         {starters.slice(0, 11).map((p) => {
           const badges = computeBadges(events, p.id, minute);
-          const drain = Math.round((minute / 90) * 34);
+          const subInMinute = subInMinuteByPlayerId.get(p.id);
+          const elapsed = subInMinute !== undefined ? Math.max(0, minute - subInMinute) : minute;
+          const drain = Math.round((elapsed / 90) * 34);
           const liveStamina = Math.max(18, Math.min(100, p.stamina - drain));
           const stamColor =
             liveStamina >= 65
@@ -92,20 +111,28 @@ function TeamLineupColumn({
           return (
             <li
               key={p.id}
-              className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface)]/80 px-2.5 py-1.5"
+              className="flex items-center justify-between gap-2 rounded-lg bg-[var(--bg-surface)]/80 px-2 py-1.5"
             >
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="w-8 shrink-0 rounded bg-[var(--bg-elevated)] py-0.5 text-center font-mono text-[9px] font-bold text-[var(--accent-secondary)]">
                   {p.primaryPosition}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <span
                       className={`truncate font-semibold ${badges.red > 0 ? "text-rose-400 line-through" : ""}`}
                       title={POSITION_LABELS_PT[p.primaryPosition]}
                     >
                       {p.name}
                     </span>
+                    {subInMinute !== undefined && subInMinute <= minute && (
+                      <span
+                        className="shrink-0 rounded bg-emerald-500/20 px-1 py-px font-mono text-[9px] font-bold text-emerald-300"
+                        title={`Entrou aos ${subInMinute}'`}
+                      >
+                        ↑{subInMinute}&apos;
+                      </span>
+                    )}
                     {badges.goals > 0 && (
                       <span className="shrink-0 text-[10px] font-black text-emerald-400">
                         {"⚽".repeat(Math.min(3, badges.goals))}
@@ -125,7 +152,7 @@ function TeamLineupColumn({
                     )}
                   </div>
                   <div className="mt-0.5 flex items-center gap-1.5">
-                    <div className="h-1 w-16 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
+                    <div className="h-1 w-14 overflow-hidden rounded-full bg-[var(--bg-elevated)]">
                       <div
                         className={`h-full transition-all duration-300 ${stamColor}`}
                         style={{ width: `${liveStamina}%` }}
@@ -148,6 +175,189 @@ function TeamLineupColumn({
   );
 }
 
+function LiveRoundBoard({
+  roundSummary,
+  competitionName,
+  minute,
+  currentHomeGoals,
+  currentAwayGoals,
+}: {
+  readonly roundSummary: readonly LiveRoundMatchDto[];
+  readonly competitionName: string;
+  readonly minute: number;
+  readonly currentHomeGoals: number;
+  readonly currentAwayGoals: number;
+}) {
+  const [filterMode, setFilterMode] = useState<"round" | "all">("round");
+  const hasOtherCompetitions = roundSummary.some((r) => !r.isSameCompetition);
+  const visibleMatches =
+    hasOtherCompetitions && filterMode === "round"
+      ? roundSummary.filter((r) => r.isSameCompetition)
+      : roundSummary;
+
+  const isFinished = minute >= 90;
+
+  return (
+    <div className="flex h-full flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+        <div className="min-w-0">
+          <h3 className="text-xs font-black uppercase tracking-wider text-[var(--text-primary)]">
+            Jogos do Dia
+          </h3>
+          <p className="truncate text-[10px] text-[var(--text-secondary)]">
+            {hasOtherCompetitions && filterMode === "all"
+              ? "Todas as partidas de hoje"
+              : competitionName}
+          </p>
+        </div>
+
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+            isFinished
+              ? "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+              : "border-emerald-400/50 bg-emerald-500/15 text-emerald-300"
+          }`}
+        >
+          {!isFinished && (
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+          )}
+          {isFinished ? "FINAL" : "AO VIVO"}
+        </span>
+      </div>
+
+      {hasOtherCompetitions && (
+        <div className="mb-2.5 flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-[10px] font-bold">
+          <button
+            type="button"
+            onClick={() => setFilterMode("round")}
+            className={`flex-1 rounded-md px-2 py-1 transition ${
+              filterMode === "round"
+                ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Esta Rodada
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterMode("all")}
+            className={`flex-1 rounded-md px-2 py-1 transition ${
+              filterMode === "all"
+                ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Todos do Dia ({roundSummary.length})
+          </button>
+        </div>
+      )}
+
+      {visibleMatches.length === 0 ? (
+        <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 px-4 py-8 text-center text-xs text-[var(--text-secondary)]">
+          Nenhum outro jogo agendado hoje.
+        </div>
+      ) : (
+        <ul className="max-h-[430px] space-y-1.5 overflow-y-auto pr-1 text-xs">
+          {visibleMatches.map((r) => {
+            const goalsSoFar = r.goalEvents.filter((g) => g.minute <= minute);
+            let liveHome = 0;
+            let liveAway = 0;
+            if (r.isUserMatch) {
+              liveHome = currentHomeGoals;
+              liveAway = currentAwayGoals;
+            } else if (isFinished) {
+              liveHome = r.homeGoals;
+              liveAway = r.awayGoals;
+            } else {
+              for (const g of goalsSoFar) {
+                if (g.side === "home") liveHome += 1;
+                else liveAway += 1;
+              }
+            }
+
+            const recentGoal =
+              !isFinished
+                ? [...goalsSoFar]
+                    .reverse()
+                    .find((g) => minute - g.minute <= 2)
+                : undefined;
+
+            const showCompTag = filterMode === "all" && !r.isSameCompetition;
+            const hasPenalties =
+              isFinished && r.penaltyHomeGoals !== null && r.penaltyAwayGoals !== null;
+
+            return (
+              <li
+                key={r.fixtureId}
+                className={`rounded-lg border px-2.5 py-2 transition-colors ${
+                  recentGoal
+                    ? "animate-pulse border-emerald-400/60 bg-emerald-500/15"
+                    : r.isUserMatch
+                      ? "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/10"
+                      : "border-[var(--border-subtle)]/70 bg-[var(--bg-surface)]/80"
+                }`}
+              >
+                {(r.isUserMatch || showCompTag) && (
+                  <div className="mb-1 flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-wider">
+                    <span className="truncate text-[var(--text-secondary)]">
+                      {showCompTag ? r.competitionName : competitionName}
+                    </span>
+                    {r.isUserMatch && (
+                      <span className="shrink-0 rounded bg-[var(--accent-primary)] px-1.5 py-px text-[var(--accent-contrast)]">
+                        SEU JOGO
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <div className="flex min-w-0 items-center justify-end gap-1.5 text-right">
+                    <span className="truncate font-semibold">{r.homeName}</span>
+                    <ClubBadge
+                      assetKey={r.homeAssetKey}
+                      name={r.homeName}
+                      primaryColor={r.homePrimaryColor}
+                      secondaryColor={r.homeSecondaryColor}
+                      size={18}
+                    />
+                  </div>
+
+                  <div className="min-w-[54px] rounded-md bg-slate-950/90 px-2 py-0.5 text-center font-mono text-xs font-black tracking-wide text-amber-400">
+                    {liveHome} x {liveAway}
+                  </div>
+
+                  <div className="flex min-w-0 items-center justify-start gap-1.5">
+                    <ClubBadge
+                      assetKey={r.awayAssetKey}
+                      name={r.awayName}
+                      primaryColor={r.awayPrimaryColor}
+                      secondaryColor={r.awaySecondaryColor}
+                      size={18}
+                    />
+                    <span className="truncate font-semibold">{r.awayName}</span>
+                  </div>
+                </div>
+
+                {recentGoal && (
+                  <p className="mt-1 truncate text-center text-[10px] font-black text-emerald-300">
+                    ⚽ GOL! {recentGoal.scorerName} ({recentGoal.minute}&apos;)
+                  </p>
+                )}
+
+                {hasPenalties && (
+                  <p className="mt-1 text-center text-[10px] font-bold text-sky-300">
+                    Pênaltis: {r.penaltyHomeGoals} x {r.penaltyAwayGoals}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function MatchClassicView({
   homeClub,
   awayClub,
@@ -156,6 +366,14 @@ export function MatchClassicView({
   events,
   minute,
   homePossession,
+  homeShots,
+  awayShots,
+  homeXg,
+  awayXg,
+  currentHomeGoals,
+  currentAwayGoals,
+  roundSummary,
+  competitionName,
   subsUsed,
   userClubId,
 }: MatchClassicViewProps) {
@@ -165,10 +383,14 @@ export function MatchClassicView({
   const awayPressure = 100 - homePressure;
 
   const userSubs = subsUsed.filter((s) => s.minute <= minute);
+  const subInMinuteByPlayerId = new Map<string, number>();
+  for (const s of userSubs) {
+    subInMinuteByPlayerId.set(s.playerId, s.minute);
+  }
 
   return (
     <div className="space-y-3">
-      {/* Live Pressure Bar */}
+      {/* Live Pressure Bar + Compact Match Stats */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
         <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold">
           <span className="truncate">{homeClub.name} ({homePressure}%)</span>
@@ -193,24 +415,61 @@ export function MatchClassicView({
             }}
           />
         </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[var(--border-subtle)]/70 pt-2.5 text-center text-xs">
+          <div>
+            <p className="text-[10px] uppercase text-[var(--text-secondary)]">Posse de Bola</p>
+            <p className="font-black">
+              {homePossession}% <span className="text-[var(--text-secondary)]">/</span>{" "}
+              {100 - homePossession}%
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase text-[var(--text-secondary)]">Finalizações</p>
+            <p className="font-black">
+              {homeShots} <span className="text-[var(--text-secondary)]">x</span> {awayShots}
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] uppercase text-[var(--text-secondary)]">xG Esperado</p>
+            <p className="font-black text-[var(--accent-secondary)]">
+              {homeXg.toFixed(2)} <span className="text-[var(--text-secondary)]">x</span>{" "}
+              {awayXg.toFixed(2)}
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* Side-by-side Classic Brasfoot Lineups */}
-      <div className="grid gap-3 md:grid-cols-2">
-        <TeamLineupColumn
-          club={homeClub}
-          starters={homeStarters}
-          events={events}
-          minute={minute}
-          align="left"
-        />
-        <TeamLineupColumn
-          club={awayClub}
-          starters={awayStarters}
-          events={events}
-          minute={minute}
-          align="right"
-        />
+      {/* Main 12-col Classic Brasfoot Grid: Lineups + Live Jogos do Dia */}
+      <div className="grid gap-3 lg:grid-cols-12">
+        <div className="grid gap-3 sm:grid-cols-2 lg:col-span-7">
+          <TeamLineupColumn
+            club={homeClub}
+            starters={homeStarters}
+            events={events}
+            minute={minute}
+            subInMinuteByPlayerId={subInMinuteByPlayerId}
+            align="left"
+          />
+          <TeamLineupColumn
+            club={awayClub}
+            starters={awayStarters}
+            events={events}
+            minute={minute}
+            subInMinuteByPlayerId={subInMinuteByPlayerId}
+            align="right"
+          />
+        </div>
+
+        <div className="lg:col-span-5">
+          <LiveRoundBoard
+            roundSummary={roundSummary}
+            competitionName={competitionName}
+            minute={minute}
+            currentHomeGoals={currentHomeGoals}
+            currentAwayGoals={currentAwayGoals}
+          />
+        </div>
       </div>
 
       {userSubs.length > 0 && (
@@ -222,4 +481,3 @@ export function MatchClassicView({
     </div>
   );
 }
-

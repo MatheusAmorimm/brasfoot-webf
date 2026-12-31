@@ -1,24 +1,81 @@
 import { describe, expect, it } from "vitest";
 import { commitLiveMatch } from "@/application/use-cases/commit-live-match.use-case";
+import { prepareLiveMatch } from "@/application/use-cases/prepare-live-match.use-case";
 import type { Club } from "@/domain/entities/club";
-import type { MatchEvent } from "@/domain/entities/fixture";
+import type { League, Region, Season } from "@/domain/entities/competition";
 import { createEmptySeasonStats, type Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import {
-  createPitchSimState,
-  PITCH_HEIGHT,
-  PITCH_PAD_X,
-  PITCH_PAD_Y,
-  PITCH_WIDTH,
-  stepPitchSim,
-  syncPitchLineupAndFormation,
-} from "@/presentation/lib/pitch-2d-engine";
 
-function makeClub(id: string, name: string, formation: Club["tactics"]["formation"]): Club {
+function makeRegion(id: string): Region {
   return {
     id,
-    regionId: "r1",
-    leagueId: "l1",
+    countryCode: "BRA",
+    name: "Brasil",
+    confederation: "CONMEBOL",
+    calendarType: "annual",
+    climateZone: "tropical",
+    hemisphere: "south",
+  };
+}
+
+function makeLeague(
+  id: string,
+  regionId: string,
+  name: string,
+  division: number,
+  clubCount: number,
+): League {
+  return {
+    id,
+    regionId,
+    name,
+    competitionType: "league",
+    division,
+    clubCount,
+    promotedCount: 0,
+    relegatedCount: 0,
+    doubleRoundRobin: true,
+    stateCode: "SP",
+    seasonStartMonth: 1,
+    seasonEndMonth: 12,
+  };
+}
+
+function makeSeason(id: string, leagueId: string, clubIds: readonly string[]): Season {
+  return {
+    id,
+    leagueId,
+    seasonNumber: 1,
+    label: "2026",
+    startDate: "2026-01-01",
+    endDate: "2026-12-31",
+    status: "active",
+    championClubId: null,
+    standings: clubIds.map((clubId) => ({
+      clubId,
+      played: 0,
+      won: 0,
+      drawn: 0,
+      lost: 0,
+      goalsFor: 0,
+      goalsAgainst: 0,
+      points: 0,
+      pointDeduction: 0,
+    })),
+  };
+}
+
+function makeClub(
+  id: string,
+  name: string,
+  formation: Club["tactics"]["formation"],
+  leagueId = "l1",
+  regionId = "r1",
+): Club {
+  return {
+    id,
+    regionId,
+    leagueId,
     stateCode: "SP",
     slug: name.toLowerCase(),
     name,
@@ -91,140 +148,7 @@ function makeStarters(clubId: string, prefix: string): Player[] {
   }));
 }
 
-describe("2D Football Manager Pitch Simulation Engine", () => {
-  it("initializes 22 players inside pitch bounds in real formations", () => {
-    const home = makeClub("home", "Palmeiras", "4-3-3");
-    const away = makeClub("away", "Juventus-SP", "4-4-2");
-    const sim = createPitchSimState({
-      homeClub: home,
-      awayClub: away,
-      homeStarters: makeStarters(home.id, "PAL"),
-      awayStarters: makeStarters(away.id, "JUV"),
-      homePossession: 58,
-    });
-
-    expect(sim.players).toHaveLength(22);
-    expect(sim.players.filter((p) => p.team === "home")).toHaveLength(11);
-    expect(sim.players.filter((p) => p.team === "away")).toHaveLength(11);
-    expect(sim.players.filter((p) => p.role === "gk")).toHaveLength(2);
-    for (const p of sim.players) {
-      expect(p.x).toBeGreaterThanOrEqual(PITCH_PAD_X);
-      expect(p.x).toBeLessThanOrEqual(PITCH_WIDTH - PITCH_PAD_X);
-      expect(p.y).toBeGreaterThanOrEqual(PITCH_PAD_Y);
-      expect(p.y).toBeLessThanOrEqual(PITCH_HEIGHT - PITCH_PAD_Y);
-    }
-  });
-
-  it("keeps the ball pinned to the carrier's feet during dribble and executes real passes", () => {
-    const home = makeClub("home", "Palmeiras", "4-3-3");
-    const away = makeClub("away", "Corinthians", "4-4-2");
-    const sim = createPitchSimState({
-      homeClub: home,
-      awayClub: away,
-      homeStarters: makeStarters(home.id, "PAL"),
-      awayStarters: makeStarters(away.id, "COR"),
-      homePossession: 55,
-    });
-
-    let sawDribbleClose = false;
-    let sawPass = false;
-    for (let i = 0; i < 160; i++) {
-      stepPitchSim(sim, 0.03, 1, [], home.id, away.id);
-      if (sim.ball.state === "pass") {
-        sawPass = true;
-      }
-      if (sim.ball.state === "dribble" && sim.ball.ownerId) {
-        const owner = sim.players.find((p) => p.id === sim.ball.ownerId);
-        if (owner) {
-          const d = Math.hypot(sim.ball.x - owner.x, sim.ball.y - owner.y);
-          expect(d).toBeLessThan(20);
-          sawDribbleClose = true;
-        }
-      }
-    }
-
-    expect(sawPass).toBe(true);
-    expect(sawDribbleClose).toBe(true);
-  });
-
-  it("choreographs a goal shot, shakes the opponent net, and shows GOL banner", () => {
-    const home = makeClub("home", "Palmeiras", "4-3-3");
-    const away = makeClub("away", "Santos", "4-4-2");
-    const homeStarters = makeStarters(home.id, "PAL");
-    const scorer = homeStarters[10]!;
-
-    const sim = createPitchSimState({
-      homeClub: home,
-      awayClub: away,
-      homeStarters,
-      awayStarters: makeStarters(away.id, "SAN"),
-      homePossession: 54,
-    });
-
-    const events: MatchEvent[] = [
-      {
-        minute: 12,
-        type: "goal",
-        clubId: home.id,
-        playerId: scorer.id,
-        secondaryPlayerId: homeStarters[7]!.id,
-        description: `Gol de ${scorer.name}!`,
-      },
-    ];
-
-    // Step through buildup (min 11) and goal (min 12)
-    for (let i = 0; i < 10; i++) {
-      stepPitchSim(sim, 0.03, 11, events, home.id, away.id);
-    }
-    let sawShot = false;
-    let sawNetShake = false;
-    let sawGoalBanner = false;
-
-    for (let i = 0; i < 80; i++) {
-      stepPitchSim(sim, 0.03, 12, events, home.id, away.id);
-      if (sim.ball.state === "shot" && sim.ball.isGoalShot) sawShot = true;
-      if (sim.netShakeSide === "right") sawNetShake = true;
-      if (sim.activeBanner?.tone === "goal") sawGoalBanner = true;
-    }
-
-    expect(sawShot).toBe(true);
-    expect(sawNetShake).toBe(true);
-    expect(sawGoalBanner).toBe(true);
-  });
-
-  it("syncs formation coordinates and live substitutions in-place without resetting the ball", () => {
-    const home = makeClub("home", "Palmeiras", "4-4-2");
-    const away = makeClub("away", "Flamengo", "4-4-2");
-    const homeStarters = makeStarters(home.id, "PAL");
-    const sim = createPitchSimState({
-      homeClub: home,
-      awayClub: away,
-      homeStarters,
-      awayStarters: makeStarters(away.id, "FLA"),
-      homePossession: 52,
-    });
-
-    const ballBeforeX = sim.ball.x;
-    const ballBeforeY = sim.ball.y;
-    const outgoing = homeStarters[10]!;
-    const subIn: Player = { ...outgoing, id: "home-sub-99", name: "Reserva Estrela" };
-    const nextStarters = homeStarters.map((p) => (p.id === outgoing.id ? subIn : p));
-
-    // Suppose outgoing striker currently holds the ball
-    sim.ball.ownerId = outgoing.id;
-
-    syncPitchLineupAndFormation(sim, "home", "3-5-2", nextStarters);
-
-    // Ball position preserved, owner updated to incoming sub
-    expect(sim.ball.x).toBe(ballBeforeX);
-    expect(sim.ball.y).toBe(ballBeforeY);
-    expect(sim.ball.ownerId).toBe("home-sub-99");
-    expect(sim.players.some((p) => p.id === "home-sub-99" && p.name === "Reserva Estrela")).toBe(true);
-    // 3-5-2 has 3 defenders on home side
-    expect(sim.players.filter((p) => p.team === "home" && p.role === "def")).toHaveLength(3);
-    expect(sim.players.filter((p) => p.team === "home" && p.role === "mid")).toHaveLength(5);
-  });
-
+describe("Live Match Session Use Cases", () => {
   it("commits live formation, mentality, and exact outPlayerId -> playerId substitutions", () => {
     const home = makeClub("home", "Juventus-SP", "4-4-2");
     const away = makeClub("away", "Portuguesa", "4-4-2");
@@ -347,6 +271,130 @@ describe("2D Football Manager Pitch Simulation Engine", () => {
     expect(subEvent?.secondaryPlayerId).toBe(outPlayer.id);
     expect(subEvent?.description).toContain(inPlayer.name);
     expect(subEvent?.description).toContain(outPlayer.name);
+  });
+
+  it("populates roundSummary with timed goalEvents matching final scores for same-day matches", () => {
+    const region = makeRegion("r1");
+    const leagueA = makeLeague("l1", region.id, "Paulistão A2", 2, 4);
+    const leagueB = makeLeague("l2", region.id, "Paulistão A1", 1, 2);
+
+    const home = makeClub("c-juv", "Juventus-SP", "4-4-2", leagueA.id, region.id);
+    const away = makeClub("c-por", "Portuguesa", "4-4-2", leagueA.id, region.id);
+    const otherH = makeClub("c-sbe", "São Bento", "4-3-3", leagueA.id, region.id);
+    const otherA = makeClub("c-itu", "Ituano", "4-4-2", leagueA.id, region.id);
+    const regH = makeClub("c-pal", "Palmeiras", "4-3-3", leagueB.id, region.id);
+    const regA = makeClub("c-cor", "Corinthians", "4-4-2", leagueB.id, region.id);
+
+    const clubs = [home, away, otherH, otherA, regH, regA];
+    const players = clubs.flatMap((c) => makeStarters(c.id, c.name.slice(0, 3).toUpperCase()));
+
+    const save: GameSave = {
+      id: "save-2",
+      name: "Teste Rodada",
+      gameMode: "classic",
+      currentDate: "2026-02-01",
+      userClubId: home.id,
+      boardConfidence: 70,
+      activeCountryCodes: ["BRA"],
+      rngState: 98765,
+      snapshotVersion: 1,
+      world: {
+        regions: [region],
+        leagues: [leagueA, leagueB],
+        seasons: [
+          makeSeason("s1", leagueA.id, [home.id, away.id, otherH.id, otherA.id]),
+          makeSeason("s2", leagueB.id, [regH.id, regA.id]),
+        ],
+        clubs,
+        players,
+        playerHistory: [],
+        contracts: [],
+        sponsorships: [],
+        loans: [],
+        stadiumEvents: [],
+        fixtures: [
+          {
+            id: "fx-user",
+            leagueId: leagueA.id,
+            seasonId: "s1",
+            round: 1,
+            stage: "regular",
+            matchDate: "2026-02-01",
+            homeClubId: home.id,
+            awayClubId: away.id,
+            homeGoals: null,
+            awayGoals: null,
+            weather: null,
+            status: "scheduled",
+          },
+          {
+            id: "fx-same-league",
+            leagueId: leagueA.id,
+            seasonId: "s1",
+            round: 1,
+            stage: "regular",
+            matchDate: "2026-02-01",
+            homeClubId: otherH.id,
+            awayClubId: otherA.id,
+            homeGoals: null,
+            awayGoals: null,
+            weather: null,
+            status: "scheduled",
+          },
+          {
+            id: "fx-same-region",
+            leagueId: leagueB.id,
+            seasonId: "s2",
+            round: 1,
+            stage: "regular",
+            matchDate: "2026-02-01",
+            homeClubId: regH.id,
+            awayClubId: regA.id,
+            homeGoals: null,
+            awayGoals: null,
+            weather: null,
+            status: "scheduled",
+          },
+        ],
+        matchLogs: [],
+        awards: [],
+        news: [],
+      },
+    };
+
+    const prepared = prepareLiveMatch(save);
+    expect(prepared.kind).toBe("ready");
+    if (prepared.kind !== "ready") return;
+
+    const { roundSummary } = prepared.session;
+    expect(roundSummary).toHaveLength(3);
+
+    // Same competition sorted first, user match pinned at index 0
+    expect(roundSummary[0]?.fixtureId).toBe("fx-user");
+    expect(roundSummary[0]?.isUserMatch).toBe(true);
+    expect(roundSummary[0]?.isSameCompetition).toBe(true);
+
+    expect(roundSummary[1]?.fixtureId).toBe("fx-same-league");
+    expect(roundSummary[1]?.isUserMatch).toBe(false);
+    expect(roundSummary[1]?.isSameCompetition).toBe(true);
+
+    expect(roundSummary[2]?.fixtureId).toBe("fx-same-region");
+    expect(roundSummary[2]?.isUserMatch).toBe(false);
+    expect(roundSummary[2]?.isSameCompetition).toBe(false);
+    expect(roundSummary[2]?.competitionName).toBe("Paulistão A1");
+
+    for (const match of roundSummary) {
+      const homeGoalEvents = match.goalEvents.filter((g) => g.side === "home").length;
+      const awayGoalEvents = match.goalEvents.filter((g) => g.side === "away").length;
+      expect(homeGoalEvents).toBe(match.homeGoals);
+      expect(awayGoalEvents).toBe(match.awayGoals);
+      for (let i = 1; i < match.goalEvents.length; i++) {
+        expect(match.goalEvents[i]!.minute).toBeGreaterThanOrEqual(match.goalEvents[i - 1]!.minute);
+      }
+      for (const g of match.goalEvents) {
+        expect(g.scorerName.length).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

@@ -1,6 +1,8 @@
 import type {
   GameDerivedViewDto,
   LiveMatchSessionDto,
+  LiveRoundGoalEventDto,
+  LiveRoundMatchDto,
 } from "@/application/dtos/game-view.dto";
 import { advanceRegionSeason } from "@/application/use-cases/advance-season.use-case";
 import { buildGameView } from "@/application/use-cases/build-game-view.use-case";
@@ -73,20 +75,83 @@ export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
         });
 
   const clubById = new Map(activeSave.world.clubs.map((c) => [c.id, c]));
-  const roundSummary = simResult.save.world.fixtures
-    .filter(
-      (f) =>
-        f.leagueId === nextFixture.leagueId &&
-        f.matchDate === nextFixture.matchDate &&
-        f.status === "played",
-    )
-    .map((f) => ({
+  const leagueById = new Map(activeSave.world.leagues.map((l) => [l.id, l]));
+  const playerById = new Map(activeSave.world.players.map((p) => [p.id, p]));
+  const logByFixtureId = new Map(simResult.matchLogs.map((l) => [l.fixtureId, l]));
+
+  const sameDayFixtures = simResult.save.world.fixtures
+    .filter((f) => {
+      if (f.matchDate !== nextFixture.matchDate || f.status !== "played") return false;
+      if (f.leagueId === nextFixture.leagueId) return true;
+      return leagueById.get(f.leagueId)?.regionId === region.id;
+    })
+    .sort((a, b) => {
+      const aSame = a.leagueId === nextFixture.leagueId ? 0 : 1;
+      const bSame = b.leagueId === nextFixture.leagueId ? 0 : 1;
+      if (aSame !== bSame) return aSame - bSame;
+
+      const aUser = a.id === nextFixture.id ? 0 : 1;
+      const bUser = b.id === nextFixture.id ? 0 : 1;
+      if (aUser !== bUser) return aUser - bUser;
+
+      const leagueA = leagueById.get(a.leagueId);
+      const leagueB = leagueById.get(b.leagueId);
+      const tierA = leagueA?.tier ?? leagueA?.division ?? 99;
+      const tierB = leagueB?.tier ?? leagueB?.division ?? 99;
+      if (tierA !== tierB) return tierA - tierB;
+
+      const nameCmp = (leagueA?.name ?? "").localeCompare(leagueB?.name ?? "");
+      if (nameCmp !== 0) return nameCmp;
+
+      const homeA = clubById.get(a.homeClubId)?.name ?? "";
+      const homeB = clubById.get(b.homeClubId)?.name ?? "";
+      return homeA.localeCompare(homeB);
+    });
+
+  const sameCompetitionCount = sameDayFixtures.filter(
+    (f) => f.leagueId === nextFixture.leagueId,
+  ).length;
+  const cappedFixtures = sameDayFixtures.slice(0, Math.max(24, sameCompetitionCount));
+
+  const roundSummary: LiveRoundMatchDto[] = cappedFixtures.map((f) => {
+    const home = clubById.get(f.homeClubId);
+    const away = clubById.get(f.awayClubId);
+    const fixLeague = leagueById.get(f.leagueId);
+    const rawEvents =
+      logByFixtureId.get(f.id)?.events ??
+      (f.id === nextFixture.id ? (fallbackSim?.matchLog.events ?? []) : []);
+
+    const goalEvents: LiveRoundGoalEventDto[] = rawEvents
+      .filter((ev) => ev.type === "goal")
+      .map(
+        (ev): LiveRoundGoalEventDto => ({
+          minute: ev.minute,
+          side: ev.clubId === f.homeClubId ? "home" : "away",
+          scorerName: (ev.playerId ? playerById.get(ev.playerId)?.name : undefined) ?? "Gol",
+        }),
+      )
+      .sort((a, b) => a.minute - b.minute);
+
+    return {
       fixtureId: f.id,
-      homeName: clubById.get(f.homeClubId)?.name ?? "Casa",
-      awayName: clubById.get(f.awayClubId)?.name ?? "Fora",
+      competitionName: fixLeague?.name ?? league.name,
+      isUserMatch: f.id === nextFixture.id,
+      isSameCompetition: f.leagueId === nextFixture.leagueId,
+      homeName: home?.name ?? "Casa",
+      awayName: away?.name ?? "Fora",
+      homeAssetKey: home?.assetKey,
+      awayAssetKey: away?.assetKey,
+      homePrimaryColor: home?.primaryColor ?? "#16a34a",
+      homeSecondaryColor: home?.secondaryColor ?? "#ffffff",
+      awayPrimaryColor: away?.primaryColor ?? "#38bdf8",
+      awaySecondaryColor: away?.secondaryColor ?? "#ffffff",
       homeGoals: f.homeGoals ?? 0,
       awayGoals: f.awayGoals ?? 0,
-    }));
+      penaltyHomeGoals: f.penaltyHomeGoals ?? null,
+      penaltyAwayGoals: f.penaltyAwayGoals ?? null,
+      goalEvents,
+    };
+  });
 
   return {
     kind: "ready",
