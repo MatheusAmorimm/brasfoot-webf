@@ -28,6 +28,7 @@ import {
   MatchTacticsPanel,
   type LiveSubRecord,
 } from "@/presentation/components/match/match-tactics-panel";
+import { VarDramaticOverlay } from "@/presentation/components/match/var-dramatic-overlay";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { KNOCKOUT_STAGE_LABELS_PT } from "@/presentation/lib/format";
 import {
@@ -37,6 +38,10 @@ import {
   startAmbientSound,
   stopAmbientSounds,
 } from "@/presentation/lib/match-sound";
+import {
+  findVarCeremonyForEvent,
+  type VarCeremonyData,
+} from "@/presentation/lib/var-ceremony";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 const VIEW_MODE_KEY = "brasfoot-web:match-view-mode";
@@ -75,11 +80,13 @@ export function MatchLiveModal() {
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
   const [halftimePaused, setHalftimePaused] = useState(false);
   const [showTacticsPanel, setShowTacticsPanel] = useState(false);
+  const [activeVarCeremony, setActiveVarCeremony] = useState<VarCeremonyData | null>(null);
   const [subsUsed, setSubsUsed] = useState<LiveSubRecord[]>([]);
   const [liveUserStarters, setLiveUserStarters] = useState<Player[]>([]);
   const [tacticalEvents, setTacticalEvents] = useState<MatchEvent[]>([]);
 
   const playedKeysRef = useRef<Set<string>>(new Set());
+  const triggeredVarKeysRef = useRef<Set<string>>(new Set());
   const halftimeDoneRef = useRef(false);
   const lastActiveSpeedRef = useRef<1 | 2 | 4>(2);
 
@@ -105,10 +112,12 @@ export function MatchLiveModal() {
     lastActiveSpeedRef.current = 2;
     setHalftimePaused(false);
     setShowTacticsPanel(false);
+    setActiveVarCeremony(null);
     halftimeDoneRef.current = false;
     setSubsUsed([]);
     setTacticalEvents([]);
     playedKeysRef.current.clear();
+    triggeredVarKeysRef.current.clear();
 
     const uClub = liveMatch.isUserHome ? liveMatch.homeClub : liveMatch.awayClub;
     setFormation(uClub.tactics.formation);
@@ -118,9 +127,16 @@ export function MatchLiveModal() {
     );
   }, [liveMatch?.fixture.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Clock progression with automatic halftime pause at 45'
+  // Clock progression with automatic halftime pause at 45' and VAR ceremony freeze
   useEffect(() => {
-    if (!liveMatch || speed === 0 || minute >= 90 || halftimePaused || showTacticsPanel) {
+    if (
+      !liveMatch ||
+      speed === 0 ||
+      minute >= 90 ||
+      halftimePaused ||
+      showTacticsPanel ||
+      activeVarCeremony
+    ) {
       return;
     }
     const ms = speed === 1 ? 420 : speed === 2 ? 200 : 80;
@@ -136,7 +152,28 @@ export function MatchLiveModal() {
       });
     }, ms);
     return () => clearTimeout(timer);
-  }, [liveMatch, speed, minute, halftimePaused, showTacticsPanel]);
+  }, [liveMatch, speed, minute, halftimePaused, showTacticsPanel, activeVarCeremony]);
+
+  // Trigger dramatic VAR ceremony & pause playback on every `var_review`
+  useEffect(() => {
+    if (!liveMatch || minute >= 90 || activeVarCeremony) return;
+    for (let i = 0; i < liveMatch.events.length; i++) {
+      const ev = liveMatch.events[i];
+      if (!ev || ev.type !== "var_review" || ev.minute !== minute) continue;
+      const key = `${ev.minute}:${i}`;
+      if (triggeredVarKeysRef.current.has(key)) continue;
+      triggeredVarKeysRef.current.add(key);
+      const ceremony = findVarCeremonyForEvent(liveMatch.events, i);
+      if (ceremony) {
+        if (speed === 1 || speed === 2 || speed === 4) {
+          lastActiveSpeedRef.current = speed;
+        }
+        setSpeed(0);
+        setActiveVarCeremony(ceremony);
+        return;
+      }
+    }
+  }, [liveMatch, minute, speed, activeVarCeremony]);
 
   // Ambient stadium crowd (+ rain layer on rainy matches) during active playback
   useEffect(() => {
@@ -197,19 +234,21 @@ export function MatchLiveModal() {
         playMatchSound("yellow_card", muted);
       } else if (ev.type === "offside") {
         playMatchSound("offside", muted);
-      } else if (ev.type === "var_review" || ev.type === "var_goal_disallowed") {
-        playMatchSound("offside", muted);
+      } else if (ev.type === "var_review") {
+        // Sound cues for var_review are orchestrated inside VarDramaticOverlay
+      } else if (ev.type === "var_goal_disallowed") {
+        if (!activeVarCeremony) playMatchSound("offside", muted);
       } else if (ev.type === "var_penalty_awarded") {
-        playMatchSound("penalty", muted);
+        if (!activeVarCeremony) playMatchSound("penalty", muted);
       } else if (ev.type === "var_foul_card") {
-        playMatchSound("foul", muted);
+        if (!activeVarCeremony) playMatchSound("foul", muted);
       } else if (ev.type === "penalty_shootout") {
         playMatchSound("penalty", muted);
       } else if (ev.type === "injury") {
         playMatchSound("injury", muted);
       }
     }
-  }, [liveMatch, minute, muted]);
+  }, [liveMatch, minute, muted, activeVarCeremony]);
 
   const visibleEvents = useMemo(() => {
     if (!liveMatch) return [];
@@ -387,7 +426,19 @@ export function MatchLiveModal() {
     halftimeDoneRef.current = true;
     setHalftimePaused(false);
     setShowTacticsPanel(false);
+    setActiveVarCeremony(null);
     setMinute(90);
+  };
+
+  const handleVarComplete = () => {
+    const completed = activeVarCeremony;
+    setActiveVarCeremony(null);
+    if (completed) {
+      setMinute((m) => Math.max(m, completed.verdictMinute));
+    }
+    if (!halftimePaused && !showTacticsPanel && minute < 90) {
+      setSpeed(lastActiveSpeedRef.current);
+    }
   };
 
   const toggleMute = () => {
@@ -837,6 +888,22 @@ export function MatchLiveModal() {
           </button>
         </div>
       </div>
+
+      {activeVarCeremony && (
+        <VarDramaticOverlay
+          ceremony={activeVarCeremony}
+          club={
+            activeVarCeremony.clubId === liveMatch.homeClub.id
+              ? liveMatch.homeClub
+              : activeVarCeremony.clubId === liveMatch.awayClub.id
+                ? liveMatch.awayClub
+                : null
+          }
+          isUserTeam={activeVarCeremony.clubId === activeSave.userClubId}
+          muted={muted}
+          onComplete={handleVarComplete}
+        />
+      )}
     </div>
   );
 }
