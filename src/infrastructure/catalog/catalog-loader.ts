@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import type {
   CatalogClubSummary,
   CatalogPlayerSummary,
@@ -14,22 +15,104 @@ let cachedCatalog: ImportedCatalog | null = null;
 let cachedRegions: CatalogRegionSummary[] | null = null;
 let cachedClubs: CatalogClubSummary[] | null = null;
 let cachedPlayers: CatalogPlayerSummary[] | null = null;
+let inflightCatalogLoad: Promise<ImportedCatalog> | null = null;
 
 function resolveCatalogPath(): string {
   return path.join(process.cwd(), "data", "generated", "catalog.json");
 }
 
+function resolveCatalogGzipPath(): string {
+  return path.join(process.cwd(), "data", "generated", "catalog.json.gz");
+}
+
+function isGzipBuffer(buf: Buffer): boolean {
+  return buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+}
+
+function resolveRemoteCatalogUrl(): string | null {
+  const explicit = process.env.CATALOG_URL?.trim();
+  if (explicit) return explicit;
+  const assetsBase = process.env.NEXT_PUBLIC_ASSETS_BASE_URL?.trim();
+  if (assetsBase) {
+    return `${assetsBase.replace(/\/+$/, "")}/catalog.json.gz`;
+  }
+  return null;
+}
+
+function setCatalogCache(catalog: ImportedCatalog): ImportedCatalog {
+  cachedCatalog = catalog;
+  cachedRegions = null;
+  cachedClubs = null;
+  cachedPlayers = null;
+  return catalog;
+}
+
+export function resetCatalogCache(): void {
+  cachedCatalog = null;
+  cachedRegions = null;
+  cachedClubs = null;
+  cachedPlayers = null;
+  inflightCatalogLoad = null;
+}
+
 export function loadImportedCatalog(): ImportedCatalog {
   if (cachedCatalog) return cachedCatalog;
   const filePath = resolveCatalogPath();
-  if (!fs.existsSync(filePath)) {
-    throw new Error(
-      "Catálogo ainda não gerado. Execute 'npm run import:references' no terminal.",
-    );
+  if (fs.existsSync(filePath)) {
+    const raw = fs.readFileSync(filePath, "utf8");
+    return setCatalogCache(JSON.parse(raw) as ImportedCatalog);
   }
-  const raw = fs.readFileSync(filePath, "utf8");
-  cachedCatalog = JSON.parse(raw) as ImportedCatalog;
-  return cachedCatalog;
+  const gzPath = resolveCatalogGzipPath();
+  if (fs.existsSync(gzPath)) {
+    const compressed = fs.readFileSync(gzPath);
+    const raw = zlib.gunzipSync(compressed).toString("utf8");
+    return setCatalogCache(JSON.parse(raw) as ImportedCatalog);
+  }
+  throw new Error(
+    "Catálogo ainda não disponível. Configure CATALOG_URL / NEXT_PUBLIC_ASSETS_BASE_URL ou execute 'yarn import:references'.",
+  );
+}
+
+export async function ensureCatalogLoaded(): Promise<ImportedCatalog> {
+  if (cachedCatalog) return cachedCatalog;
+  if (inflightCatalogLoad) return inflightCatalogLoad;
+
+  inflightCatalogLoad = (async () => {
+    const localJson = resolveCatalogPath();
+    if (fs.existsSync(localJson)) {
+      const raw = fs.readFileSync(localJson, "utf8");
+      return setCatalogCache(JSON.parse(raw) as ImportedCatalog);
+    }
+
+    const localGz = resolveCatalogGzipPath();
+    if (fs.existsSync(localGz)) {
+      const compressed = fs.readFileSync(localGz);
+      const raw = zlib.gunzipSync(compressed).toString("utf8");
+      return setCatalogCache(JSON.parse(raw) as ImportedCatalog);
+    }
+
+    const remoteUrl = resolveRemoteCatalogUrl();
+    if (!remoteUrl) {
+      throw new Error(
+        "Catálogo ainda não disponível. Configure CATALOG_URL / NEXT_PUBLIC_ASSETS_BASE_URL ou execute 'yarn import:references'.",
+      );
+    }
+
+    const res = await fetch(remoteUrl, { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error(`Falha ao baixar catálogo remoto (HTTP ${res.status}).`);
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const jsonText =
+      isGzipBuffer(buffer) || remoteUrl.toLowerCase().endsWith(".gz")
+        ? zlib.gunzipSync(buffer).toString("utf8")
+        : buffer.toString("utf8");
+    return setCatalogCache(JSON.parse(jsonText) as ImportedCatalog);
+  })().finally(() => {
+    inflightCatalogLoad = null;
+  });
+
+  return inflightCatalogLoad;
 }
 
 export function getCatalogStats(): ImportedCatalog["stats"] {

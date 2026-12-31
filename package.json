@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "security:audit": "node scripts/security-audit.mjs",
-    "import:references": "tsx scripts/import-reference-data.ts"
+    "import:references": "tsx scripts/import-reference-data.ts",
+    "storage:upload": "node scripts/upload-assets-to-storage.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.6.1",

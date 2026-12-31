@@ -31,15 +31,41 @@ export interface CommitMatchResponseDto {
   readonly newlyUnlocked: readonly Achievement[];
 }
 
+const GZIP_THRESHOLD_BYTES = 64 * 1024;
+
+async function postJsonCompressed(url: string, payload: unknown): Promise<Response> {
+  const json = JSON.stringify(payload);
+  const encoded = new TextEncoder().encode(json);
+
+  if (encoded.byteLength > GZIP_THRESHOLD_BYTES && typeof CompressionStream !== "undefined") {
+    try {
+      const stream = new Blob([encoded]).stream().pipeThrough(new CompressionStream("gzip"));
+      const compressed = await new Response(stream).arrayBuffer();
+      return fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Encoding": "gzip",
+        },
+        body: compressed,
+      });
+    } catch {
+      // Fallback gracefully to plain JSON if browser stream compression fails
+    }
+  }
+
+  return fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: json,
+  });
+}
+
 export async function fetchGameViewApi(
   save: GameSave,
   unlockedEntries: ReadonlyArray<readonly [string, string]>,
 ): Promise<GameViewResponseDto> {
-  const res = await fetch("/api/game/view", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ save, unlockedEntries }),
-  });
+  const res = await postJsonCompressed("/api/game/view", { save, unlockedEntries });
   if (!res.ok) {
     throw new Error("Não foi possível carregar os dados da carreira.");
   }
@@ -51,10 +77,10 @@ export async function sendGameCommandApi(
   command: GameCommand,
   unlockedEntries: ReadonlyArray<readonly [string, string]>,
 ): Promise<GameCommandResponseDto> {
-  const res = await fetch("/api/game/command", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ save, command, unlockedEntries }),
+  const res = await postJsonCompressed("/api/game/command", {
+    save,
+    command,
+    unlockedEntries,
   });
   const json = (await res.json()) as GameCommandResponseDto;
   return json;
@@ -63,11 +89,7 @@ export async function sendGameCommandApi(
 export async function prepareLiveMatchApi(
   save: GameSave,
 ): Promise<PrepareMatchResponseDto> {
-  const res = await fetch("/api/game/match/prepare", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ save }),
-  });
+  const res = await postJsonCompressed("/api/game/match/prepare", { save });
   if (!res.ok) {
     throw new Error("Não foi possível preparar a rodada.");
   }
@@ -80,10 +102,11 @@ export async function commitLiveMatchApi(
   liveSubs: ReadonlyArray<{ readonly playerId: string; readonly minute: number }> | undefined,
   unlockedEntries: ReadonlyArray<readonly [string, string]>,
 ): Promise<CommitMatchResponseDto> {
-  const res = await fetch("/api/game/match/commit", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ liveMatch, overrideMentality, liveSubs, unlockedEntries }),
+  const res = await postJsonCompressed("/api/game/match/commit", {
+    liveMatch,
+    overrideMentality,
+    liveSubs,
+    unlockedEntries,
   });
   if (!res.ok) {
     throw new Error("Não foi possível concluir a rodada.");
@@ -112,11 +135,7 @@ export async function previewPlayerOverallApi(
 export async function parseSaveBackupApi(
   rawJson: string,
 ): Promise<{ ok: true; save: GameSave } | { ok: false; error: string }> {
-  const res = await fetch("/api/saves/backup/parse", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rawJson }),
-  });
+  const res = await postJsonCompressed("/api/saves/backup/parse", { rawJson });
   const json = (await res.json()) as { save?: GameSave; error?: string };
   if (!res.ok || !json.save) {
     return { ok: false, error: json.error ?? "Backup inválido." };

@@ -1,30 +1,36 @@
 import type { NextConfig } from "next";
 
-const supabaseOrigin = (() => {
-  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL;
+function extractOrigin(raw: string | undefined): string {
   if (!raw) return "";
   try {
     return new URL(raw).origin;
   } catch {
     return "";
   }
-})();
+}
 
-const connectSrc = [
+const supabaseOrigin = extractOrigin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+const assetsOrigin = extractOrigin(process.env.NEXT_PUBLIC_ASSETS_BASE_URL);
+
+const uniqueOrigins = (items: readonly string[]): string =>
+  Array.from(new Set(items.filter(Boolean))).join(" ");
+
+const imgSrc = uniqueOrigins(["'self'", "data:", "blob:", "https://*.supabase.co", assetsOrigin]);
+const mediaSrc = uniqueOrigins(["'self'", "data:", "blob:", "https://*.supabase.co", assetsOrigin]);
+const connectSrc = uniqueOrigins([
   "'self'",
   "https://*.supabase.co",
   "wss://*.supabase.co",
   supabaseOrigin,
-]
-  .filter(Boolean)
-  .join(" ");
+  assetsOrigin,
+]);
 
 const cspHeader = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "media-src 'self' data: blob:",
+  `img-src ${imgSrc}`,
+  `media-src ${mediaSrc}`,
   "font-src 'self' data:",
   `connect-src ${connectSrc}`,
   "frame-ancestors 'none'",

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { safeSearchQuerySchema } from "@/domain/services/input-security";
-import { searchCatalogPlayers } from "@/infrastructure/catalog/catalog-loader";
+import {
+  ensureCatalogLoaded,
+  searchCatalogPlayers,
+} from "@/infrastructure/catalog/catalog-loader";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +31,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    await ensureCatalogLoaded();
     const players = searchCatalogPlayers({
       countryCode: parsed.data.country,
       clubId: parsed.data.clubId,

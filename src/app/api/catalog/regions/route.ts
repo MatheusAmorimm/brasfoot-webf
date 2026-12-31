@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  ensureCatalogLoaded,
   getCatalogRegionsSummary,
   getCatalogStats,
 } from "@/infrastructure/catalog/catalog-loader";
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    await ensureCatalogLoaded();
     const regions = getCatalogRegionsSummary();
     const stats = getCatalogStats();
     return NextResponse.json({ stats, regions });

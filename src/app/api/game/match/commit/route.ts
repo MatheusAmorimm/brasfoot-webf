@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { LiveMatchSessionDto } from "@/application/dtos/game-view.dto";
 import { commitLiveMatch } from "@/application/use-cases/commit-live-match.use-case";
 
+import { readJsonBody } from "@/infrastructure/http/read-json-body";
+
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
@@ -17,7 +19,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const raw: unknown = await req.json();
+    const raw: unknown = await readJsonBody(req);
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json({ error: "Dados da partida inválidos." }, { status: 400 });

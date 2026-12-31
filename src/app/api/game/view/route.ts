@@ -7,6 +7,8 @@ import {
   evaluateAchievements,
 } from "@/domain/services/achievement-service";
 
+import { readJsonBody } from "@/infrastructure/http/read-json-body";
+
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
@@ -16,7 +18,7 @@ const bodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const raw: unknown = await req.json();
+    const raw: unknown = await readJsonBody(req);
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });

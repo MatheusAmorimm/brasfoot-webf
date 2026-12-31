@@ -1,3 +1,4 @@
+import { getRefAssetUrl } from "@/presentation/lib/assets-url";
 import {
   detectAudioBursts,
   selectWhistleSegments,
@@ -25,10 +26,10 @@ export type AmbientSoundKind = "crowd" | "rain";
 const WHISTLE_TRACK_URL = "/audio/freesound_community-metal-whistle-6121.mp3";
 
 const SOUND_PATHS: Readonly<Partial<Record<MatchSoundEffect, string>>> = {
-  user_goal: "/assets/ref/sons/gol1.wav",
-  opponent_goal: "/assets/ref/sons/goladv.wav",
-  red_card: "/assets/ref/sons/expulsao.wav",
-  injury: "/assets/ref/sons/contusao.wav",
+  user_goal: getRefAssetUrl("sons/gol1.wav"),
+  opponent_goal: getRefAssetUrl("sons/goladv.wav"),
+  red_card: getRefAssetUrl("sons/expulsao.wav"),
+  injury: getRefAssetUrl("sons/contusao.wav"),
   substitution: "/audio/substitution.wav",
   trophy: "/audio/vencendo_gol_campeao.mp3",
   deal_signed: "/audio/deal_signed.wav",

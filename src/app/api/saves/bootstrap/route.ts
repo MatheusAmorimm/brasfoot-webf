@@ -7,7 +7,8 @@ import {
   safeEntityNameSchema,
   validateHoneypot,
 } from "@/domain/services/input-security";
-import { loadImportedCatalog } from "@/infrastructure/catalog/catalog-loader";
+import { ensureCatalogLoaded } from "@/infrastructure/catalog/catalog-loader";
+import { readJsonBody } from "@/infrastructure/http/read-json-body";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ const bootstrapBodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
-    const raw: unknown = await req.json();
+    const raw: unknown = await readJsonBody(req);
     const parsed = bootstrapBodySchema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
         );
       }
     }
-    const catalog = loadImportedCatalog();
+    const catalog = await ensureCatalogLoaded();
     const save = createSaveFromCatalog(catalog, parsed.data, parsed.data.overrides);
     return NextResponse.json({ save });
   } catch (err) {

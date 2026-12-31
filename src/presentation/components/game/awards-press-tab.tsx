@@ -5,6 +5,7 @@ import { Award, CheckCircle2, Lock, Newspaper, Trophy } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
 import { AwardBadgeIcon } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
+import { getRefAssetUrl } from "@/presentation/lib/assets-url";
 import { formatDatePtBr } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -109,10 +110,10 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={`/assets/ref/trofeus/tr_copa_${t.countryCode}.png`}
+                  src={getRefAssetUrl(`trofeus/tr_copa_${t.countryCode}.png`)}
                   alt={t.competitionName}
                   onError={(e) => {
-                    e.currentTarget.src = "/assets/ref/trofeus/tr_copa.png";
+                    e.currentTarget.src = getRefAssetUrl("trofeus/tr_copa.png");
                   }}
                   className="h-14 w-14 object-contain"
                 />

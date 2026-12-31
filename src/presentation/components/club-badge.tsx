@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { getRefAssetUrl } from "@/presentation/lib/assets-url";
 
 interface ClubBadgeProps {
   readonly assetKey?: string;
@@ -22,7 +23,7 @@ export function ClubBadge({
   const [failed, setFailed] = useState(false);
   const src =
     assetKey && !failed
-      ? `/assets/ref/${variant === "camisa" ? "camisas" : "escudos"}/${assetKey}.png`
+      ? getRefAssetUrl(`${variant === "camisa" ? "camisas" : "escudos"}/${assetKey}.png`)
       : null;
 
   if (src) {
