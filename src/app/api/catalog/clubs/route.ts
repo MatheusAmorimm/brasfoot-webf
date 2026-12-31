@@ -12,7 +12,7 @@ export const maxDuration = 60;
 const querySchema = z.object({
   country: z.string().regex(/^[A-Za-z]{2,5}$/).optional(),
   q: safeSearchQuerySchema.optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(80),
+  limit: z.coerce.number().int().min(1).max(500).default(80),
 });
 
 export async function GET(req: NextRequest) {
@@ -36,7 +36,14 @@ export async function GET(req: NextRequest) {
       query: parsed.data.q,
       limit: parsed.data.limit,
     });
-    return NextResponse.json({ clubs });
+    return NextResponse.json(
+      { clubs },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        },
+      },
+    );
   } catch (err) {
     console.error("[api/catalog/clubs]", err);
     return NextResponse.json(

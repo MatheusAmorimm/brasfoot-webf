@@ -67,21 +67,24 @@ export async function POST(req: NextRequest) {
     );
 
     let persistedToCloud = false;
-    const client = await createServerSupabaseClient();
-    if (client) {
+    const cloudSavePromise = (async () => {
+      const client = await createServerSupabaseClient();
+      if (!client) return false;
       const { data: userData } = await client.auth.getUser();
-      if (userData.user) {
-        const repo = new SupabaseSaveRepository(client);
-        await repo.save(save);
-        persistedToCloud = true;
-      }
-    }
+      if (!userData.user) return false;
+      const repo = new SupabaseSaveRepository(client);
+      await repo.save(save, userData.user.id);
+      return true;
+    })();
 
+    // Overlap CPU view/summary/achievement computation with Supabase network write
     const summary = extractSaveSummary(save);
     const view = buildGameView(save);
     const achMap = new Map(parsed.data.unlockedEntries);
     const newlyUnlocked = evaluateAchievements(save, new Set(achMap.keys()), save.currentDate);
     for (const a of newlyUnlocked) achMap.set(a.key, a.unlockedAt ?? save.currentDate);
+
+    persistedToCloud = await cloudSavePromise;
 
     return jsonGzipResponse({
       save,

@@ -56,6 +56,7 @@ import {
   parseSaveBackupApi,
   postJsonCompressed,
   prepareLiveMatchApi,
+  sendClubTacticsApi,
   sendGameCommandApi,
 } from "@/presentation/lib/game-api-client";
 import { playMatchSound } from "@/presentation/lib/match-sound";
@@ -87,6 +88,60 @@ const THEME_KEY = "brasfoot-web:theme";
 const TAB_AUTH_KEY = "brasfoot-web:tab-auth-active";
 const localSaveRepo = new LocalStorageSaveRepository();
 const localOverrideRepo = new LocalTransferOverrideRepository();
+
+let pendingSaveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSavePayload: { authUser: AuthUserSummary | null; save: GameSave } | null = null;
+let pagehideListenerAttached = false;
+
+function upsertSaveSummary(
+  current: readonly SaveSummaryDto[],
+  save: GameSave,
+): readonly SaveSummaryDto[] {
+  const nextSummary = extractSaveSummary(save);
+  return [nextSummary, ...current.filter((s) => s.id !== nextSummary.id)];
+}
+
+function flushBackgroundSave(): void {
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  const pending = pendingSavePayload;
+  pendingSavePayload = null;
+  if (pending) {
+    void saveActiveSave(pending.authUser, pending.save).catch(() => {});
+  }
+}
+
+function cancelBackgroundSave(): void {
+  if (pendingSaveTimer) {
+    clearTimeout(pendingSaveTimer);
+    pendingSaveTimer = null;
+  }
+  pendingSavePayload = null;
+}
+
+function scheduleBackgroundSave(
+  authUser: AuthUserSummary | null,
+  save: GameSave,
+  delayMs: number,
+): void {
+  pendingSavePayload = { authUser, save };
+  if (pendingSaveTimer) clearTimeout(pendingSaveTimer);
+  pendingSaveTimer = setTimeout(() => {
+    pendingSaveTimer = null;
+    const payload = pendingSavePayload;
+    pendingSavePayload = null;
+    if (payload) {
+      void saveActiveSave(payload.authUser, payload.save).catch(() => {});
+    }
+  }, delayMs);
+
+  if (typeof window !== "undefined" && !pagehideListenerAttached) {
+    pagehideListenerAttached = true;
+    window.addEventListener("pagehide", () => flushBackgroundSave());
+  }
+}
 
 function isTabAuthenticated(): boolean {
   if (typeof window === "undefined") return false;
@@ -249,7 +304,11 @@ interface GameStoreState {
   clearMessages: () => void;
   showToast: (msg: string) => void;
 
-  signIn: (email: string, password: string) => Promise<boolean>;
+  signIn: (
+    email: string,
+    password: string,
+    botCheck?: { readonly trap: string; readonly elapsedMs: number },
+  ) => Promise<boolean>;
   signUp: (email: string, password: string) => Promise<boolean>;
   requestPasswordReset: (email: string) => Promise<boolean>;
   updatePassword: (newPassword: string) => Promise<boolean>;
@@ -336,9 +395,27 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       document.documentElement.dataset.theme = theme;
     }
 
-    const callbackAuthenticated = await tryExchangeHashTokens();
+    // Fast synchronous check for fresh tabs with no callback tokens -> show Login immediately
+    const hasCallbackTokens =
+      typeof window !== "undefined" &&
+      (window.location.search.includes("auth_verified=1") ||
+        window.location.hash.includes("access_token="));
 
-    // Fresh tab or reopened browser: show login immediately and clear any leftover cookie
+    if (!hasCallbackTokens && !isTabAuthenticated()) {
+      set({
+        initialized: true,
+        theme,
+        supabaseEnabled: true,
+        authUser: null,
+        saves: [],
+        transferOverrides: [],
+        unlockedAchievements: [],
+      });
+      void signOutApi();
+      return;
+    }
+
+    const callbackAuthenticated = hasCallbackTokens ? await tryExchangeHashTokens() : false;
     if (!callbackAuthenticated && !isTabAuthenticated()) {
       set({
         initialized: true,
@@ -409,20 +486,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   clearMessages: () => set({ error: null, toast: null }),
   showToast: (toast) => set({ toast }),
 
-  signIn: async (email, password) => {
+  signIn: async (email, password, botCheck) => {
     set({ loading: true, error: null });
     try {
-      const result = await signInApi(email, password);
+      const result = await signInApi(email, password, botCheck);
       if (!result.ok) {
         set({ loading: false, error: result.error });
         return false;
       }
       const authUser = result.user;
       markTabAuthenticated();
-      const [saves, transferOverrides] = await Promise.all([
-        listActiveSaveSummaries(authUser),
-        listActiveOverrides(authUser),
-      ]);
+      const [saves, transferOverrides] =
+        result.saves !== undefined && result.transferOverrides !== undefined
+          ? [result.saves, result.transferOverrides]
+          : await Promise.all([
+              listActiveSaveSummaries(authUser),
+              listActiveOverrides(authUser),
+            ]);
       const nextTheme = result.preferredTheme ?? get().theme;
       if (result.preferredTheme && typeof window !== "undefined") {
         window.localStorage.setItem(THEME_KEY, result.preferredTheme);
@@ -511,6 +591,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   signOut: async () => {
+    cancelBackgroundSave();
     clearTabAuthenticated();
     await signOutApi();
     const [saves, transferOverrides] = await Promise.all([
@@ -722,6 +803,53 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const { activeSave, gameView, unlockedAchievements, authUser } = get();
     if (!activeSave) return { ok: false, error: "Carreira não carregada." };
 
+    // Lightweight dedicated tactics endpoint (~10 KB instead of 15 MB full world)
+    if (
+      command.type === "update_tactics" ||
+      command.type === "update_roles" ||
+      command.type === "auto_pick_lineup"
+    ) {
+      const userClub = activeSave.world.clubs.find((c) => c.id === activeSave.userClubId);
+      if (!userClub) return { ok: false, error: "Clube não encontrado." };
+      const seniorSquad = activeSave.world.players.filter(
+        (p) => p.clubId === userClub.id && !p.isYouth,
+      );
+      try {
+        const res = await sendClubTacticsApi(
+          userClub,
+          seniorSquad,
+          activeSave.currentDate,
+          command,
+        );
+        const latestSave = get().activeSave ?? activeSave;
+        const latestView = get().gameView ?? gameView;
+        const nextClubs = latestSave.world.clubs.map((c) =>
+          c.id === userClub.id ? { ...c, tactics: res.tactics } : c,
+        );
+        const nextSave: GameSave = {
+          ...latestSave,
+          world: { ...latestSave.world, clubs: nextClubs },
+        };
+        set({
+          activeSave: nextSave,
+          gameView: latestView
+            ? {
+                ...latestView,
+                squadLineup: res.squadLineup,
+                chemistry: res.chemistry,
+              }
+            : latestView,
+          saves: upsertSaveSummary(get().saves, nextSave),
+          toast: res.toast,
+        });
+        scheduleBackgroundSave(authUser, nextSave, 1500);
+        return { ok: true };
+      } catch {
+        set({ error: GENERIC_APP_ERROR });
+        return { ok: false, error: GENERIC_APP_ERROR };
+      }
+    }
+
     // Optimistic read-state update so notification badges clear immediately
     if (command.type === "mark_email_read" || command.type === "mark_all_emails_read") {
       const currentInbox = activeSave.world.inbox ?? [];
@@ -758,8 +886,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           counterOffer: res.counterOffer,
         };
       }
-      await saveActiveSave(authUser, res.save);
-      const saves = await listActiveSaveSummaries(authUser);
       if (res.newlyUnlocked.length > 0) {
         persistUnlockedAchievements(authUser, res.unlockedAchievements);
       }
@@ -767,10 +893,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({
         activeSave: res.save,
         gameView: res.view,
-        saves,
+        saves: upsertSaveSummary(get().saves, res.save),
         unlockedAchievements: res.unlockedAchievements,
         toast: res.toast ?? null,
       });
+      scheduleBackgroundSave(authUser, res.save, 300);
       return { ok: true };
     } catch {
       set({ error: GENERIC_APP_ERROR });
@@ -790,19 +917,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   prepareNextMatch: async () => {
+    flushBackgroundSave();
     const { activeSave, authUser } = get();
     if (!activeSave) return;
     try {
       const res = await prepareLiveMatchApi(activeSave);
       if (res.kind === "season_advanced") {
-        await saveActiveSave(authUser, res.save);
-        const saves = await listActiveSaveSummaries(authUser);
         set({
           activeSave: res.save,
           gameView: res.view,
-          saves,
+          saves: upsertSaveSummary(get().saves, res.save),
           toast: "Nova temporada iniciada com verificação de integridade aprovada!",
         });
+        scheduleBackgroundSave(authUser, res.save, 200);
         return;
       }
       if (res.kind === "ready") {
@@ -836,8 +963,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         overrideMarkingStyle,
         overrideAttackFocus,
       );
-      await saveActiveSave(authUser, res.save);
-      const saves = await listActiveSaveSummaries(authUser);
+      cancelBackgroundSave();
+      void saveActiveSave(authUser, res.save).catch(() => {});
       if (res.newlyUnlocked.length > 0) {
         persistUnlockedAchievements(authUser, res.unlockedAchievements);
       }
@@ -849,7 +976,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({
         activeSave: res.save,
         gameView: res.view,
-        saves,
+        saves: upsertSaveSummary(get().saves, res.save),
         unlockedAchievements: res.unlockedAchievements,
         liveMatch: null,
         toast:

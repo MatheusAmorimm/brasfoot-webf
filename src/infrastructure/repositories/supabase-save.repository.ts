@@ -42,7 +42,7 @@ function isCompressedWorldEnvelope(raw: unknown): raw is CompressedWorldEnvelope
 
 export function compressWorldState(save: GameSave): CompressedWorldEnvelope {
   const jsonBuf = Buffer.from(JSON.stringify(save.world), "utf8");
-  const compressed = zlib.gzipSync(jsonBuf, { level: 4 });
+  const compressed = zlib.gzipSync(jsonBuf, { level: 1 });
   return {
     __gz: "v1",
     summary: extractSaveSummary(save),
@@ -90,8 +90,8 @@ export class SupabaseSaveRepository implements SaveRepository {
     return data.user.id;
   }
 
-  public async listSaveSummaries(): Promise<readonly SaveSummaryDto[]> {
-    const userId = await this.requireUserId();
+  public async listSaveSummaries(knownUserId?: string): Promise<readonly SaveSummaryDto[]> {
+    const userId = knownUserId ?? (await this.requireUserId());
     const { data, error } = await this.client
       .from("saves")
       .select("id,summary:world_state->summary")
@@ -142,8 +142,8 @@ export class SupabaseSaveRepository implements SaveRepository {
     return data ? rowToSave(data as SaveRow) : null;
   }
 
-  public async save(gameSave: GameSave): Promise<void> {
-    const userId = await this.requireUserId();
+  public async save(gameSave: GameSave, knownUserId?: string): Promise<void> {
+    const userId = knownUserId ?? (await this.requireUserId());
     const { error } = await this.client.from("saves").upsert(
       {
         id: gameSave.id,

@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { safeEmailSchema } from "@/domain/services/input-security";
+import {
+  honeypotPayloadSchema,
+  safeEmailSchema,
+  validateHoneypot,
+} from "@/domain/services/input-security";
 import { loadUserProfileBundle } from "@/infrastructure/repositories/profile-bundle.repository";
+import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
+import { SupabaseTransferOverrideRepository } from "@/infrastructure/repositories/supabase-transfer-override.repository";
 import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
@@ -10,6 +16,7 @@ export const dynamic = "force-dynamic";
 const bodySchema = z.object({
   email: safeEmailSchema,
   password: z.string().min(1).max(128),
+  botCheck: honeypotPayloadSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -31,6 +38,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (parsed.data.botCheck) {
+      const hp = validateHoneypot(
+        parsed.data.botCheck.trap,
+        0,
+        parsed.data.botCheck.elapsedMs,
+        300,
+      );
+      if (!hp.ok) {
+        return NextResponse.json(
+          { ok: false, error: "Não foi possível validar sua solicitação." },
+          { status: 400 },
+        );
+      }
+    }
+
     const { data, error } = await client.auth.signInWithPassword({
       email: parsed.data.email,
       password: parsed.data.password,
@@ -42,7 +64,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const profile = await loadUserProfileBundle(client, data.user);
+    const saveRepo = new SupabaseSaveRepository(client);
+    const overrideRepo = new SupabaseTransferOverrideRepository(client);
+    const [profile, saves, transferOverrides] = await Promise.all([
+      loadUserProfileBundle(client, data.user),
+      saveRepo.listSaveSummaries(data.user.id).catch(() => []),
+      overrideRepo.listOverrides(data.user.id).catch(() => []),
+    ]);
 
     return NextResponse.json(
       {
@@ -54,6 +82,8 @@ export async function POST(req: NextRequest) {
         },
         preferredTheme: profile.preferredTheme,
         unlockedAchievements: profile.unlockedAchievements,
+        saves,
+        transferOverrides,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );

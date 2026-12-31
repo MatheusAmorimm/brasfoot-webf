@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Globe, Play, Search, Shield, Sparkles, X } from "lucide-react";
 import type {
@@ -26,6 +26,14 @@ const PRESETS: ReadonlyArray<{ label: string; codes: readonly string[] }> = [
   { label: "Top 5 Europa", codes: ["ING", "ESP", "ITA", "ALE", "FRA"] },
 ];
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const router = useRouter();
   const createNewSave = useGameStore((s) => s.createNewSave);
@@ -37,11 +45,15 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const [selectedCodes, setSelectedCodes] = useState<string[]>(["BRA", "ING", "ESP"]);
   const [clubCountry, setClubCountry] = useState("BRA");
   const [clubQuery, setClubQuery] = useState("");
-  const [clubs, setClubs] = useState<readonly CatalogClubSummary[]>([]);
+  const [countryClubs, setCountryClubs] = useState<readonly CatalogClubSummary[]>([]);
+  const [remoteSearchClubs, setRemoteSearchClubs] = useState<readonly CatalogClubSummary[] | null>(
+    null,
+  );
   const [selectedClub, setSelectedClub] = useState<CatalogClubSummary | null>(null);
   const [loadingClubs, setLoadingClubs] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const mountedAtRef = useRef<number>(Date.now());
+  const clubsByCountryRef = useRef<Map<string, readonly CatalogClubSummary[]>>(new Map());
 
   useEffect(() => {
     if (!open || regions.length > 0) return;
@@ -55,15 +67,23 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
 
   useEffect(() => {
     if (!open) return;
+    setRemoteSearchClubs(null);
+    const cached = clubsByCountryRef.current.get(clubCountry);
+    if (cached) {
+      setCountryClubs(cached);
+      setLoadingClubs(false);
+      return;
+    }
     let cancelled = false;
     setLoadingClubs(true);
-    const params = new URLSearchParams({ country: clubCountry, limit: "48" });
-    if (clubQuery.trim()) params.set("q", clubQuery.trim());
+    const params = new URLSearchParams({ country: clubCountry, limit: "500" });
     fetch(`/api/catalog/clubs?${params.toString()}`)
       .then((r) => r.json())
       .then((data: { clubs?: CatalogClubSummary[] }) => {
         if (cancelled) return;
-        setClubs(data.clubs ?? []);
+        const list = data.clubs ?? [];
+        clubsByCountryRef.current.set(clubCountry, list);
+        setCountryClubs(list);
         setLoadingClubs(false);
       })
       .catch(() => {
@@ -72,7 +92,42 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
     return () => {
       cancelled = true;
     };
-  }, [open, clubCountry, clubQuery]);
+  }, [open, clubCountry]);
+
+  // Fallback debounced server query only if country hit the 500-club cap
+  useEffect(() => {
+    if (!open) return;
+    const trimmed = clubQuery.trim();
+    if (!trimmed || countryClubs.length < 500) {
+      setRemoteSearchClubs(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({ country: clubCountry, q: trimmed, limit: "120" });
+      fetch(`/api/catalog/clubs?${params.toString()}`)
+        .then((r) => r.json())
+        .then((data: { clubs?: CatalogClubSummary[] }) => {
+          if (!cancelled) setRemoteSearchClubs(data.clubs ?? []);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, clubCountry, clubQuery, countryClubs.length]);
+
+  const clubs = useMemo(() => {
+    const qNorm = normalizeSearchText(clubQuery);
+    if (!qNorm) return countryClubs;
+    if (remoteSearchClubs) return remoteSearchClubs;
+    return countryClubs.filter(
+      (c) =>
+        normalizeSearchText(c.name).includes(qNorm) ||
+        normalizeSearchText(c.slug).includes(qNorm),
+    );
+  }, [clubQuery, countryClubs, remoteSearchClubs]);
 
   if (!open) return null;
 

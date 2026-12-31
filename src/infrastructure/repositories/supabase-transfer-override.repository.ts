@@ -27,8 +27,8 @@ export class SupabaseTransferOverrideRepository implements TransferOverrideRepos
     return data.user.id;
   }
 
-  public async listOverrides(): Promise<readonly TransferOverride[]> {
-    await this.requireUserId();
+  public async listOverrides(knownUserId?: string): Promise<readonly TransferOverride[]> {
+    if (!knownUserId) await this.requireUserId();
     const { data, error } = await this.client
       .from("catalog_transfer_overrides")
       .select(

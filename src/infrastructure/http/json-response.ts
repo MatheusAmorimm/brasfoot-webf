@@ -25,7 +25,7 @@ export function jsonGzipResponse(data: unknown, status = 200): Response {
   const buf = Buffer.from(json, "utf8");
 
   if (buf.byteLength > GZIP_RESPONSE_THRESHOLD_BYTES) {
-    const compressed = zlib.gzipSync(buf, { level: 4 });
+    const compressed = zlib.gzipSync(buf, { level: 1 });
     const envelope: GzipJsonEnvelope = {
       __gz: GZIP_ENVELOPE_MARKER,
       data: compressed.toString("base64"),

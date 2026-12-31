@@ -304,6 +304,19 @@ export interface MarketSearchResponseDto {
   readonly listings: readonly MarketPlayerListingDto[];
 }
 
+export type ClubTacticsCommand = Extract<
+  GameCommand,
+  { type: "update_tactics" | "update_roles" | "auto_pick_lineup" }
+>;
+
+export interface ClubTacticsResultDto {
+  readonly ok: true;
+  readonly tactics: Club["tactics"];
+  readonly squadLineup: SquadLineupViewDto;
+  readonly chemistry: number;
+  readonly toast: string;
+}
+
 export interface GameCommandResponseDto {
   readonly ok: boolean;
   readonly save: GameSave;

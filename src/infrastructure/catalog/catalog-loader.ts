@@ -98,7 +98,7 @@ export async function ensureCatalogLoaded(): Promise<ImportedCatalog> {
       );
     }
 
-    const res = await fetch(remoteUrl, { cache: "no-store" });
+    const res = await fetch(remoteUrl);
     if (!res.ok) {
       throw new Error(`Falha ao baixar catálogo remoto (HTTP ${res.status}).`);
     }
@@ -173,7 +173,7 @@ export function searchCatalogClubs(params: {
   readonly query?: string;
   readonly limit?: number;
 }): readonly CatalogClubSummary[] {
-  const limit = Math.min(Math.max(params.limit ?? 80, 1), 250);
+  const limit = Math.min(Math.max(params.limit ?? 80, 1), 600);
   const country = params.countryCode?.trim().toUpperCase();
   const qNorm = params.query ? normalizeKey(params.query) : "";
   const results: CatalogClubSummary[] = [];

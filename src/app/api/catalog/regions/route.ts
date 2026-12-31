@@ -13,7 +13,14 @@ export async function GET() {
     await ensureCatalogLoaded();
     const regions = getCatalogRegionsSummary();
     const stats = getCatalogStats();
-    return NextResponse.json({ stats, regions });
+    return NextResponse.json(
+      { stats, regions },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+        },
+      },
+    );
   } catch (err) {
     console.error("[api/catalog/regions]", err);
     return NextResponse.json(

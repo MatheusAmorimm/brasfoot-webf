@@ -1,4 +1,6 @@
 import type {
+  ClubTacticsCommand,
+  ClubTacticsResultDto,
   GameCommand,
   GameCommandResponseDto,
   GameDerivedViewDto,
@@ -9,6 +11,7 @@ import type {
   ResolveLivePenaltyResponseDto,
 } from "@/application/dtos/game-view.dto";
 import type { Achievement } from "@/domain/entities/award";
+import type { Club } from "@/domain/entities/club";
 import type { Player, PlayerAttributes } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import type {
@@ -130,6 +133,23 @@ export async function fetchGameViewApi(
     throw new Error("Não foi possível carregar os dados da carreira.");
   }
   return parseApiJson<GameViewResponseDto>(res);
+}
+
+export async function sendClubTacticsApi(
+  club: Club,
+  squad: readonly Player[],
+  currentDate: string,
+  command: ClubTacticsCommand,
+): Promise<ClubTacticsResultDto> {
+  const res = await fetch("/api/game/tactics", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ club, squad, currentDate, command }),
+  });
+  if (!res.ok) {
+    throw new Error("Não foi possível atualizar a tática agora.");
+  }
+  return (await res.json()) as ClubTacticsResultDto;
 }
 
 export async function sendGameCommandApi(

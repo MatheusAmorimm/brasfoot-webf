@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,9 +30,16 @@ import {
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
-import { NewGameWizard } from "@/presentation/components/new-game-wizard";
 import { SoundtrackBar } from "@/presentation/components/soundtrack-bar";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
+
+const NewGameWizard = dynamic(
+  () =>
+    import("@/presentation/components/new-game-wizard").then(
+      (mod) => mod.NewGameWizard,
+    ),
+  { ssr: false },
+);
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 

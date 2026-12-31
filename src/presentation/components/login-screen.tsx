@@ -35,6 +35,19 @@ export function LoginScreen() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLocalError(null);
+
+    if (mode === "login") {
+      if (trap.trim().length > 0) {
+        setLocalError("Não foi possível validar sua solicitação. Tente novamente.");
+        return;
+      }
+      await signIn(email, password, {
+        trap,
+        elapsedMs: Math.max(0, Date.now() - mountedAtRef.current),
+      });
+      return;
+    }
+
     const check = await runAuthPreflight(email, trap, mountedAtRef.current, {
       mode,
       password: mode === "signup" ? password : undefined,
@@ -43,9 +56,7 @@ export function LoginScreen() {
       setLocalError(check.error ?? "Verifique os dados informados.");
       return;
     }
-    if (mode === "login") {
-      await signIn(email, password);
-    } else if (mode === "signup") {
+    if (mode === "signup") {
       if (!policyOk || !matches) return;
       const ok = await signUp(email, password);
       if (ok) {

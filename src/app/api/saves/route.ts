@@ -33,7 +33,7 @@ export async function GET() {
       return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
     }
     const repo = new SupabaseSaveRepository(client);
-    const saves = await repo.listSaveSummaries();
+    const saves = await repo.listSaveSummaries(userData.user.id);
     return NextResponse.json({ saves }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     console.error("[api/saves GET]", err);
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
 
     const gameSave = parsed.data.save as unknown as GameSave;
     const repo = new SupabaseSaveRepository(client);
-    await repo.save(gameSave);
+    await repo.save(gameSave, userData.user.id);
 
     return NextResponse.json(
       { ok: true, summary: extractSaveSummary(gameSave) },

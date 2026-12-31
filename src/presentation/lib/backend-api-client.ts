@@ -34,25 +34,30 @@ export async function getSessionApi(): Promise<SessionResponseDto> {
 export async function signInApi(
   email: string,
   password: string,
+  botCheck?: { readonly trap: string; readonly elapsedMs: number },
 ): Promise<
   | {
       readonly ok: true;
       readonly user: SessionUserDto;
       readonly preferredTheme: ThemeId | null;
       readonly unlockedAchievements: ReadonlyArray<readonly [string, string]>;
+      readonly saves?: readonly SaveSummaryDto[];
+      readonly transferOverrides?: readonly TransferOverride[];
     }
   | { readonly ok: false; readonly error: string }
 > {
   const res = await fetch("/api/auth/signin", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, botCheck }),
   });
   const json = (await res.json()) as {
     ok?: boolean;
     user?: SessionUserDto;
     preferredTheme?: ThemeId | null;
     unlockedAchievements?: ReadonlyArray<readonly [string, string]>;
+    saves?: SaveSummaryDto[];
+    transferOverrides?: TransferOverride[];
     error?: string;
   };
   if (!res.ok || !json.ok || !json.user) {
@@ -63,6 +68,10 @@ export async function signInApi(
     user: json.user,
     preferredTheme: json.preferredTheme ?? null,
     unlockedAchievements: json.unlockedAchievements ?? [],
+    saves: Array.isArray(json.saves) ? json.saves : undefined,
+    transferOverrides: Array.isArray(json.transferOverrides)
+      ? json.transferOverrides
+      : undefined,
   };
 }
 

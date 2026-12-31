@@ -164,7 +164,6 @@ describe("ensureCatalogLoaded", () => {
       const loaded = await ensureCatalogLoaded();
       expect(fetchSpy).toHaveBeenCalledWith(
         "https://example.supabase.co/storage/v1/object/public/game-assets/catalog.json.gz",
-        { cache: "no-store" },
       );
       expect(loaded.regions).toHaveLength(1);
       expect(loaded.regions[0]?.countryCode).toBe("BRA");
