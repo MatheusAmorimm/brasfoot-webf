@@ -7,7 +7,7 @@ import type {
 import type { Achievement } from "@/domain/entities/award";
 import type { PlayerAttributes } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import type { Position, TacticalMentality } from "@/domain/types/enums";
+import type { Position, TacticalFormation, TacticalMentality } from "@/domain/types/enums";
 
 export interface GameViewResponseDto {
   readonly view: GameDerivedViewDto;
@@ -148,12 +148,20 @@ export async function prepareLiveMatchApi(
 export async function commitLiveMatchApi(
   liveMatch: LiveMatchSessionDto,
   overrideMentality: TacticalMentality | undefined,
-  liveSubs: ReadonlyArray<{ readonly playerId: string; readonly minute: number }> | undefined,
+  liveSubs:
+    | ReadonlyArray<{
+        readonly playerId: string;
+        readonly outPlayerId?: string;
+        readonly minute: number;
+      }>
+    | undefined,
   unlockedEntries: ReadonlyArray<readonly [string, string]>,
+  overrideFormation?: TacticalFormation,
 ): Promise<CommitMatchResponseDto> {
   const res = await postJsonCompressed("/api/game/match/commit", {
     liveMatch,
     overrideMentality,
+    overrideFormation,
     liveSubs,
     unlockedEntries,
   });

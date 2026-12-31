@@ -12,8 +12,17 @@ export const maxDuration = 60;
 const bodySchema = z.object({
   liveMatch: z.object({ fixture: z.object({ id: z.string() }).passthrough() }).passthrough(),
   overrideMentality: z.enum(["defensive", "balanced", "attacking"]).optional(),
+  overrideFormation: z
+    .enum(["4-4-2", "4-3-3", "3-5-2", "4-2-3-1", "5-3-2", "4-1-4-1"])
+    .optional(),
   liveSubs: z
-    .array(z.object({ playerId: z.string().min(1), minute: z.number().int().min(1).max(90) }))
+    .array(
+      z.object({
+        playerId: z.string().min(1),
+        outPlayerId: z.string().min(1).optional(),
+        minute: z.number().int().min(1).max(90),
+      }),
+    )
     .max(5)
     .optional(),
   unlockedEntries: z.array(z.tuple([z.string(), z.string()])).default([]),
@@ -31,6 +40,7 @@ export async function POST(req: NextRequest) {
       parsed.data.overrideMentality,
       parsed.data.liveSubs,
       new Map(parsed.data.unlockedEntries),
+      parsed.data.overrideFormation,
     );
     return jsonGzipResponse(result);
   } catch (err) {

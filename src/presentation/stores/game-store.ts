@@ -272,7 +272,12 @@ interface GameStoreState {
   closeLiveMatchWithoutCommit: () => void;
   commitLiveMatchday: (
     overrideMentality?: TacticalMentality,
-    liveSubs?: ReadonlyArray<{ readonly playerId: string; readonly minute: number }>,
+    liveSubs?: ReadonlyArray<{
+      readonly playerId: string;
+      readonly outPlayerId?: string;
+      readonly minute: number;
+    }>,
+    overrideFormation?: TacticalFormation,
   ) => Promise<void>;
 
   addOverride: (override: TransferOverride) => Promise<void>;
@@ -778,7 +783,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   closeLiveMatchWithoutCommit: () => set({ liveMatch: null }),
 
-  commitLiveMatchday: async (overrideMentality, liveSubs) => {
+  commitLiveMatchday: async (overrideMentality, liveSubs, overrideFormation) => {
     const { liveMatch, unlockedAchievements, authUser } = get();
     if (!liveMatch) return;
     try {
@@ -787,6 +792,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         overrideMentality,
         liveSubs,
         toUnlockedEntries(unlockedAchievements),
+        overrideFormation,
       );
       await saveActiveSave(authUser, res.save);
       const saves = await listActiveSaveSummaries(authUser);

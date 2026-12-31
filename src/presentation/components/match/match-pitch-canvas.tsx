@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { Club } from "@/domain/entities/club";
 import type { MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
+import type { TacticalFormation } from "@/domain/types/enums";
 import {
   createPitchSimState,
   GOAL_HALF_HEIGHT,
@@ -12,6 +13,8 @@ import {
   PITCH_PAD_Y,
   PITCH_WIDTH,
   stepPitchSim,
+  syncPitchLineupAndFormation,
+  type PitchSimState,
 } from "@/presentation/lib/pitch-2d-engine";
 
 interface MatchPitchCanvasProps {
@@ -19,6 +22,8 @@ interface MatchPitchCanvasProps {
   readonly awayClub: Club;
   readonly homeStarters: readonly Player[];
   readonly awayStarters: readonly Player[];
+  readonly homeFormation?: TacticalFormation;
+  readonly awayFormation?: TacticalFormation;
   readonly events: readonly MatchEvent[];
   readonly homePossession: number;
   readonly weather: MatchWeatherSnapshot;
@@ -40,6 +45,8 @@ export function MatchPitchCanvas({
   awayClub,
   homeStarters,
   awayStarters,
+  homeFormation,
+  awayFormation,
   events,
   homePossession,
   weather,
@@ -47,6 +54,7 @@ export function MatchPitchCanvas({
   speed,
 }: MatchPitchCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const simRef = useRef<PitchSimState | null>(null);
   const minuteRef = useRef(minute);
   const speedRef = useRef(speed);
   const eventsRef = useRef(events);
@@ -56,6 +64,30 @@ export function MatchPitchCanvas({
   speedRef.current = speed;
   eventsRef.current = events;
   startersRef.current = { home: homeStarters, away: awayStarters };
+
+  useEffect(() => {
+    const sim = simRef.current;
+    if (!sim) return;
+    syncPitchLineupAndFormation(
+      sim,
+      "home",
+      homeFormation ?? homeClub.tactics.formation,
+      homeStarters,
+    );
+    syncPitchLineupAndFormation(
+      sim,
+      "away",
+      awayFormation ?? awayClub.tactics.formation,
+      awayStarters,
+    );
+  }, [
+    homeFormation,
+    awayFormation,
+    homeClub.tactics.formation,
+    awayClub.tactics.formation,
+    homeStarters,
+    awayStarters,
+  ]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -75,6 +107,7 @@ export function MatchPitchCanvas({
       awayStarters: startersRef.current.away,
       homePossession,
     });
+    simRef.current = sim;
 
     const isRain = weather.type === "rain" || weather.type === "heavy_rain";
     const isSnow = weather.type === "snow";

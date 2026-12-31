@@ -824,3 +824,47 @@ export function stepPitchSim(
     }
   }
 }
+
+/**
+ * Updates a team's formation coordinates and/or substituted player identities
+ * in-place so players visibly run into the new tactical shape without resetting the ball.
+ */
+export function syncPitchLineupAndFormation(
+  state: PitchSimState,
+  team: PitchSide,
+  formation: TacticalFormation | string,
+  starters: readonly Player[],
+): void {
+  const coords = getFormationCoords(formation, team);
+  const teamSlots = state.players.filter((p) => p.team === team);
+  const sorted = [...starters].sort((a, b) => {
+    const rank = (pos: string): number => {
+      if (pos === "GOL") return 0;
+      if (pos === "ZAG" || pos === "LD" || pos === "LE" || pos === "ALA") return 1;
+      if (pos === "VOL" || pos === "MC" || pos === "MEI" || pos === "MD" || pos === "ME") return 2;
+      return 3;
+    };
+    return rank(a.primaryPosition) - rank(b.primaryPosition);
+  });
+
+  teamSlots.forEach((slot, idx) => {
+    const coord = coords[idx];
+    if (coord) {
+      const updated = slot as { baseX: number; baseY: number; role: PitchRole };
+      updated.baseX = coord.x;
+      updated.baseY = coord.y;
+      updated.role = coord.role;
+    }
+    const incoming = sorted[idx];
+    if (incoming && incoming.id !== slot.id) {
+      const oldId = slot.id;
+      const mutable = slot as { id: string; name: string; shortName: string };
+      mutable.id = incoming.id;
+      mutable.name = incoming.name;
+      mutable.shortName = toShortName(incoming.name);
+      if (state.ball.ownerId === oldId) state.ball.ownerId = incoming.id;
+      if (state.ball.targetId === oldId) state.ball.targetId = incoming.id;
+      if (state.ball.fromId === oldId) state.ball.fromId = incoming.id;
+    }
+  });
+}

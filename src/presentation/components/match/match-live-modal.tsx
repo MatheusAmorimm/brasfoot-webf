@@ -9,14 +9,25 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Shield,
   Tv,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { WEATHER_LABELS_PT, type TacticalMentality } from "@/domain/types/enums";
+import type { MatchEvent } from "@/domain/entities/fixture";
+import type { Player } from "@/domain/entities/player";
+import {
+  WEATHER_LABELS_PT,
+  type TacticalFormation,
+  type TacticalMentality,
+} from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { MatchClassicView } from "@/presentation/components/match/match-classic-view";
 import { MatchPitchCanvas } from "@/presentation/components/match/match-pitch-canvas";
+import {
+  MatchTacticsPanel,
+  type LiveSubRecord,
+} from "@/presentation/components/match/match-tactics-panel";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { KNOCKOUT_STAGE_LABELS_PT } from "@/presentation/lib/format";
 import {
@@ -30,6 +41,27 @@ import { useGameStore } from "@/presentation/stores/game-store";
 
 const VIEW_MODE_KEY = "brasfoot-web:match-view-mode";
 
+const MENTALITY_LABELS: Readonly<Record<TacticalMentality, string>> = {
+  defensive: "Defensiva",
+  balanced: "Equilibrada",
+  attacking: "Ofensiva",
+};
+
+function resolveClubStarters(
+  players: readonly Player[],
+  clubId: string,
+  starterIds: readonly string[],
+): Player[] {
+  const clubPlayers = players.filter((p) => p.clubId === clubId && !p.isYouth);
+  const idSet = new Set(starterIds);
+  const chosen = clubPlayers.filter((p) => idSet.has(p.id));
+  if (chosen.length >= 11) return chosen.slice(0, 11);
+  const remaining = clubPlayers
+    .filter((p) => !idSet.has(p.id))
+    .sort((a, b) => b.overall - a.overall);
+  return [...chosen, ...remaining].slice(0, 11);
+}
+
 export function MatchLiveModal() {
   const liveMatch = useGameStore((s) => s.liveMatch);
   const activeSave = useGameStore((s) => s.activeSave);
@@ -39,9 +71,17 @@ export function MatchLiveModal() {
   const [speed, setSpeed] = useState<0 | 1 | 2 | 4>(2);
   const [viewMode, setViewMode] = useState<"pitch" | "classic">("pitch");
   const [muted, setMuted] = useState(false);
+  const [formation, setFormation] = useState<TacticalFormation>("4-4-2");
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
-  const [subsUsed, setSubsUsed] = useState<Array<{ playerId: string; minute: number; name: string }>>([]);
+  const [halftimePaused, setHalftimePaused] = useState(false);
+  const [showTacticsPanel, setShowTacticsPanel] = useState(false);
+  const [subsUsed, setSubsUsed] = useState<LiveSubRecord[]>([]);
+  const [liveUserStarters, setLiveUserStarters] = useState<Player[]>([]);
+  const [tacticalEvents, setTacticalEvents] = useState<MatchEvent[]>([]);
+
   const playedKeysRef = useRef<Set<string>>(new Set());
+  const halftimeDoneRef = useRef(false);
+  const lastActiveSpeedRef = useRef<1 | 2 | 4>(2);
 
   useEffect(() => {
     setMuted(isMatchSoundMuted());
@@ -59,18 +99,44 @@ export function MatchLiveModal() {
   };
 
   useEffect(() => {
+    if (!liveMatch || !activeSave) return;
     setMinute(0);
     setSpeed(2);
+    lastActiveSpeedRef.current = 2;
+    setHalftimePaused(false);
+    setShowTacticsPanel(false);
+    halftimeDoneRef.current = false;
     setSubsUsed([]);
+    setTacticalEvents([]);
     playedKeysRef.current.clear();
-  }, [liveMatch?.fixture.id]);
 
+    const uClub = liveMatch.isUserHome ? liveMatch.homeClub : liveMatch.awayClub;
+    setFormation(uClub.tactics.formation);
+    setMentality(uClub.tactics.mentality);
+    setLiveUserStarters(
+      resolveClubStarters(activeSave.world.players, uClub.id, uClub.tactics.starterIds),
+    );
+  }, [liveMatch?.fixture.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Clock progression with automatic halftime pause at 45'
   useEffect(() => {
-    if (!liveMatch || speed === 0 || minute >= 90) return;
+    if (!liveMatch || speed === 0 || minute >= 90 || halftimePaused || showTacticsPanel) {
+      return;
+    }
     const ms = speed === 1 ? 420 : speed === 2 ? 200 : 80;
-    const timer = setTimeout(() => setMinute((m) => Math.min(90, m + 1)), ms);
+    const timer = setTimeout(() => {
+      setMinute((m) => {
+        const next = Math.min(90, m + 1);
+        if (next === 45 && !halftimeDoneRef.current) {
+          halftimeDoneRef.current = true;
+          setHalftimePaused(true);
+          setSpeed(0);
+        }
+        return next;
+      });
+    }, ms);
     return () => clearTimeout(timer);
-  }, [liveMatch, speed, minute]);
+  }, [liveMatch, speed, minute, halftimePaused, showTacticsPanel]);
 
   // Ambient stadium crowd (+ rain layer on rainy matches) during active playback
   useEffect(() => {
@@ -147,18 +213,18 @@ export function MatchLiveModal() {
 
   const visibleEvents = useMemo(() => {
     if (!liveMatch) return [];
-    const subEvents = subsUsed.map((s) => ({
+    const subEvents: MatchEvent[] = subsUsed.map((s) => ({
       minute: s.minute,
       type: "substitution" as const,
       clubId: activeSave?.userClubId ?? null,
       playerId: s.playerId,
-      secondaryPlayerId: null,
-      description: `Substituição: ${s.name} entra em campo aos ${s.minute}'.`,
+      secondaryPlayerId: s.outPlayerId,
+      description: `Substituição: ${s.inName} entra no lugar de ${s.outName} aos ${s.minute}'.`,
     }));
-    return [...liveMatch.events, ...subEvents]
+    return [...liveMatch.events, ...subEvents, ...tacticalEvents]
       .filter((e) => e.minute <= minute)
       .sort((a, b) => b.minute - a.minute);
-  }, [liveMatch, minute, subsUsed, activeSave?.userClubId]);
+  }, [liveMatch, minute, subsUsed, tacticalEvents, activeSave?.userClubId]);
 
   const { currentHomeGoals, currentAwayGoals } = useMemo(() => {
     if (!liveMatch) {
@@ -178,26 +244,14 @@ export function MatchLiveModal() {
     return { currentHomeGoals: h, currentAwayGoals: a };
   }, [liveMatch, minute]);
 
-  const { homeStarters, awayStarters } = useMemo(() => {
-    if (!liveMatch || !activeSave) {
-      return { homeStarters: [], awayStarters: [] };
-    }
-    const pickStarters = (clubId: string, starterIds: readonly string[]) => {
-      const clubPlayers = activeSave.world.players.filter(
-        (p) => p.clubId === clubId && !p.isYouth,
-      );
-      const idSet = new Set(starterIds);
-      const chosen = clubPlayers.filter((p) => idSet.has(p.id));
-      if (chosen.length >= 11) return chosen.slice(0, 11);
-      const remaining = clubPlayers
-        .filter((p) => !idSet.has(p.id))
-        .sort((a, b) => b.overall - a.overall);
-      return [...chosen, ...remaining].slice(0, 11);
-    };
-    return {
-      homeStarters: pickStarters(liveMatch.homeClub.id, liveMatch.homeClub.tactics.starterIds),
-      awayStarters: pickStarters(liveMatch.awayClub.id, liveMatch.awayClub.tactics.starterIds),
-    };
+  const oppStarters = useMemo(() => {
+    if (!liveMatch || !activeSave) return [];
+    const oppClub = liveMatch.isUserHome ? liveMatch.awayClub : liveMatch.homeClub;
+    return resolveClubStarters(
+      activeSave.world.players,
+      oppClub.id,
+      oppClub.tactics.starterIds,
+    );
   }, [liveMatch, activeSave]);
 
   const activeVarBanner = useMemo(() => {
@@ -218,16 +272,123 @@ export function MatchLiveModal() {
 
   if (!liveMatch || !activeSave) return null;
 
-  const userClub = activeSave.world.clubs.find((c) => c.id === activeSave.userClubId);
-  const usedSubIds = new Set(subsUsed.map((s) => s.playerId));
+  const userClubId = activeSave.userClubId;
+  const onPitchIds = new Set(liveUserStarters.map((p) => p.id));
+  const subbedOutIds = new Set(subsUsed.map((s) => s.outPlayerId));
   const bench = activeSave.world.players
     .filter(
       (p) =>
-        p.clubId === activeSave.userClubId &&
-        !(userClub?.tactics.starterIds.includes(p.id) ?? false) &&
-        !usedSubIds.has(p.id),
+        p.clubId === userClubId &&
+        !p.isYouth &&
+        !onPitchIds.has(p.id) &&
+        !subbedOutIds.has(p.id),
     )
-    .slice(0, 6);
+    .sort((a, b) => b.overall - a.overall);
+
+  const effectiveHomeClub = liveMatch.isUserHome
+    ? {
+        ...liveMatch.homeClub,
+        tactics: { ...liveMatch.homeClub.tactics, formation, mentality },
+      }
+    : liveMatch.homeClub;
+  const effectiveAwayClub = !liveMatch.isUserHome
+    ? {
+        ...liveMatch.awayClub,
+        tactics: { ...liveMatch.awayClub.tactics, formation, mentality },
+      }
+    : liveMatch.awayClub;
+
+  const effectiveHomeStarters = liveMatch.isUserHome ? liveUserStarters : oppStarters;
+  const effectiveAwayStarters = !liveMatch.isUserHome ? liveUserStarters : oppStarters;
+
+  const setPlaybackSpeed = (nextSpeed: 0 | 1 | 2 | 4) => {
+    if (nextSpeed === 1 || nextSpeed === 2 || nextSpeed === 4) {
+      lastActiveSpeedRef.current = nextSpeed;
+      if (halftimePaused) {
+        setHalftimePaused(false);
+        setMinute((m) => (m === 45 ? 46 : m));
+      }
+      if (showTacticsPanel) setShowTacticsPanel(false);
+    }
+    setSpeed(nextSpeed);
+  };
+
+  const openTacticsPanel = () => {
+    if (speed === 1 || speed === 2 || speed === 4) {
+      lastActiveSpeedRef.current = speed;
+    }
+    setSpeed(0);
+    setShowTacticsPanel(true);
+  };
+
+  const resumeFromPause = () => {
+    setShowTacticsPanel(false);
+    if (halftimePaused) {
+      setHalftimePaused(false);
+      setMinute((m) => (m === 45 ? 46 : m));
+    }
+    if (minute < 90) {
+      setSpeed(lastActiveSpeedRef.current);
+    }
+  };
+
+  const handleFormationChange = (nextFormation: TacticalFormation) => {
+    if (nextFormation === formation) return;
+    setFormation(nextFormation);
+    setTacticalEvents((prev) => [
+      ...prev,
+      {
+        minute: Math.max(1, minute),
+        type: "tactical_change" as MatchEvent["type"],
+        clubId: userClubId,
+        playerId: null,
+        secondaryPlayerId: null,
+        description: `Alteração tática: equipe passa a jogar no ${nextFormation} aos ${Math.max(1, minute)}'.`,
+      },
+    ]);
+  };
+
+  const handleMentalityChange = (nextMentality: TacticalMentality) => {
+    if (nextMentality === mentality) return;
+    setMentality(nextMentality);
+    setTacticalEvents((prev) => [
+      ...prev,
+      {
+        minute: Math.max(1, minute),
+        type: "tactical_change" as MatchEvent["type"],
+        clubId: userClubId,
+        playerId: null,
+        secondaryPlayerId: null,
+        description: `Postura ajustada para ${MENTALITY_LABELS[nextMentality]} aos ${Math.max(1, minute)}'.`,
+      },
+    ]);
+  };
+
+  const handleSubstitute = (outPlayer: Player, inPlayer: Player) => {
+    if (subsUsed.length >= 5 || minute >= 90) return;
+    playMatchSound("substitution", muted);
+    const subMinute = Math.max(1, minute);
+    setLiveUserStarters((prev) =>
+      prev.map((p) => (p.id === outPlayer.id ? inPlayer : p)),
+    );
+    setSubsUsed((prev) => [
+      ...prev,
+      {
+        playerId: inPlayer.id,
+        outPlayerId: outPlayer.id,
+        minute: subMinute,
+        inName: inPlayer.name,
+        outName: outPlayer.name,
+      },
+    ]);
+  };
+
+  const handleFastFinish = () => {
+    halftimeDoneRef.current = true;
+    setHalftimePaused(false);
+    setShowTacticsPanel(false);
+    setMinute(90);
+  };
 
   const toggleMute = () => {
     const next = !muted;
@@ -243,7 +404,7 @@ export function MatchLiveModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
+      <div className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl">
         {/* Scoreboard */}
         <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
@@ -278,7 +439,7 @@ export function MatchLiveModal() {
                 </div>
               )}
               <div className="text-[11px] font-bold text-emerald-400">
-                {minute >= 90 ? "ENCERRADO" : `${minute}'`}
+                {minute >= 90 ? "ENCERRADO" : halftimePaused ? "INTERVALO · 45'" : `${minute}'`}
               </div>
             </div>
 
@@ -303,39 +464,40 @@ export function MatchLiveModal() {
         </div>
 
         {/* Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-6 py-2.5 text-xs">
-          <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setSpeed(0)}
+              onClick={() => setPlaybackSpeed(0)}
               className={`rounded-md border px-2.5 py-1 ${speed === 0 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/20" : "border-[var(--border-subtle)]"}`}
+              title="Pausar"
             >
               <Pause className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              onClick={() => setSpeed(1)}
+              onClick={() => setPlaybackSpeed(1)}
               className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 1 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]" : "border-[var(--border-subtle)]"}`}
             >
               <Play className="mr-0.5 inline h-3 w-3" />1x
             </button>
             <button
               type="button"
-              onClick={() => setSpeed(2)}
+              onClick={() => setPlaybackSpeed(2)}
               className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 2 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]" : "border-[var(--border-subtle)]"}`}
             >
               2x
             </button>
             <button
               type="button"
-              onClick={() => setSpeed(4)}
+              onClick={() => setPlaybackSpeed(4)}
               className={`rounded-md border px-2.5 py-1 font-semibold ${speed === 4 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]" : "border-[var(--border-subtle)]"}`}
             >
               4x
             </button>
             <button
               type="button"
-              onClick={() => setMinute(90)}
+              onClick={handleFastFinish}
               className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1 font-semibold hover:border-[var(--accent-secondary)]"
             >
               <FastForward className="h-3.5 w-3.5" />
@@ -343,17 +505,46 @@ export function MatchLiveModal() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={minute >= 90}
+              onClick={() => (showTacticsPanel ? resumeFromPause() : openTacticsPanel())}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-bold transition ${
+                showTacticsPanel
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950"
+                  : "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25"
+              } disabled:opacity-40`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              Tática &amp; Trocas ({subsUsed.length}/5)
+            </button>
+
+            <CustomSelect
+              value={formation}
+              onChange={(v) => handleFormationChange(v as TacticalFormation)}
+              className="w-24"
+              options={[
+                { value: "4-4-2", label: "4-4-2" },
+                { value: "4-3-3", label: "4-3-3" },
+                { value: "3-5-2", label: "3-5-2" },
+                { value: "4-2-3-1", label: "4-2-3-1" },
+                { value: "5-3-2", label: "5-3-2" },
+                { value: "4-1-4-1", label: "4-1-4-1" },
+              ]}
+            />
+
             <CustomSelect
               value={mentality}
-              onChange={(v) => setMentality(v as TacticalMentality)}
-              className="w-36"
+              onChange={(v) => handleMentalityChange(v as TacticalMentality)}
+              className="w-32"
               options={[
                 { value: "defensive", label: "Defensiva" },
                 { value: "balanced", label: "Equilibrada" },
                 { value: "attacking", label: "Ofensiva" },
               ]}
             />
+
             <button
               type="button"
               onClick={toggleMute}
@@ -362,11 +553,12 @@ export function MatchLiveModal() {
             >
               {muted ? <VolumeX className="h-3.5 w-3.5 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" />}
             </button>
+
             <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5">
               <button
                 type="button"
                 onClick={() => switchViewMode("pitch")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
                   viewMode === "pitch"
                     ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -378,21 +570,71 @@ export function MatchLiveModal() {
               <button
                 type="button"
                 onClick={() => switchViewMode("classic")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition ${
                   viewMode === "classic"
                     ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
-                Clássico Brasfoot
+                Clássico
               </button>
             </div>
           </div>
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {/* Halftime Locker Room Banner */}
+          {halftimePaused && !showTacticsPanel && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/50 bg-amber-500/15 px-5 py-3.5 shadow-lg">
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-amber-300">
+                  Intervalo — Fim do 1º Tempo (45&apos;)
+                </p>
+                <p className="text-xs text-amber-100/90">
+                  Placar parcial: <strong>{liveMatch.homeClub.name} {currentHomeGoals} x {currentAwayGoals} {liveMatch.awayClub.name}</strong>
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={openTacticsPanel}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-amber-400/20 px-4 py-2 text-xs font-bold text-amber-100 hover:bg-amber-400/30"
+                >
+                  <Shield className="h-3.5 w-3.5" />
+                  Ajustar Tática &amp; Trocas
+                </button>
+                <button
+                  type="button"
+                  onClick={resumeFromPause}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-black text-slate-950 hover:opacity-90"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Iniciar 2º Tempo (46&apos;)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Full Interactive Tactics & Substitution Panel */}
+          {showTacticsPanel && (
+            <MatchTacticsPanel
+              formation={formation}
+              mentality={mentality}
+              onFormationChange={handleFormationChange}
+              onMentalityChange={handleMentalityChange}
+              onPitchPlayers={liveUserStarters}
+              benchPlayers={bench}
+              events={liveMatch.events}
+              minute={minute}
+              subsUsed={subsUsed}
+              isHalftime={halftimePaused}
+              onSubstitute={handleSubstitute}
+              onResume={resumeFromPause}
+            />
+          )}
+
           {activeVarBanner && (
             <div
               className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-xs shadow-lg ${
@@ -423,10 +665,12 @@ export function MatchLiveModal() {
 
           {viewMode === "pitch" ? (
             <MatchPitchCanvas
-              homeClub={liveMatch.homeClub}
-              awayClub={liveMatch.awayClub}
-              homeStarters={homeStarters}
-              awayStarters={awayStarters}
+              homeClub={effectiveHomeClub}
+              awayClub={effectiveAwayClub}
+              homeStarters={effectiveHomeStarters}
+              awayStarters={effectiveAwayStarters}
+              homeFormation={effectiveHomeClub.tactics.formation}
+              awayFormation={effectiveAwayClub.tactics.formation}
               events={liveMatch.events}
               homePossession={liveMatch.homePossession}
               weather={liveMatch.weather}
@@ -435,14 +679,18 @@ export function MatchLiveModal() {
             />
           ) : (
             <MatchClassicView
-              homeClub={liveMatch.homeClub}
-              awayClub={liveMatch.awayClub}
-              homeStarters={homeStarters}
-              awayStarters={awayStarters}
+              homeClub={effectiveHomeClub}
+              awayClub={effectiveAwayClub}
+              homeStarters={effectiveHomeStarters}
+              awayStarters={effectiveAwayStarters}
               events={liveMatch.events}
               minute={minute}
               homePossession={liveMatch.homePossession}
-              subsUsed={subsUsed}
+              subsUsed={subsUsed.map((s) => ({
+                playerId: s.playerId,
+                minute: s.minute,
+                name: `${s.outName} ⇄ ${s.inName}`,
+              }))}
               userClubId={activeSave.userClubId}
             />
           )}
@@ -471,7 +719,7 @@ export function MatchLiveModal() {
 
           <div className="grid gap-4 md:grid-cols-3">
             {/* Live ticker */}
-            <div className="md:col-span-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 md:col-span-2">
               <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                 Lance a Lance
               </h3>
@@ -514,34 +762,37 @@ export function MatchLiveModal() {
               )}
             </div>
 
-            {/* Quick substitutions */}
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
-              <h3 className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                <RefreshCw className="h-3.5 w-3.5" />
-                Trocas ({subsUsed.length}/5)
-              </h3>
-              <div className="space-y-1.5 text-xs">
-                {bench.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    disabled={subsUsed.length >= 5 || minute >= 90}
-                    onClick={() => {
-                      playMatchSound("substitution", muted);
-                      setSubsUsed((prev) => [
-                        ...prev,
-                        { playerId: p.id, minute: Math.max(1, minute), name: p.name },
-                      ]);
-                    }}
-                    className="flex w-full items-center justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-left hover:border-[var(--accent-primary)] disabled:opacity-40"
-                  >
-                    <span className="truncate font-medium">{p.name}</span>
-                    <span className="text-[10px] text-[var(--text-secondary)]">
-                      {p.primaryPosition} · {p.overall}
-                    </span>
-                  </button>
-                ))}
+            {/* Quick Summary / Shortcut to Substitutions */}
+            <div className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3 text-xs">
+              <div>
+                <h3 className="mb-2 inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Trocas ({subsUsed.length}/5)
+                </h3>
+                {subsUsed.length === 0 ? (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Nenhuma substituição feita ainda.
+                  </p>
+                ) : (
+                  <ul className="space-y-1 text-[11px]">
+                    {subsUsed.map((s) => (
+                      <li key={`${s.outPlayerId}-${s.playerId}`} className="truncate">
+                        <span className="font-mono text-[var(--text-secondary)]">{s.minute}&apos;</span>{" "}
+                        <span className="text-rose-300 line-through">{s.outName}</span> ⇄{" "}
+                        <strong className="text-emerald-300">{s.inName}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
+              <button
+                type="button"
+                disabled={minute >= 90}
+                onClick={openTacticsPanel}
+                className="w-full rounded-lg border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 py-2 text-xs font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25 disabled:opacity-40"
+              >
+                Abrir Prancheta / Substituir
+              </button>
             </div>
           </div>
 
@@ -572,7 +823,12 @@ export function MatchLiveModal() {
             onClick={() =>
               void commitLiveMatchday(
                 mentality,
-                subsUsed.map(({ playerId, minute: m }) => ({ playerId, minute: m })),
+                subsUsed.map(({ playerId, outPlayerId, minute: m }) => ({
+                  playerId,
+                  outPlayerId,
+                  minute: m,
+                })),
+                formation,
               )
             }
             className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"

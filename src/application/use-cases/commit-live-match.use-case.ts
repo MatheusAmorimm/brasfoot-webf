@@ -12,7 +12,13 @@ import {
   evaluateAchievements,
 } from "@/domain/services/achievement-service";
 import { addDays, parseIsoDate } from "@/domain/services/seeded-rng";
-import type { TacticalMentality } from "@/domain/types/enums";
+import type { TacticalFormation, TacticalMentality } from "@/domain/types/enums";
+
+export interface LiveSubInput {
+  readonly playerId: string;
+  readonly outPlayerId?: string;
+  readonly minute: number;
+}
 
 export interface CommitLiveMatchResult {
   readonly save: GameSave;
@@ -24,15 +30,23 @@ export interface CommitLiveMatchResult {
 export function commitLiveMatch(
   liveMatch: LiveMatchSessionDto,
   overrideMentality?: TacticalMentality,
-  liveSubs?: ReadonlyArray<{ readonly playerId: string; readonly minute: number }>,
+  liveSubs?: readonly LiveSubInput[],
   existingUnlockedMap: ReadonlyMap<string, string> = new Map(),
+  overrideFormation?: TacticalFormation,
 ): CommitLiveMatchResult {
   let nextSave = liveMatch.simulatedRoundSave;
 
-  if (overrideMentality && nextSave.userClubId) {
+  if ((overrideMentality || overrideFormation) && nextSave.userClubId) {
     const clubs = nextSave.world.clubs.map((c) =>
       c.id === nextSave.userClubId
-        ? { ...c, tactics: { ...c.tactics, mentality: overrideMentality } }
+        ? {
+            ...c,
+            tactics: {
+              ...c.tactics,
+              mentality: overrideMentality ?? c.tactics.mentality,
+              formation: overrideFormation ?? c.tactics.formation,
+            },
+          }
         : c,
     );
     nextSave = { ...nextSave, world: { ...nextSave.world, clubs } };
@@ -42,22 +56,29 @@ export function commitLiveMatch(
     const userClubId = nextSave.userClubId;
     const playerById = new Map(nextSave.world.players.map((p) => [p.id, p]));
     const subEvents: MatchEvent[] = liveSubs.map((sub) => {
-      const p = playerById.get(sub.playerId);
+      const inPlayer = playerById.get(sub.playerId);
+      const outPlayer = sub.outPlayerId ? playerById.get(sub.outPlayerId) : undefined;
       return {
         minute: sub.minute,
         type: "substitution" as const,
         clubId: userClubId,
         playerId: sub.playerId,
-        secondaryPlayerId: null,
-        description: `Substituição: ${p?.name ?? "Reserva"} entra em campo aos ${sub.minute}'.`,
+        secondaryPlayerId: sub.outPlayerId ?? null,
+        description: outPlayer
+          ? `Substituição: ${inPlayer?.name ?? "Reserva"} entra no lugar de ${outPlayer.name} aos ${sub.minute}'.`
+          : `Substituição: ${inPlayer?.name ?? "Reserva"} entra em campo aos ${sub.minute}'.`,
       };
     });
 
     const subIds = new Set(liveSubs.map((s) => s.playerId));
-    const userClub = nextSave.world.clubs.find((c) => c.id === userClubId);
-    const restedStarterIds = new Set(
-      (userClub?.tactics.starterIds ?? []).slice(-liveSubs.length),
+    const exactOutIds = new Set(
+      liveSubs.map((s) => s.outPlayerId).filter((id): id is string => Boolean(id)),
     );
+    const userClub = nextSave.world.clubs.find((c) => c.id === userClubId);
+    const restedStarterIds =
+      exactOutIds.size > 0
+        ? exactOutIds
+        : new Set((userClub?.tactics.starterIds ?? []).slice(-liveSubs.length));
     const subMinutesById = new Map(
       liveSubs.map((s) => [s.playerId, Math.max(1, 90 - s.minute)]),
     );
@@ -131,4 +152,3 @@ export function commitLiveMatch(
     newlyUnlocked,
   };
 }
-
