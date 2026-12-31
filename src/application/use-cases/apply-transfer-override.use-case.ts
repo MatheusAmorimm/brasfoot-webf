@@ -1,7 +1,74 @@
 import { z } from "zod";
-import type { Player } from "@/domain/entities/player";
+import { createEmptySeasonStats, type Player } from "@/domain/entities/player";
 import type { TransferOverride } from "@/domain/entities/save";
+import {
+  calculateMarketValue,
+  calculateMonthlyWage,
+  calculateOverall,
+} from "@/domain/services/overall-calculator";
 import { clamp } from "@/domain/services/seeded-rng";
+
+const positionEnum = z.enum([
+  "GOL",
+  "ZAG",
+  "LD",
+  "LE",
+  "ALA",
+  "VOL",
+  "MC",
+  "MEI",
+  "MD",
+  "ME",
+  "PD",
+  "PE",
+  "SA",
+  "ATA",
+]);
+
+const playStyleEnum = z.enum([
+  "clinical_finisher",
+  "finesse_shot",
+  "playmaker",
+  "engine",
+  "ball_winner",
+  "leader",
+  "penalty_saver",
+  "aerial_threat",
+  "speedster",
+  "dead_ball",
+  "dribbler",
+  "sweeper_keeper",
+]);
+
+const attributesSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("goalkeeper"),
+    diving: z.number().int().min(1).max(99),
+    handling: z.number().int().min(1).max(99),
+    kicking: z.number().int().min(1).max(99),
+    reflexes: z.number().int().min(1).max(99),
+    speed: z.number().int().min(1).max(99),
+    positioning: z.number().int().min(1).max(99),
+  }),
+  z.object({
+    kind: z.literal("outfield"),
+    pace: z.number().int().min(1).max(99),
+    shooting: z.number().int().min(1).max(99),
+    passing: z.number().int().min(1).max(99),
+    dribbling: z.number().int().min(1).max(99),
+    defending: z.number().int().min(1).max(99),
+    physical: z.number().int().min(1).max(99),
+  }),
+]);
+
+export const createPlayerOverrideSchema = z.object({
+  primaryPosition: positionEnum,
+  nationalityCode: z.string().min(2).max(5),
+  preferredFoot: z.enum(["left", "right", "both"]),
+  playStyles: z.array(playStyleEnum).max(3),
+  attributes: attributesSchema,
+  clubName: z.string().max(120).optional(),
+});
 
 export const transferOverrideSchema = z.object({
   id: z.string().uuid(),
@@ -24,6 +91,7 @@ export const transferOverrideSchema = z.object({
       overall: z.number().int().min(1).max(99).optional(),
       potential: z.number().int().min(1).max(99).optional(),
       wage: z.number().int().min(0).optional(),
+      createPlayer: createPlayerOverrideSchema.optional(),
     })
     .optional(),
 });
@@ -40,7 +108,46 @@ export function applyTransferOverrides(
   for (const raw of ordered) {
     const ov = transferOverrideSchema.parse(raw);
     const existing = byId.get(ov.playerId);
-    if (!existing) continue;
+
+    if (!existing) {
+      const createSpec = ov.patch?.createPlayer;
+      if (createSpec) {
+        const overall = calculateOverall(createSpec.primaryPosition, createSpec.attributes);
+        const age = ov.patch?.age ?? 21;
+        const potential = Math.max(overall, ov.patch?.potential ?? overall + 5);
+        const clubRep = 65;
+        const newPlayer: Player = {
+          id: ov.playerId,
+          clubId: ov.toClubId,
+          name: ov.playerName,
+          age,
+          nationalityCode: createSpec.nationalityCode.toUpperCase(),
+          primaryPosition: createSpec.primaryPosition,
+          secondaryPositions: [],
+          preferredFoot: createSpec.preferredFoot,
+          attributes: createSpec.attributes,
+          overall,
+          potential,
+          playStyles: createSpec.playStyles,
+          marketValue: calculateMarketValue(overall, age, potential, clubRep),
+          wage: ov.patch?.wage ?? calculateMonthlyWage(overall, clubRep),
+          contractEndDate: `${Number(ov.effectiveDate.slice(0, 4)) + 3}-12-31`,
+          releaseClauseDomestic: calculateMarketValue(overall, age, potential, clubRep) * 2,
+          releaseClauseInternational: calculateMarketValue(overall, age, potential, clubRep) * 3,
+          morale: 80,
+          stamina: 100,
+          injuredUntil: null,
+          suspendedMatches: 0,
+          isYouth: false,
+          isStarter: false,
+          seasonsAtClub: 0,
+          seasonStats: createEmptySeasonStats(),
+          loanFromClubId: null,
+        };
+        byId.set(newPlayer.id, newPlayer);
+      }
+      continue;
+    }
 
     if (ov.overrideType === "free_agent") {
       byId.set(existing.id, { ...existing, clubId: null, loanFromClubId: null });
@@ -65,4 +172,3 @@ export function applyTransferOverrides(
 
   return [...byId.values()];
 }
-

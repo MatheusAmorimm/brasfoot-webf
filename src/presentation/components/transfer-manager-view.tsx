@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowLeftRight, Lock, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import type {
   CatalogClubSummary,
   CatalogPlayerSummary,
@@ -10,6 +10,7 @@ import type {
 } from "@/application/dtos/catalog.dto";
 import type { TransferOverride } from "@/domain/entities/save";
 import { trimPlainText } from "@/presentation/lib/ui-validation";
+import { AdminCreatePlayerForm } from "@/presentation/components/admin/admin-create-player-form";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthBar } from "@/presentation/components/auth-bar";
 import { AuthGate } from "@/presentation/components/auth-gate";
@@ -28,6 +29,7 @@ export function TransferManagerView() {
   const removeOverride = useGameStore((s) => s.removeOverride);
   const isAdmin = Boolean(authUser?.isAdmin);
 
+  const [activeSection, setActiveSection] = useState<"transfers" | "create">("transfers");
   const [regions, setRegions] = useState<readonly CatalogRegionSummary[]>([]);
   const [country, setCountry] = useState("BRA");
   const [query, setQuery] = useState("");
@@ -167,11 +169,11 @@ export function TransferManagerView() {
             </Link>
             <div>
               <h1 className="flex items-center gap-2 text-lg font-bold">
-                <ArrowLeftRight className="h-5 w-5 text-[var(--accent-primary)]" />
-                Janela de Transferências
+                <ShieldCheck className="h-5 w-5 text-[var(--accent-primary)]" />
+                Painel Administrativo
               </h1>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Atualize elencos antes de abrir uma nova carreira.
+                Configuração da base oficial: transferências, ajustes e criação de jogadores.
               </p>
             </div>
           </div>
@@ -182,7 +184,40 @@ export function TransferManagerView() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-5 px-6 py-6 lg:grid-cols-3">
+      <main className="mx-auto max-w-7xl space-y-4 px-6 py-6">
+        {/* Admin Panel Section Tabs */}
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 shadow">
+          <button
+            type="button"
+            onClick={() => setActiveSection("transfers")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeSection === "transfers"
+                ? "bg-[var(--accent-primary)] text-slate-950"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            Transferências &amp; Ajustes
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection("create")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeSection === "create"
+                ? "bg-[var(--accent-primary)] text-slate-950"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            Criar Jogador na Base
+          </button>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-3">
+        {activeSection === "create" ? (
+          <AdminCreatePlayerForm regions={regions} onSave={addOverride} />
+        ) : (
+        <>
         {/* Catalog player search */}
         <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
           <h2 className="text-sm font-bold">1. Selecionar Jogador (103k na base)</h2>
@@ -374,6 +409,8 @@ export function TransferManagerView() {
             </>
           )}
         </form>
+        </>
+        )}
 
         {/* Active overrides list */}
         <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
@@ -397,11 +434,13 @@ export function TransferManagerView() {
                   <div className="min-w-0">
                     <p className="truncate font-bold">{ov.playerName}</p>
                     <p className="text-[10px] text-[var(--text-secondary)]">
-                      {ov.overrideType === "transfer"
-                        ? `Transferência · ${formatMoney(ov.fee)}`
-                        : ov.overrideType === "free_agent"
-                          ? "Agente Livre"
-                          : `Atributos (OVR ${ov.patch?.overall ?? "—"})`}
+                      {ov.patch?.createPlayer
+                        ? `Novo Jogador · ${ov.patch.createPlayer.primaryPosition} · OVR ${ov.patch.overall ?? "—"}${ov.patch.createPlayer.clubName ? ` (${ov.patch.createPlayer.clubName})` : ""}`
+                        : ov.overrideType === "transfer"
+                          ? `Transferência · ${formatMoney(ov.fee)}`
+                          : ov.overrideType === "free_agent"
+                            ? "Agente Livre"
+                            : `Atributos (OVR ${ov.patch?.overall ?? "—"})`}
                       {" · "}
                       {formatDatePtBr(ov.effectiveDate)}
                     </p>
@@ -419,6 +458,7 @@ export function TransferManagerView() {
               ))
             )}
           </div>
+        </div>
         </div>
       </main>
 

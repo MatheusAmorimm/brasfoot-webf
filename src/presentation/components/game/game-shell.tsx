@@ -4,7 +4,6 @@ import { useEffect } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Award,
   BarChart3,
   Binoculars,
@@ -16,6 +15,7 @@ import {
   Mail,
   Play,
   Shield,
+  ShieldCheck,
   ShoppingBag,
   Trophy,
   Users,
@@ -317,10 +317,11 @@ export function GameShell() {
               {isAdmin && (
                 <Link
                   href="/transfer-manager"
-                  className="inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 hover:border-[var(--accent-primary)]"
-                  title="Gerenciar transferências da base"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
+                  title="Painel Administrativo (base e jogadores)"
                 >
-                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-secondary)]" />
+                  Admin
                 </Link>
               )}
             </div>

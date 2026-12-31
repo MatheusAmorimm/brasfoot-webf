@@ -4,10 +4,8 @@ import { useMemo, useState } from "react";
 import {
   LayoutGrid,
   List,
-  Pencil,
   Sparkles,
   Target,
-  UserPlus,
 } from "lucide-react";
 import type { SquadPitchSlotDto } from "@/application/dtos/game-view.dto";
 import type { Club } from "@/domain/entities/club";
@@ -21,7 +19,6 @@ import type {
 } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { ContractRenewalModal } from "@/presentation/components/game/contract-renewal-modal";
-import { PlayerEditorModal } from "@/presentation/components/game/player-editor-modal";
 import {
   CaptainArmbandIcon,
   ClubJerseyGraphic,
@@ -87,7 +84,6 @@ function ReserveJerseyTile({
   isRealistic,
   onClick,
   onDoubleClick,
-  onEdit,
   onRenew,
 }: {
   readonly club: Club;
@@ -99,7 +95,6 @@ function ReserveJerseyTile({
   readonly isRealistic: boolean;
   readonly onClick: () => void;
   readonly onDoubleClick: () => void;
-  readonly onEdit: () => void;
   readonly onRenew: () => void;
 }) {
   const isInjured = Boolean(player.injuredUntil && player.injuredUntil > currentDate);
@@ -127,19 +122,11 @@ function ReserveJerseyTile({
             : "border-transparent bg-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--bg-elevated)]/65"
       }`}
     >
-      {/* Hover quick actions */}
+      {/* Hover quick renew action */}
       <div
         className="pointer-events-none absolute right-1 top-1 flex gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100"
         onClick={(e) => e.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onEdit}
-          title="Editar"
-          className="rounded border border-[var(--border-subtle)] bg-slate-950/90 p-0.5 text-[var(--text-secondary)] hover:text-white"
-        >
-          <Pencil className="h-2.5 w-2.5" />
-        </button>
         <button
           type="button"
           onClick={onRenew}
@@ -194,10 +181,6 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const [viewMode, setViewMode] = useState<"pitch" | "table">("pitch");
   const [selectedSlotIndex, setSelectedSlotIndex] = useState<number | null>(null);
   const [selectedReserveId, setSelectedReserveId] = useState<string | null>(null);
-  const [editorTarget, setEditorTarget] = useState<{ open: boolean; player: Player | null }>({
-    open: false,
-    player: null,
-  });
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
   const [renewPlayer, setRenewPlayer] = useState<Player | null>(null);
 
@@ -392,15 +375,6 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
             Auto-Escalar
           </button>
 
-          <button
-            type="button"
-            onClick={() => setEditorTarget({ open: true, player: null })}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-bold text-slate-950 hover:opacity-90"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Criar Jogador
-          </button>
-
           <div className="flex items-center overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-xs">
             <button
               type="button"
@@ -479,7 +453,6 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                         isRealistic={isRealistic}
                         onClick={() => handleReserveClick(p)}
                         onDoubleClick={() => setProfilePlayer(p)}
-                        onEdit={() => setEditorTarget({ open: true, player: p })}
                         onRenew={() =>
                           isRealistic
                             ? setRenewPlayer(p)
@@ -518,7 +491,6 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                         isRealistic={isRealistic}
                         onClick={() => handleReserveClick(p)}
                         onDoubleClick={() => setProfilePlayer(p)}
-                        onEdit={() => setEditorTarget({ open: true, player: p })}
                         onRenew={() =>
                           isRealistic
                             ? setRenewPlayer(p)
@@ -855,30 +827,20 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       {formatDatePtBr(p.contractEndDate)}
                     </td>
                     <td className="py-2 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditorTarget({ open: true, player: p })}
-                          title="Editar jogador"
-                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-[var(--text-secondary)] hover:border-[var(--accent-secondary)] hover:text-[var(--text-primary)]"
-                        >
-                          <Pencil className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            isRealistic
-                              ? setRenewPlayer(p)
-                              : void dispatchCommand({
-                                  type: "renew_contract_classic",
-                                  playerId: p.id,
-                                })
-                          }
-                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
-                        >
-                          {isRealistic ? "Renovar" : "Renovar +3a"}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isRealistic
+                            ? setRenewPlayer(p)
+                            : void dispatchCommand({
+                                type: "renew_contract_classic",
+                                playerId: p.id,
+                              })
+                        }
+                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
+                      >
+                        {isRealistic ? "Renovar" : "Renovar +3a"}
+                      </button>
                     </td>
                   </tr>
                 );
@@ -886,14 +848,6 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
             </tbody>
           </table>
         </div>
-      )}
-
-      {editorTarget.open && (
-        <PlayerEditorModal
-          clubId={userClub.id}
-          player={editorTarget.player}
-          onClose={() => setEditorTarget({ open: false, player: null })}
-        />
       )}
 
       {profilePlayer && (

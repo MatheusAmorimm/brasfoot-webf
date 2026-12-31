@@ -10,9 +10,18 @@ import type {
 import type { Fixture, MatchLog } from "@/domain/entities/fixture";
 import type { ManagerEmail } from "@/domain/entities/inbox";
 import type { InternationalTournament } from "@/domain/entities/international";
-import type { Player, PlayerHistorySnapshot } from "@/domain/entities/player";
+import type { Player, PlayerAttributes, PlayerHistorySnapshot } from "@/domain/entities/player";
 import type { ScoutMission } from "@/domain/entities/scouting";
-import type { GameMode } from "@/domain/types/enums";
+import type { GameMode, PlayStyle, Position, PreferredFoot } from "@/domain/types/enums";
+
+export interface CreatePlayerOverridePayload {
+  readonly primaryPosition: Position;
+  readonly nationalityCode: string;
+  readonly preferredFoot: PreferredFoot;
+  readonly playStyles: readonly PlayStyle[];
+  readonly attributes: PlayerAttributes;
+  readonly clubName?: string;
+}
 
 export interface TransferOverride {
   readonly id: string;
@@ -28,7 +37,9 @@ export interface TransferOverride {
   readonly fee: number;
   readonly notes: string | null;
   readonly effectiveDate: string;
-  readonly patch?: Partial<Pick<Player, "age" | "overall" | "potential" | "wage">>;
+  readonly patch?: Partial<Pick<Player, "age" | "overall" | "potential" | "wage">> & {
+    readonly createPlayer?: CreatePlayerOverridePayload;
+  };
 }
 
 export interface SaveWorldState {
