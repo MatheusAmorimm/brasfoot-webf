@@ -1,57 +1,13 @@
 "use client";
 
 import { create } from "zustand";
-import {
-  dispatchScoutMission,
-  scoutSinglePlayer,
-  type DispatchScoutInput,
-} from "@/application/use-cases/dispatch-scout.use-case";
-import {
-  createCustomPlayer,
-  editPlayer,
-  type EditPlayerInput,
-} from "@/application/use-cases/edit-player.use-case";
-import { expandStadium } from "@/application/use-cases/expand-stadium.use-case";
-import {
-  promoteYouthPlayer,
-  recruitYouthProspect,
-  upgradeYouthAcademy,
-} from "@/application/use-cases/manage-youth-academy.use-case";
-import {
-  exerciseLoanBuyOption,
-  renewPlayerContractRealistic,
-  type RealisticRenewalInput,
-} from "@/application/use-cases/manage-contract.use-case";
-import {
-  negotiateTransfer,
-  type NegotiateTransferInput,
-} from "@/application/use-cases/negotiate-transfer.use-case";
-import {
-  repairStadiumPitch,
-  scheduleStadiumEvent,
-  type ScheduleStadiumEventInput,
-} from "@/application/use-cases/schedule-stadium-event.use-case";
-import { signSponsorship } from "@/application/use-cases/sign-sponsorship.use-case";
-import {
-  repayBankLoan,
-  takeBankLoan,
-} from "@/application/use-cases/take-bank-loan.use-case";
+import type {
+  GameCommand,
+  GameDerivedViewDto,
+  LiveMatchSessionDto,
+} from "@/application/dtos/game-view.dto";
 import type { Achievement } from "@/domain/entities/award";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
-import {
-  buildAchievementList,
-  evaluateAchievements,
-} from "@/domain/services/achievement-service";
-import { isPasswordPolicyValid } from "@/domain/services/password-policy";
-import type {
-  BankLoanOffer,
-  SponsorOffer,
-} from "@/domain/services/realistic-offers-service";
-import { parseSaveBackup } from "@/domain/services/save-backup";
-import { parseEncryptedSaveBackup } from "@/infrastructure/security/encrypted-backup";
-import { GENERIC_APP_ERROR, toSafeAuthError } from "@/presentation/lib/safe-error";
-import { playMatchSound } from "@/presentation/lib/match-sound";
-import { parseIsoDate } from "@/domain/services/seeded-rng";
 import type {
   GameMode,
   TacticalFormation,
@@ -62,29 +18,36 @@ import {
   LocalStorageSaveRepository,
   LocalTransferOverrideRepository,
 } from "@/infrastructure/repositories/local-save.repository";
-import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
-import {
-  loadCloudTheme,
-  saveCloudTheme,
-} from "@/infrastructure/repositories/profile-preferences.repository";
-import {
-  buildLiveMatchSession,
-  finalizeLiveMatchSave,
-  type LiveMatchSession,
-} from "@/presentation/stores/live-match-helpers";
-export type { LiveMatchSession };
 import {
   loadCloudAchievements,
   loadLocalAchievements,
   saveCloudAchievements,
   saveLocalAchievements,
 } from "@/infrastructure/repositories/profile-achievements.repository";
+import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
+import {
+  loadCloudTheme,
+  saveCloudTheme,
+} from "@/infrastructure/repositories/profile-preferences.repository";
 import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
 import { SupabaseTransferOverrideRepository } from "@/infrastructure/repositories/supabase-transfer-override.repository";
+import { parseEncryptedSaveBackup } from "@/infrastructure/security/encrypted-backup";
 import {
   createBrowserSupabaseClient,
   isSupabaseConfigured,
 } from "@/infrastructure/supabase/client";
+import {
+  commitLiveMatchApi,
+  fetchGameViewApi,
+  parseSaveBackupApi,
+  prepareLiveMatchApi,
+  sendGameCommandApi,
+} from "@/presentation/lib/game-api-client";
+import { playMatchSound } from "@/presentation/lib/match-sound";
+import { GENERIC_APP_ERROR, toSafeAuthError } from "@/presentation/lib/safe-error";
+import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
+
+export type LiveMatchSession = LiveMatchSessionDto;
 
 export type GameTab =
   | "overview"
@@ -124,6 +87,26 @@ function getActiveOverrideRepo(authUser: AuthUserSummary | null) {
   return localOverrideRepo;
 }
 
+function toUnlockedEntries(
+  achievements: readonly Achievement[],
+): Array<[string, string]> {
+  return achievements
+    .filter((a) => a.unlockedAt !== null)
+    .map((a) => [a.key, a.unlockedAt as string]);
+}
+
+function persistUnlockedAchievements(
+  authUser: AuthUserSummary | null,
+  achievements: readonly Achievement[],
+): void {
+  const map = new Map(toUnlockedEntries(achievements));
+  saveLocalAchievements(map);
+  if (authUser) {
+    const client = createBrowserSupabaseClient();
+    if (client) void saveCloudAchievements(client, map);
+  }
+}
+
 interface GameStoreState {
   initialized: boolean;
   theme: ThemeId;
@@ -132,10 +115,11 @@ interface GameStoreState {
   guestAccessGranted: boolean;
   saves: readonly GameSave[];
   activeSave: GameSave | null;
+  gameView: GameDerivedViewDto | null;
   activeTab: GameTab;
   transferOverrides: readonly TransferOverride[];
   unlockedAchievements: readonly Achievement[];
-  liveMatch: LiveMatchSession | null;
+  liveMatch: LiveMatchSessionDto | null;
   loading: boolean;
   error: string | null;
   toast: string | null;
@@ -165,36 +149,10 @@ interface GameStoreState {
   importSaveBackup: (rawJson: string) => Promise<boolean>;
   importEncryptedSaveBackup: (rawJson: string, passphrase: string) => Promise<boolean>;
   deleteSave: (saveId: string) => Promise<void>;
-  persistActiveSave: (nextSave?: GameSave) => Promise<void>;
+  refreshGameView: () => Promise<void>;
 
-  updateTactics: (
-    formation: TacticalFormation,
-    mentality: TacticalMentality,
-    starterIds: readonly string[],
-  ) => Promise<void>;
-  renewContractClassic: (playerId: string) => Promise<void>;
-  renewContractRealistic: (input: RealisticRenewalInput) => Promise<boolean>;
-  exerciseLoanOption: (contractId: string) => Promise<boolean>;
-  executeTransfer: (playerId: string, toClubId: string, fee: number) => Promise<boolean>;
-  executeAdvancedTransfer: (input: NegotiateTransferInput) => Promise<boolean>;
-  sellPlayer: (playerId: string) => Promise<boolean>;
-
-  takeLoan: (offer: BankLoanOffer) => Promise<boolean>;
-  repayLoan: (loanId: string) => Promise<boolean>;
-  signSponsor: (offer: SponsorOffer) => Promise<boolean>;
-  scheduleEvent: (input: Omit<ScheduleStadiumEventInput, "clubId">) => Promise<boolean>;
-  repairPitch: () => Promise<boolean>;
-  expandUserStadium: () => Promise<boolean>;
-  dispatchScout: (input: Omit<DispatchScoutInput, "clubId">) => Promise<boolean>;
-  quickScoutPlayer: (playerId: string) => Promise<boolean>;
-
-  upgradeYouth: () => Promise<boolean>;
-  recruitYouth: (category: "sub17" | "sub20") => Promise<boolean>;
-  promoteYouth: (playerId: string) => Promise<boolean>;
-  saveEditedPlayer: (input: EditPlayerInput) => Promise<boolean>;
-  addCustomPlayer: (input: EditPlayerInput) => Promise<boolean>;
-
-  prepareNextMatch: () => void;
+  dispatchCommand: (command: GameCommand) => Promise<boolean>;
+  prepareNextMatch: () => Promise<void>;
   closeLiveMatchWithoutCommit: () => void;
   commitLiveMatchday: (
     overrideMentality?: TacticalMentality,
@@ -203,8 +161,19 @@ interface GameStoreState {
 
   addOverride: (override: TransferOverride) => Promise<void>;
   removeOverride: (overrideId: string) => Promise<void>;
+
+  // Convenience thin wrappers (all delegate to backend /api/game/command)
+  updateTactics: (
+    formation: TacticalFormation,
+    mentality: TacticalMentality,
+    starterIds: readonly string[],
+  ) => Promise<void>;
 }
 
+/**
+ * Pure client-side presentation store.
+ * ZERO business calculations live here — every action calls the backend API.
+ */
 export const useGameStore = create<GameStoreState>((set, get) => ({
   initialized: false,
   theme: "dark",
@@ -213,9 +182,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   guestAccessGranted: false,
   saves: [],
   activeSave: null,
+  gameView: null,
   activeTab: "overview",
   transferOverrides: [],
-  unlockedAchievements: buildAchievementList(new Map()),
+  unlockedAchievements: [],
   liveMatch: null,
   loading: false,
   error: null,
@@ -226,9 +196,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     let theme: ThemeId = "dark";
     if (typeof window !== "undefined") {
       const saved = window.localStorage.getItem(THEME_KEY);
-      if (saved === "dark" || saved === "classic" || saved === "light") {
-        theme = saved;
-      }
+      if (saved === "dark" || saved === "classic" || saved === "light") theme = saved;
       document.documentElement.dataset.theme = theme;
     }
 
@@ -250,7 +218,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const [saves, transferOverrides, achMap, cloudTheme] = await Promise.all([
         getActiveSaveRepo(authUser).listSaves(),
         getActiveOverrideRepo(authUser).listOverrides(),
-        client ? loadCloudAchievements(client) : Promise.resolve(loadLocalAchievements()),
+        client ? loadCloudAchievements(client) : loadLocalAchievements(),
         client ? loadCloudTheme(client) : Promise.resolve(null),
       ]);
       const resolvedTheme = cloudTheme ?? theme;
@@ -258,6 +226,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         document.documentElement.dataset.theme = resolvedTheme;
         window.localStorage.setItem(THEME_KEY, resolvedTheme);
       }
+      const unlockedList: Achievement[] = [...achMap.entries()].map(([key, unlockedAt]) => ({
+        id: key,
+        key,
+        title: key,
+        description: "",
+        unlockedAt,
+      }));
       set({
         initialized: true,
         theme: resolvedTheme,
@@ -265,16 +240,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         authUser,
         saves,
         transferOverrides,
-        unlockedAchievements: buildAchievementList(achMap),
+        unlockedAchievements: unlockedList,
       });
     } catch {
-      set({
-        initialized: true,
-        theme,
-        supabaseEnabled,
-        authUser,
-        error: GENERIC_APP_ERROR,
-      });
+      set({ initialized: true, theme, supabaseEnabled, authUser, error: GENERIC_APP_ERROR });
     }
   },
 
@@ -318,12 +287,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       window.localStorage.setItem(THEME_KEY, cloudTheme);
       document.documentElement.dataset.theme = cloudTheme;
     }
-    set({ loading: false, theme: nextTheme, authUser, saves, transferOverrides, toast: "Bem-vindo de volta, professor!" });
+    set({
+      loading: false,
+      theme: nextTheme,
+      authUser,
+      saves,
+      transferOverrides,
+      toast: "Bem-vindo de volta, professor!",
+    });
     return true;
   },
 
   signUp: async (email, password) => {
-    if (!isPasswordPolicyValid(password)) {
+    if (!isPasswordHintValid(password)) {
       set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
       return false;
     }
@@ -333,8 +309,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return false;
     }
     set({ loading: true, error: null });
-    const redirectTo =
-      typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
+    const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
     const { data, error } = await client.auth.signUp({
       email,
       password,
@@ -377,7 +352,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   updatePassword: async (newPassword) => {
-    if (!isPasswordPolicyValid(newPassword)) {
+    if (!isPasswordHintValid(newPassword)) {
       set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
       return false;
     }
@@ -407,15 +382,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       authUser: null,
       guestAccessGranted: false,
       activeSave: null,
+      gameView: null,
       saves,
       transferOverrides,
       toast: "Sessão encerrada.",
     });
   },
 
-  enterAsGuest: () => {
-    set({ guestAccessGranted: true, error: null });
-  },
+  enterAsGuest: () => set({ guestAccessGranted: true, error: null }),
 
   syncLocalSavesToCloud: async () => {
     const { authUser } = get();
@@ -427,9 +401,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     try {
       const localSaves = await localSaveRepo.listSaves();
       const cloudRepo = getActiveSaveRepo(authUser);
-      for (const s of localSaves) {
-        await cloudRepo.save(s);
-      }
+      for (const s of localSaves) await cloudRepo.save(s);
       const saves = await cloudRepo.listSaves();
       set({
         loading: false,
@@ -437,10 +409,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         toast: `${localSaves.length} save(s) local(is) sincronizado(s) na nuvem!`,
       });
     } catch {
-      set({
-        loading: false,
-        error: GENERIC_APP_ERROR,
-      });
+      set({ loading: false, error: GENERIC_APP_ERROR });
     }
   },
 
@@ -450,32 +419,31 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const res = await fetch("/api/saves/bootstrap", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...input,
-          overrides: get().transferOverrides,
-        }),
+        body: JSON.stringify({ ...input, overrides: get().transferOverrides }),
       });
       const json = (await res.json()) as { save?: GameSave; error?: string };
       if (!res.ok || !json.save) {
-        set({ loading: false, error: "Não foi possível iniciar sua carreira. Tente novamente." });
+        set({ loading: false, error: json.error ?? "Não foi possível iniciar sua carreira." });
         return false;
       }
       const repo = getActiveSaveRepo(get().authUser);
       await repo.save(json.save);
-      const saves = await repo.listSaves();
+      const [saves, viewRes] = await Promise.all([
+        repo.listSaves(),
+        fetchGameViewApi(json.save, toUnlockedEntries(get().unlockedAchievements)),
+      ]);
       set({
         loading: false,
         activeSave: json.save,
+        gameView: viewRes.view,
+        unlockedAchievements: viewRes.unlockedAchievements,
         saves,
         activeTab: "overview",
         toast: "Carreira iniciada! Rumo à taça!",
       });
       return true;
     } catch {
-      set({
-        loading: false,
-        error: GENERIC_APP_ERROR,
-      });
+      set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
     }
   },
@@ -489,7 +457,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         set({ loading: false, error: "Carreira não encontrada." });
         return false;
       }
-      set({ loading: false, activeSave: found, activeTab: "overview" });
+      const viewRes = await fetchGameViewApi(found, toUnlockedEntries(get().unlockedAchievements));
+      set({
+        loading: false,
+        activeSave: found,
+        gameView: viewRes.view,
+        unlockedAchievements: viewRes.unlockedAchievements,
+        activeTab: "overview",
+      });
       return true;
     } catch {
       set({ loading: false, error: GENERIC_APP_ERROR });
@@ -498,13 +473,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   importSaveBackup: async (rawJson) => {
-    const parsed = parseSaveBackup(rawJson);
-    if (!parsed.ok) {
-      set({ error: parsed.error });
-      return false;
-    }
     set({ loading: true, error: null });
     try {
+      const parsed = await parseSaveBackupApi(rawJson);
+      if (!parsed.ok) {
+        set({ loading: false, error: parsed.error });
+        return false;
+      }
       const repo = getActiveSaveRepo(get().authUser);
       await repo.save(parsed.save);
       const saves = await repo.listSaves();
@@ -521,13 +496,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   importEncryptedSaveBackup: async (rawJson, passphrase) => {
-    const parsed = await parseEncryptedSaveBackup(rawJson, passphrase);
-    if (!parsed.ok) {
-      set({ error: parsed.error });
-      return false;
-    }
     set({ loading: true, error: null });
     try {
+      const parsed = await parseEncryptedSaveBackup(rawJson, passphrase);
+      if (!parsed.ok) {
+        set({ loading: false, error: parsed.error });
+        return false;
+      }
       const repo = getActiveSaveRepo(get().authUser);
       await repo.save(parsed.save);
       const saves = await repo.listSaves();
@@ -547,357 +522,124 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const repo = getActiveSaveRepo(get().authUser);
     await repo.deleteSave(saveId);
     const saves = await repo.listSaves();
-    const activeSave = get().activeSave?.id === saveId ? null : get().activeSave;
-    set({ saves, activeSave, toast: "Carreira removida." });
+    const isCurrent = get().activeSave?.id === saveId;
+    set({
+      saves,
+      activeSave: isCurrent ? null : get().activeSave,
+      gameView: isCurrent ? null : get().gameView,
+      toast: "Carreira removida.",
+    });
   },
 
-  persistActiveSave: async (nextSave) => {
-    const target = nextSave ?? get().activeSave;
-    if (!target) return;
-    set({ activeSave: target });
-    const repo = getActiveSaveRepo(get().authUser);
-    await repo.save(target);
-    const saves = await repo.listSaves();
-
-    // Evaluate global achievements
-    const currentMap = new Map(
-      get()
-        .unlockedAchievements.filter((a) => a.unlockedAt !== null)
-        .map((a) => [a.key, a.unlockedAt ?? target.currentDate]),
-    );
-    const newlyUnlocked = evaluateAchievements(
-      target,
-      new Set(currentMap.keys()),
-      target.currentDate,
-    );
-    if (newlyUnlocked.length > 0) {
-      for (const a of newlyUnlocked) currentMap.set(a.key, a.unlockedAt ?? target.currentDate);
-      saveLocalAchievements(currentMap);
-      const client = get().authUser ? createBrowserSupabaseClient() : null;
-      if (client) void saveCloudAchievements(client, currentMap);
+  refreshGameView: async () => {
+    const { activeSave, unlockedAchievements } = get();
+    if (!activeSave) return;
+    try {
+      const viewRes = await fetchGameViewApi(activeSave, toUnlockedEntries(unlockedAchievements));
       set({
-        saves,
-        unlockedAchievements: buildAchievementList(currentMap),
-        toast: `Conquista desbloqueada: ${newlyUnlocked[0]?.title}!`,
+        gameView: viewRes.view,
+        unlockedAchievements: viewRes.unlockedAchievements,
       });
-      return;
+    } catch {
+      set({ error: GENERIC_APP_ERROR });
     }
+  },
 
-    set({ saves });
+  dispatchCommand: async (command) => {
+    const { activeSave, unlockedAchievements, authUser } = get();
+    if (!activeSave) return false;
+    try {
+      const res = await sendGameCommandApi(
+        activeSave,
+        command,
+        toUnlockedEntries(unlockedAchievements),
+      );
+      if (!res.ok) {
+        set({ error: res.error ?? "Não foi possível concluir a ação." });
+        return false;
+      }
+      const repo = getActiveSaveRepo(authUser);
+      await repo.save(res.save);
+      const saves = await repo.listSaves();
+      if (res.newlyUnlocked.length > 0) {
+        persistUnlockedAchievements(authUser, res.unlockedAchievements);
+      }
+      if (res.soundEffect) playMatchSound(res.soundEffect);
+      set({
+        activeSave: res.save,
+        gameView: res.view,
+        saves,
+        unlockedAchievements: res.unlockedAchievements,
+        toast: res.toast ?? null,
+      });
+      return true;
+    } catch {
+      set({ error: GENERIC_APP_ERROR });
+      return false;
+    }
   },
 
   updateTactics: async (formation, mentality, starterIds) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return;
-    const clubs = activeSave.world.clubs.map((c) =>
-      c.id === activeSave.userClubId
-        ? { ...c, tactics: { ...c.tactics, formation, mentality, starterIds } }
-        : c,
-    );
-    await get().persistActiveSave({
-      ...activeSave,
-      world: { ...activeSave.world, clubs },
-    });
-    set({ toast: `Tática atualizada (${formation}).` });
+    await get().dispatchCommand({ type: "update_tactics", formation, mentality, starterIds });
   },
 
-  renewContractClassic: async (playerId) => {
-    const { activeSave } = get();
+  prepareNextMatch: async () => {
+    const { activeSave, authUser } = get();
     if (!activeSave) return;
-    const nextYear = parseIsoDate(activeSave.currentDate).year + 3;
-    const players = activeSave.world.players.map((p) =>
-      p.id === playerId
-        ? { ...p, contractEndDate: `${nextYear}-12-31`, morale: Math.min(100, p.morale + 10) }
-        : p,
-    );
-    await get().persistActiveSave({
-      ...activeSave,
-      world: { ...activeSave.world, players },
-    });
-    set({ toast: "Contrato renovado por 3 temporadas!" });
-  },
-
-  renewContractRealistic: async (input) => {
-    const { activeSave } = get();
-    if (!activeSave) return false;
-    const res = renewPlayerContractRealistic(activeSave, input);
-    if (!res.ok) {
-      set({ error: res.error ?? "Renovação recusada." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Contrato renovado com novas cláusulas!" });
-    return true;
-  },
-
-  exerciseLoanOption: async (contractId) => {
-    const { activeSave } = get();
-    if (!activeSave) return false;
-    const res = exerciseLoanBuyOption(activeSave, contractId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível exercer a opção de compra." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Opção de compra exercida! Jogador contratado em definitivo." });
-    return true;
-  },
-
-  executeTransfer: async (playerId, toClubId, fee) => {
-    return get().executeAdvancedTransfer({
-      playerId,
-      toClubId,
-      contractType: "permanent",
-      fee,
-    });
-  },
-
-  executeAdvancedTransfer: async (input) => {
-    const { activeSave } = get();
-    if (!activeSave) return false;
-    const res = negotiateTransfer(activeSave, input);
-    if (!res.ok) {
-      set({ error: res.error ?? "Transferência recusada." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    playMatchSound("deal_signed");
-    set({
-      toast:
-        input.contractType === "loan"
-          ? "Empréstimo registrado com sucesso!"
-          : "Contratação concluída!",
-    });
-    return true;
-  },
-
-  takeLoan: async (offer) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = takeBankLoan(activeSave, activeSave.userClubId, offer);
-    if (!res.ok) {
-      set({ error: res.error ?? "Empréstimo recusado." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: `Empréstimo aprovado (${offer.bankName})!` });
-    return true;
-  },
-
-  repayLoan: async (loanId) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = repayBankLoan(activeSave, activeSave.userClubId, loanId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível quitar o empréstimo." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Empréstimo quitado com sucesso!" });
-    return true;
-  },
-
-  signSponsor: async (offer) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = signSponsorship(activeSave, activeSave.userClubId, offer);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível assinar o patrocínio." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    playMatchSound("deal_signed");
-    set({ toast: `Contrato assinado com ${offer.sponsorName}!` });
-    return true;
-  },
-
-  scheduleEvent: async (input) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = scheduleStadiumEvent(activeSave, {
-      ...input,
-      clubId: activeSave.userClubId,
-    });
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível agendar o evento." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: `Evento "${input.eventName}" agendado!` });
-    return true;
-  },
-
-  repairPitch: async () => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = repairStadiumPitch(activeSave, activeSave.userClubId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível reformar o gramado." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Gramado reformado (+25%)!" });
-    return true;
-  },
-
-  expandUserStadium: async () => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = expandStadium(activeSave, activeSave.userClubId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível expandir o estádio." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({
-      toast: res.leveledUp
-        ? "Obra concluída! Novo nível de estádio e eventos desbloqueados!"
-        : "Capacidade do estádio ampliada com sucesso!",
-    });
-    return true;
-  },
-
-  dispatchScout: async (input) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = dispatchScoutMission(activeSave, {
-      ...input,
-      clubId: activeSave.userClubId,
-    });
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível enviar o olheiro." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Olheiro enviado em missão!" });
-    return true;
-  },
-
-  quickScoutPlayer: async (playerId) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = scoutSinglePlayer(activeSave, activeSave.userClubId, playerId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Falha no relatório rápido." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Atributos exatos revelados!" });
-    return true;
-  },
-
-  upgradeYouth: async () => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = upgradeYouthAcademy(activeSave, activeSave.userClubId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível investir na base." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Estrutura da base aprimorada (+5)!" });
-    return true;
-  },
-
-  recruitYouth: async (category) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = recruitYouthProspect(activeSave, activeSave.userClubId, category);
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível recrutar jovem." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: `Novo talento integrado (${res.player?.name ?? "Base"})!` });
-    return true;
-  },
-
-  promoteYouth: async (playerId) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const res = promoteYouthPlayer(activeSave, activeSave.userClubId, playerId);
-    if (!res.ok) {
-      set({ error: res.error ?? "Falha ao promover jogador." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: "Jogador promovido ao elenco profissional!" });
-    return true;
-  },
-
-  saveEditedPlayer: async (input) => {
-    const { activeSave } = get();
-    if (!activeSave) return false;
-    const res = editPlayer(activeSave, input);
-    if (!res.ok) {
-      set({ error: res.error ?? "Falha ao editar jogador." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: `${res.player?.name ?? "Jogador"} atualizado!` });
-    return true;
-  },
-
-  addCustomPlayer: async (input) => {
-    const { activeSave } = get();
-    if (!activeSave) return false;
-    const res = createCustomPlayer(activeSave, input);
-    if (!res.ok) {
-      set({ error: res.error ?? "Falha ao criar jogador." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: `${res.player?.name ?? "Jogador"} criado no elenco!` });
-    return true;
-  },
-
-  sellPlayer: async (playerId) => {
-    const { activeSave } = get();
-    if (!activeSave || !activeSave.userClubId) return false;
-    const player = activeSave.world.players.find((p) => p.id === playerId);
-    const buyer = activeSave.world.clubs.find((c) => c.id !== activeSave.userClubId);
-    if (!player || !buyer) return false;
-    const fee = Math.round(player.marketValue * 0.9);
-    const res = negotiateTransfer(activeSave, {
-      playerId: player.id,
-      toClubId: buyer.id,
-      contractType: "permanent",
-      fee,
-    });
-    if (!res.ok) {
-      set({ error: res.error ?? "Não foi possível vender o jogador." });
-      return false;
-    }
-    await get().persistActiveSave(res.save);
-    set({ toast: `${player.name} vendido para ${buyer.name}!` });
-    return true;
-  },
-
-  prepareNextMatch: () => {
-    const { activeSave } = get();
-    if (!activeSave) return;
-    const result = buildLiveMatchSession(activeSave);
-    if (result.kind === "season_advanced") {
-      void get().persistActiveSave(result.save);
-      set({ toast: "Nova temporada iniciada com verificação de integridade aprovada!" });
-      return;
-    }
-    if (result.kind === "ready") {
-      set({ liveMatch: result.session });
+    try {
+      const res = await prepareLiveMatchApi(activeSave);
+      if (res.kind === "season_advanced") {
+        const repo = getActiveSaveRepo(authUser);
+        await repo.save(res.save);
+        const saves = await repo.listSaves();
+        set({
+          activeSave: res.save,
+          gameView: res.view,
+          saves,
+          toast: "Nova temporada iniciada com verificação de integridade aprovada!",
+        });
+        return;
+      }
+      if (res.kind === "ready") {
+        set({ liveMatch: res.session });
+      }
+    } catch {
+      set({ error: GENERIC_APP_ERROR });
     }
   },
 
   closeLiveMatchWithoutCommit: () => set({ liveMatch: null }),
 
   commitLiveMatchday: async (overrideMentality, liveSubs) => {
-    const { liveMatch } = get();
+    const { liveMatch, unlockedAchievements, authUser } = get();
     if (!liveMatch) return;
-    const nextSave = finalizeLiveMatchSave(liveMatch, overrideMentality, liveSubs);
-    await get().persistActiveSave(nextSave);
-    set({
-      liveMatch: null,
-      toast: `Rodada concluída (${liveMatch.homeClub.name} ${liveMatch.finalHomeGoals} x ${liveMatch.finalAwayGoals} ${liveMatch.awayClub.name}).`,
-    });
+    try {
+      const res = await commitLiveMatchApi(
+        liveMatch,
+        overrideMentality,
+        liveSubs,
+        toUnlockedEntries(unlockedAchievements),
+      );
+      const repo = getActiveSaveRepo(authUser);
+      await repo.save(res.save);
+      const saves = await repo.listSaves();
+      if (res.newlyUnlocked.length > 0) {
+        persistUnlockedAchievements(authUser, res.unlockedAchievements);
+      }
+      set({
+        activeSave: res.save,
+        gameView: res.view,
+        saves,
+        unlockedAchievements: res.unlockedAchievements,
+        liveMatch: null,
+        toast:
+          res.newlyUnlocked.length > 0
+            ? `Conquista desbloqueada: ${res.newlyUnlocked[0]?.title}!`
+            : `Rodada concluída (${liveMatch.homeClub.name} ${liveMatch.finalHomeGoals} x ${liveMatch.finalAwayGoals} ${liveMatch.awayClub.name}).`,
+      });
+    } catch {
+      set({ error: GENERIC_APP_ERROR });
+    }
   },
 
   addOverride: async (override) => {
@@ -932,4 +674,3 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 }));
-

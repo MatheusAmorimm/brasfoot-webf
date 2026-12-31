@@ -3,15 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Globe, Play, Search, Shield, Sparkles, X } from "lucide-react";
-import {
-  hasSqlInjectionPattern,
-  sanitizeTextInput,
-} from "@/domain/services/input-security";
-import type { GameMode } from "@/domain/types/enums";
 import type {
   CatalogClubSummary,
   CatalogRegionSummary,
-} from "@/infrastructure/catalog/catalog-loader";
+} from "@/application/dtos/catalog.dto";
+import type { GameMode } from "@/domain/types/enums";
+import { trimPlainText } from "@/presentation/lib/ui-validation";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { useGameStore } from "@/presentation/stores/game-store";
@@ -91,9 +88,9 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   async function handleStart() {
     if (!selectedClub) return;
     setFormError(null);
-    const cleanName = sanitizeTextInput(saveName, 80);
-    if (!cleanName || hasSqlInjectionPattern(cleanName)) {
-      setFormError("Nome da carreira inválido ou com caracteres não permitidos.");
+    const cleanName = trimPlainText(saveName, 80);
+    if (!cleanName) {
+      setFormError("Informe um nome válido para a carreira.");
       return;
     }
     const ok = await createNewSave({

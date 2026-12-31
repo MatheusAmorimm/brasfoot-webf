@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Pencil, UserPlus } from "lucide-react";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import type { TacticalFormation, TacticalMentality } from "@/domain/types/enums";
 import { ContractRenewalModal } from "@/presentation/components/game/contract-renewal-modal";
 import { PlayerEditorModal } from "@/presentation/components/game/player-editor-modal";
@@ -34,7 +33,8 @@ const MENTALITIES: ReadonlyArray<{ id: TacticalMentality; label: string }> = [
 
 export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const updateTactics = useGameStore((s) => s.updateTactics);
-  const renewContractClassic = useGameStore((s) => s.renewContractClassic);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const gameView = useGameStore((s) => s.gameView);
   const [editorTarget, setEditorTarget] = useState<{ open: boolean; player: Player | null }>({
     open: false,
     player: null,
@@ -50,8 +50,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     .filter((p) => p.clubId === userClub.id && !p.isYouth)
     .sort((a, b) => b.overall - a.overall);
   const starterSet = new Set(userClub.tactics.starterIds);
-  const starters = squad.filter((p) => starterSet.has(p.id));
-  const chemistry = calculateTeamChemistry(userClub, starters);
+  const chemistry = gameView?.chemistry ?? 0;
 
   const toggleStarter = (playerId: string) => {
     let next = [...userClub.tactics.starterIds];
@@ -211,7 +210,12 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       <button
                         type="button"
                         onClick={() =>
-                          isRealistic ? setRenewPlayer(p) : void renewContractClassic(p.id)
+                          isRealistic
+                            ? setRenewPlayer(p)
+                            : void dispatchCommand({
+                                type: "renew_contract_classic",
+                                playerId: p.id,
+                              })
                         }
                         className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
                       >

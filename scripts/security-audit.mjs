@@ -88,7 +88,42 @@ for (const table of createdTables) {
   }
 }
 
-// 3. Ensure .env files (except .env.example) are ignored and not committed
+// 3. Enforce Clean Architecture layer boundaries (backend vs frontend separation)
+const domainFiles = walkFiles(path.join(ROOT, "src", "domain"), [".ts", ".tsx"]);
+const forbiddenDomainImports = [
+  /from\s+["']react["']/,
+  /from\s+["']next(\/|["'])/,
+  /from\s+["']zustand["']/,
+  /from\s+["']@supabase\//,
+  /from\s+["']@\/application\//,
+  /from\s+["']@\/infrastructure\//,
+  /from\s+["']@\/presentation\//,
+];
+for (const file of domainFiles) {
+  const content = fs.readFileSync(file, "utf8");
+  for (const re of forbiddenDomainImports) {
+    if (re.test(content)) {
+      errors.push(`[ARCH] ${rel(file)}: domain layer must not import outer layer (${re})`);
+    }
+  }
+}
+
+const presentationFiles = walkFiles(path.join(ROOT, "src", "presentation"), [".ts", ".tsx"]);
+const forbiddenPresentationImports = [
+  /from\s+["']@\/domain\/services\//,
+  /from\s+["']@\/application\/use-cases\//,
+  /from\s+["']@\/infrastructure\/catalog\//,
+];
+for (const file of presentationFiles) {
+  const content = fs.readFileSync(file, "utf8");
+  for (const re of forbiddenPresentationImports) {
+    if (re.test(content)) {
+      errors.push(`[ARCH] ${rel(file)}: presentation layer must not run backend logic (${re})`);
+    }
+  }
+}
+
+// 4. Ensure .env files (except .env.example) are ignored and not committed
 const gitignore = fs.existsSync(path.join(ROOT, ".gitignore"))
   ? fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8")
   : "";

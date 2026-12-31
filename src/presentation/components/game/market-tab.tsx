@@ -4,11 +4,6 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, Eye, Handshake, Search, ShoppingCart } from "lucide-react";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import {
-  formatScoutedRange,
-  getScoutedRange,
-  isPlayerKnown,
-} from "@/domain/services/scouting-service";
 import { ALL_POSITIONS } from "@/domain/types/enums";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
@@ -17,10 +12,8 @@ import { formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function MarketTab({ save }: { readonly save: GameSave }) {
-  const executeTransfer = useGameStore((s) => s.executeTransfer);
-  const sellPlayer = useGameStore((s) => s.sellPlayer);
-  const quickScoutPlayer = useGameStore((s) => s.quickScoutPlayer);
-  const exerciseLoanOption = useGameStore((s) => s.exerciseLoanOption);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const gameView = useGameStore((s) => s.gameView);
 
   const [query, setQuery] = useState("");
   const [posFilter, setPosFilter] = useState("ALL");
@@ -38,10 +31,6 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
   const playerById = useMemo(
     () => new Map(save.world.players.map((p) => [p.id, p])),
     [save.world.players],
-  );
-  const scoutedSet = useMemo(
-    () => new Set(save.world.scoutedPlayerIds ?? []),
-    [save.world.scoutedPlayerIds],
   );
 
   const transferbanActive =
@@ -162,9 +151,10 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]/50">
                 {marketPlayers.map((p) => {
-                  const known = !isRealistic || isPlayerKnown(p, userClub.id, scoutedSet);
-                  const ovrRange = getScoutedRange(p.overall, p.id, known);
-                  const potRange = getScoutedRange(p.potential, `${p.id}:pot`, known);
+                  const scoutView = gameView?.scoutedPlayers[p.id];
+                  const known = !isRealistic || !scoutView || scoutView.known;
+                  const ovrText = known ? String(p.overall) : scoutView.ovrLabel;
+                  const potText = known ? String(p.potential) : scoutView.potLabel;
                   const canAfford = userClub.finances.balance >= p.marketValue && !transferbanActive;
 
                   return (
@@ -183,14 +173,14 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                           {p.name}
                         </button>
                         <p className="text-[10px] text-[var(--text-secondary)]">
-                          {p.age} anos · POT {formatScoutedRange(potRange)}
+                          {p.age} anos · POT {potText}
                         </p>
                       </td>
                       <td className="py-2 text-[var(--text-secondary)]">
                         {clubById.get(p.clubId ?? "")?.name ?? "Livre"}
                       </td>
                       <td className={`py-2 text-center font-black ${known ? "" : "text-amber-300"}`}>
-                        {formatScoutedRange(ovrRange)}
+                        {ovrText}
                       </td>
                       <td className="py-2 font-medium">{formatMoney(p.marketValue)}</td>
                       <td className="py-2 text-right">
@@ -198,8 +188,8 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                           {isRealistic && !known && (
                             <button
                               type="button"
-                              onClick={() => void quickScoutPlayer(p.id)}
-                              title="Relatório rápido (R$ 50k)"
+                              onClick={() => void dispatchCommand({ type: "quick_scout_player", playerId: p.id })}
+                              title={`Relatório rápido (${formatMoney(gameView?.scoutCosts.quickScoutCost ?? 50_000)})`}
                               className="rounded-md border border-amber-500/40 bg-amber-500/15 p-1.5 text-amber-300 hover:bg-amber-500/25"
                             >
                               <Eye className="h-3 w-3" />
@@ -219,7 +209,17 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                             <button
                               type="button"
                               disabled={!canAfford}
-                              onClick={() => void executeTransfer(p.id, userClub.id, p.marketValue)}
+                              onClick={() =>
+                                void dispatchCommand({
+                                  type: "negotiate_transfer",
+                                  input: {
+                                    playerId: p.id,
+                                    toClubId: userClub.id,
+                                    contractType: "permanent",
+                                    fee: p.marketValue,
+                                  },
+                                })
+                              }
                               className="inline-flex items-center gap-1 rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[11px] font-bold text-slate-950 disabled:opacity-35"
                             >
                               <ShoppingCart className="h-3 w-3" />
@@ -253,7 +253,7 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => void sellPlayer(p.id)}
+                  onClick={() => void dispatchCommand({ type: "sell_player", playerId: p.id })}
                   className="shrink-0 rounded-md border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25"
                 >
                   Vender
@@ -321,7 +321,7 @@ export function MarketTab({ save }: { readonly save: GameSave }) {
                     <button
                       type="button"
                       disabled={transferbanActive || userClub.finances.balance < c.buyOptionFee}
-                      onClick={() => void exerciseLoanOption(c.id)}
+                      onClick={() => void dispatchCommand({ type: "exercise_loan_option", contractId: c.id })}
                       className="mt-2 w-full rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/30 disabled:opacity-40"
                     >
                       Exercer Compra ({formatMoney(c.buyOptionFee)})

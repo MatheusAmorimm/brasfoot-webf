@@ -13,7 +13,7 @@ interface ContractRenewalModalProps {
 }
 
 export function ContractRenewalModal({ player, onClose }: ContractRenewalModalProps) {
-  const renewContractRealistic = useGameStore((s) => s.renewContractRealistic);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
 
   const [years, setYears] = useState(3);
   const [wage, setWage] = useState(Math.round(player.wage * 1.05));
@@ -34,15 +34,18 @@ export function ContractRenewalModal({ player, onClose }: ContractRenewalModalPr
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = await renewContractRealistic({
-      playerId: player.id,
-      years,
-      wage,
-      goalBonus,
-      assistBonus,
-      autoRenewMinAppearances: enableAutoRenew && autoRenewApps > 0 ? autoRenewApps : null,
-      releaseClauseDomestic: releaseDom > 0 ? releaseDom : null,
-      releaseClauseInternational: releaseIntl > 0 ? releaseIntl : null,
+    const ok = await dispatchCommand({
+      type: "renew_contract_realistic",
+      input: {
+        playerId: player.id,
+        years,
+        wage,
+        goalBonus,
+        assistBonus,
+        autoRenewMinAppearances: enableAutoRenew && autoRenewApps > 0 ? autoRenewApps : null,
+        releaseClauseDomestic: releaseDom > 0 ? releaseDom : null,
+        releaseClauseInternational: releaseIntl > 0 ? releaseIntl : null,
+      },
     });
     if (ok) onClose();
   };

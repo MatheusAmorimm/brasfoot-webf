@@ -1,14 +1,14 @@
 "use client";
 
 import { CheckCircle2, Circle } from "lucide-react";
-import { evaluatePasswordPolicy } from "@/domain/services/password-policy";
+import { getPasswordVisualHints } from "@/presentation/lib/ui-validation";
 
 interface PasswordRequirementsProps {
   readonly password: string;
 }
 
 export function PasswordRequirements({ password }: PasswordRequirementsProps) {
-  const evaluation = evaluatePasswordPolicy(password);
+  const evaluation = getPasswordVisualHints(password);
 
   const barColor =
     evaluation.score <= 2

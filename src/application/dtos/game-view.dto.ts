@@ -1,0 +1,136 @@
+import type { DispatchScoutInput } from "@/application/use-cases/dispatch-scout.use-case";
+import type { EditPlayerInput } from "@/application/use-cases/edit-player.use-case";
+import type { RealisticRenewalInput } from "@/application/use-cases/manage-contract.use-case";
+import type { NegotiateTransferInput } from "@/application/use-cases/negotiate-transfer.use-case";
+import type { ScheduleStadiumEventInput } from "@/application/use-cases/schedule-stadium-event.use-case";
+import type { Achievement } from "@/domain/entities/award";
+import type { Club } from "@/domain/entities/club";
+import type { StandingRow } from "@/domain/entities/competition";
+import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
+import type { GameSave } from "@/domain/entities/save";
+import type { BoardEvaluation } from "@/domain/services/board-service";
+import type { ClubMomentumProfile } from "@/domain/services/club-progression-service";
+import type {
+  BankLoanOffer,
+  SponsorOffer,
+  StadiumEventPreset,
+} from "@/domain/services/realistic-offers-service";
+import type {
+  SponsorshipSlot,
+  TacticalFormation,
+  TacticalMentality,
+} from "@/domain/types/enums";
+
+export interface ScoutedPlayerView {
+  readonly known: boolean;
+  readonly ovrLabel: string;
+  readonly potLabel: string;
+}
+
+export interface SlotSponsorOffers {
+  readonly slot: SponsorshipSlot;
+  readonly offers: readonly SponsorOffer[];
+}
+
+export interface GameFinancesViewDto {
+  readonly momentum: ClubMomentumProfile;
+  readonly loanOffers: readonly BankLoanOffer[];
+  readonly sponsorGroups: readonly SlotSponsorOffers[];
+  readonly unlockedEvents: readonly StadiumEventPreset[];
+  readonly lockedEvents: readonly StadiumEventPreset[];
+  readonly estimatedEventRevenueById: Readonly<Record<string, number>>;
+  readonly pitchRepairCost: number;
+  readonly freeEventDates: readonly string[];
+  readonly maxStadiumCapacity: number;
+}
+
+export interface GameDerivedViewDto {
+  readonly chemistry: number;
+  readonly sortedStandingsBySeasonId: Readonly<Record<string, readonly StandingRow[]>>;
+  readonly board: BoardEvaluation;
+  readonly youthCosts: {
+    readonly upgradeCost: number;
+    readonly sub17Cost: number;
+    readonly sub20Cost: number;
+  };
+  readonly scoutCosts: {
+    readonly quickScoutCost: number;
+    readonly mission14: number;
+    readonly mission30: number;
+    readonly mission60: number;
+  };
+  readonly scoutedPlayers: Readonly<Record<string, ScoutedPlayerView>>;
+  readonly finances: GameFinancesViewDto | null;
+}
+
+export interface LiveMatchSessionDto {
+  readonly fixture: Fixture;
+  readonly homeClub: Club;
+  readonly awayClub: Club;
+  readonly targetDate: string;
+  readonly finalHomeGoals: number;
+  readonly finalAwayGoals: number;
+  readonly penaltyHomeGoals: number | null;
+  readonly penaltyAwayGoals: number | null;
+  readonly homePossession: number;
+  readonly homeShots: number;
+  readonly awayShots: number;
+  readonly homeXg: number;
+  readonly awayXg: number;
+  readonly stage: string;
+  readonly weather: MatchWeatherSnapshot;
+  readonly events: readonly MatchEvent[];
+  readonly competitionName: string;
+  readonly isUserHome: boolean;
+  readonly simulatedRoundSave: GameSave;
+  readonly roundSummary: ReadonlyArray<{
+    readonly fixtureId: string;
+    readonly homeName: string;
+    readonly awayName: string;
+    readonly homeGoals: number;
+    readonly awayGoals: number;
+  }>;
+}
+
+export type GameCommand =
+  | {
+      readonly type: "update_tactics";
+      readonly formation: TacticalFormation;
+      readonly mentality: TacticalMentality;
+      readonly starterIds: readonly string[];
+    }
+  | { readonly type: "renew_contract_classic"; readonly playerId: string }
+  | { readonly type: "renew_contract_realistic"; readonly input: RealisticRenewalInput }
+  | { readonly type: "exercise_loan_option"; readonly contractId: string }
+  | { readonly type: "negotiate_transfer"; readonly input: NegotiateTransferInput }
+  | { readonly type: "sell_player"; readonly playerId: string }
+  | { readonly type: "take_loan"; readonly offer: BankLoanOffer }
+  | { readonly type: "repay_loan"; readonly loanId: string }
+  | { readonly type: "sign_sponsor"; readonly offer: SponsorOffer }
+  | {
+      readonly type: "schedule_event";
+      readonly input: Omit<ScheduleStadiumEventInput, "clubId">;
+    }
+  | { readonly type: "repair_pitch" }
+  | { readonly type: "expand_stadium" }
+  | {
+      readonly type: "dispatch_scout";
+      readonly input: Omit<DispatchScoutInput, "clubId">;
+    }
+  | { readonly type: "quick_scout_player"; readonly playerId: string }
+  | { readonly type: "upgrade_youth" }
+  | { readonly type: "recruit_youth"; readonly category: "sub17" | "sub20" }
+  | { readonly type: "promote_youth"; readonly playerId: string }
+  | { readonly type: "edit_player"; readonly input: EditPlayerInput }
+  | { readonly type: "create_custom_player"; readonly input: EditPlayerInput };
+
+export interface GameCommandResponseDto {
+  readonly ok: boolean;
+  readonly save: GameSave;
+  readonly view: GameDerivedViewDto;
+  readonly unlockedAchievements: readonly Achievement[];
+  readonly newlyUnlocked: readonly Achievement[];
+  readonly toast?: string;
+  readonly error?: string;
+  readonly soundEffect?: "deal_signed";
+}

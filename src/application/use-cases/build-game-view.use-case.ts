@@ -1,0 +1,120 @@
+import type {
+  GameDerivedViewDto,
+  GameFinancesViewDto,
+  ScoutedPlayerView,
+} from "@/application/dtos/game-view.dto";
+import {
+  calculateScoutMissionCost,
+  QUICK_SCOUT_COST,
+} from "@/application/use-cases/dispatch-scout.use-case";
+import { MAX_STADIUM_CAPACITY } from "@/application/use-cases/expand-stadium.use-case";
+import {
+  getYouthRecruitCost,
+  getYouthUpgradeCost,
+} from "@/application/use-cases/manage-youth-academy.use-case";
+import type { StandingRow } from "@/domain/entities/competition";
+import type { GameSave } from "@/domain/entities/save";
+import { evaluateBoardStatus } from "@/domain/services/board-service";
+import { sortStandings } from "@/domain/services/calendar-scheduler";
+import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
+import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
+import {
+  estimateStadiumEventRevenue,
+  generateBankLoanOffers,
+  generateSponsorOffersBySlot,
+  getAvailableStadiumEvents,
+  getPitchRepairCost,
+  getSuggestedFreeEventDates,
+} from "@/domain/services/realistic-offers-service";
+import {
+  formatScoutedRange,
+  getScoutedRange,
+  isPlayerKnown,
+} from "@/domain/services/scouting-service";
+
+/**
+ * Backend use case that computes ALL derived presentation metrics from a GameSave.
+ * Keeps `src/presentation/` 100% free of domain/business calculations.
+ */
+export function buildGameView(save: GameSave): GameDerivedViewDto {
+  const userClub = save.world.clubs.find((c) => c.id === save.userClubId) ?? null;
+
+  const sortedStandingsBySeasonId: Record<string, readonly StandingRow[]> = {};
+  for (const season of save.world.seasons) {
+    sortedStandingsBySeasonId[season.id] = sortStandings(season.standings);
+  }
+
+  let chemistry = 0;
+  if (userClub) {
+    const starterSet = new Set(userClub.tactics.starterIds);
+    const starters = save.world.players.filter(
+      (p) => p.clubId === userClub.id && !p.isYouth && starterSet.has(p.id),
+    );
+    chemistry = calculateTeamChemistry(userClub, starters);
+  }
+
+  const board = evaluateBoardStatus(save);
+
+  const scoutedSet = new Set(save.world.scoutedPlayerIds ?? []);
+  const isRealistic = save.gameMode === "realistic";
+  const scoutedPlayers: Record<string, ScoutedPlayerView> = {};
+
+  if (isRealistic && userClub) {
+    for (const p of save.world.players) {
+      if (p.clubId === userClub.id) continue;
+      const known = isPlayerKnown(p, userClub.id, scoutedSet);
+      if (!known) {
+        scoutedPlayers[p.id] = {
+          known: false,
+          ovrLabel: formatScoutedRange(getScoutedRange(p.overall, p.id, false)),
+          potLabel: formatScoutedRange(getScoutedRange(p.potential, `${p.id}:pot`, false)),
+        };
+      }
+    }
+  }
+
+  let finances: GameFinancesViewDto | null = null;
+  if (userClub && isRealistic) {
+    const momentum = evaluateClubMomentum(save, userClub.id);
+    const eventGroups = getAvailableStadiumEvents(userClub, momentum);
+    const estimatedEventRevenueById: Record<string, number> = {};
+    for (const preset of eventGroups.unlocked) {
+      estimatedEventRevenueById[preset.id] = estimateStadiumEventRevenue(
+        userClub,
+        preset,
+        momentum,
+      );
+    }
+    finances = {
+      momentum,
+      loanOffers: generateBankLoanOffers(userClub),
+      sponsorGroups: generateSponsorOffersBySlot(userClub, save.currentDate, momentum),
+      unlockedEvents: eventGroups.unlocked,
+      lockedEvents: eventGroups.locked,
+      estimatedEventRevenueById,
+      pitchRepairCost: getPitchRepairCost(userClub),
+      freeEventDates: getSuggestedFreeEventDates(save, userClub.id, 6),
+      maxStadiumCapacity: MAX_STADIUM_CAPACITY,
+    };
+  }
+
+  return {
+    chemistry,
+    sortedStandingsBySeasonId,
+    board,
+    youthCosts: {
+      upgradeCost: userClub ? getYouthUpgradeCost(userClub.youthLevel) : 0,
+      sub17Cost: getYouthRecruitCost("sub17"),
+      sub20Cost: getYouthRecruitCost("sub20"),
+    },
+    scoutCosts: {
+      quickScoutCost: QUICK_SCOUT_COST,
+      mission14: calculateScoutMissionCost(14),
+      mission30: calculateScoutMissionCost(30),
+      mission60: calculateScoutMissionCost(60),
+    },
+    scoutedPlayers,
+    finances,
+  };
+}
+

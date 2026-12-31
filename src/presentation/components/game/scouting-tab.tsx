@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import { Binoculars, Send } from "lucide-react";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import { calculateScoutMissionCost } from "@/application/use-cases/dispatch-scout.use-case";
 import { ALL_POSITIONS, type Position } from "@/domain/types/enums";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
@@ -13,7 +12,12 @@ import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentati
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function ScoutingTab({ save }: { readonly save: GameSave }) {
-  const dispatchScout = useGameStore((s) => s.dispatchScout);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const gameView = useGameStore((s) => s.gameView);
+  const cost14 = gameView?.scoutCosts.mission14 ?? 80_000;
+  const cost30 = gameView?.scoutCosts.mission30 ?? 140_000;
+  const cost60 = gameView?.scoutCosts.mission60 ?? 240_000;
+  const missionCost = (d: 14 | 30 | 60) => (d === 14 ? cost14 : d === 30 ? cost30 : cost60);
 
   const sortedRegions = useMemo(
     () => [...save.world.regions].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
@@ -45,7 +49,10 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
 
   const handleDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    await dispatchScout({ countryCode, targetPosition, durationDays });
+    await dispatchCommand({
+      type: "dispatch_scout",
+      input: { countryCode, targetPosition, durationDays },
+    });
   };
 
   return (
@@ -92,9 +99,9 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
               onChange={(v) => setDurationDays(Number(v) as 14 | 30 | 60)}
               className="mt-1 w-full"
               options={[
-                { value: "14", label: `14 dias (${formatMoney(calculateScoutMissionCost(14))})` },
-                { value: "30", label: `30 dias (${formatMoney(calculateScoutMissionCost(30))})` },
-                { value: "60", label: `60 dias (${formatMoney(calculateScoutMissionCost(60))})` },
+                { value: "14", label: `14 dias (${formatMoney(cost14)})` },
+                { value: "30", label: `30 dias (${formatMoney(cost30)})` },
+                { value: "60", label: `60 dias (${formatMoney(cost60)})` },
               ]}
             />
           </div>
@@ -104,7 +111,7 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[var(--accent-primary)] py-2.5 text-xs font-bold text-slate-950 hover:opacity-90"
           >
             <Send className="h-3.5 w-3.5" />
-            Despachar ({formatMoney(calculateScoutMissionCost(durationDays))})
+            Despachar ({formatMoney(missionCost(durationDays))})
           </button>
         </form>
 

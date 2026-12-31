@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -16,57 +16,45 @@ import {
   Wrench,
 } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
-import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
-import {
-  estimateStadiumEventRevenue,
-  generateBankLoanOffers,
-  generateSponsorOffersBySlot,
-  getAvailableStadiumEvents,
-  getPitchRepairCost,
-  getSuggestedFreeEventDates,
-  SPONSOR_SLOT_LABELS_PT,
-} from "@/domain/services/realistic-offers-service";
-import { MAX_STADIUM_CAPACITY } from "@/application/use-cases/expand-stadium.use-case";
 import type { SponsorshipSlot } from "@/domain/types/enums";
 import { StadiumPreview } from "@/presentation/components/ui/asset-image";
-import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
+import {
+  formatDatePtBr,
+  formatMoney,
+  SPONSOR_SLOT_LABELS_PT,
+} from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function FinancesTab({ save }: { readonly save: GameSave }) {
-  const takeLoan = useGameStore((s) => s.takeLoan);
-  const repayLoan = useGameStore((s) => s.repayLoan);
-  const signSponsor = useGameStore((s) => s.signSponsor);
-  const scheduleEvent = useGameStore((s) => s.scheduleEvent);
-  const repairPitch = useGameStore((s) => s.repairPitch);
-  const expandUserStadium = useGameStore((s) => s.expandUserStadium);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const gameView = useGameStore((s) => s.gameView);
 
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   const [selectedSlot, setSelectedSlot] = useState<SponsorshipSlot>("master");
 
-  const momentum = useMemo(
-    () => (userClub ? evaluateClubMomentum(save, userClub.id) : null),
-    [save, userClub],
-  );
-  const eventGroups = useMemo(
-    () => (userClub && momentum ? getAvailableStadiumEvents(userClub, momentum) : { unlocked: [], locked: [] }),
-    [userClub, momentum],
-  );
+  const financesView = gameView?.finances ?? null;
+  const momentum = financesView?.momentum ?? null;
+  const eventGroups = {
+    unlocked: financesView?.unlockedEvents ?? [],
+    locked: financesView?.lockedEvents ?? [],
+  };
   const [selectedPresetId, setSelectedPresetId] = useState(
     eventGroups.unlocked[0]?.id ?? "food-fair",
   );
-  const freeDates = useMemo(
-    () => (userClub ? getSuggestedFreeEventDates(save, userClub.id, 6) : []),
-    [save, userClub],
-  );
+  const freeDates = financesView?.freeEventDates ?? [];
   const [eventDate, setEventDate] = useState(freeDates[0] ?? save.currentDate);
 
-  const loanOffers = useMemo(() => (userClub ? generateBankLoanOffers(userClub) : []), [userClub]);
-  const sponsorGroups = useMemo(
-    () => (userClub && momentum ? generateSponsorOffersBySlot(userClub, save.currentDate, momentum) : []),
-    [userClub, save.currentDate, momentum],
-  );
+  const loanOffers = financesView?.loanOffers ?? [];
+  const sponsorGroups = financesView?.sponsorGroups ?? [];
+  const maxStadiumCapacity = financesView?.maxStadiumCapacity ?? 90_000;
 
-  if (!userClub || !momentum) return null;
+  if (!userClub || !momentum || !financesView) {
+    return (
+      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-secondary)]">
+        Carregando painel financeiro...
+      </div>
+    );
+  }
 
   const activeLoans = save.world.loans.filter((l) => l.clubId === userClub.id && l.active);
   const activeSponsors = save.world.sponsorships.filter((sp) => sp.clubId === userClub.id && sp.active);
@@ -78,7 +66,7 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
     sponsorGroups.find((g) => g.slot === selectedSlot) ?? sponsorGroups[0]!;
   const currentPreset =
     eventGroups.unlocked.find((p) => p.id === selectedPresetId) ?? eventGroups.unlocked[0];
-  const repairCost = getPitchRepairCost(userClub);
+  const repairCost = financesView.pitchRepairCost;
   const chosenDate = freeDates.includes(eventDate) ? eventDate : (freeDates[0] ?? save.currentDate);
   const transferbanActive =
     userClub.finances.transferbanUntil !== null &&
@@ -96,23 +84,26 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
   const stadiumProgress =
     momentum.stadiumTier.nextThreshold !== null
       ? Math.min(
+        100,
+        Math.round(
+          ((userClub.stadiumCapacity - momentum.stadiumTier.minCapacity) /
+            Math.max(1, momentum.stadiumTier.nextThreshold - momentum.stadiumTier.minCapacity)) *
           100,
-          Math.round(
-            ((userClub.stadiumCapacity - momentum.stadiumTier.minCapacity) /
-              Math.max(1, momentum.stadiumTier.nextThreshold - momentum.stadiumTier.minCapacity)) *
-              100,
-          ),
-        )
+        ),
+      )
       : 100;
 
   const handleSchedule = async () => {
     if (!currentPreset) return;
-    await scheduleEvent({
-      eventName: currentPreset.name,
-      eventType: currentPreset.eventType,
-      eventDate: chosenDate,
-      revenueMultiplier: currentPreset.revenueMultiplier * momentum.offerMultiplier,
-      pitchWear: currentPreset.pitchWear,
+    await dispatchCommand({
+      type: "schedule_event",
+      input: {
+        eventName: currentPreset.name,
+        eventType: currentPreset.eventType,
+        eventDate: chosenDate,
+        revenueMultiplier: currentPreset.revenueMultiplier * momentum.offerMultiplier,
+        pitchWear: currentPreset.pitchWear,
+      },
     });
   };
 
@@ -176,13 +167,12 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                 {momentum.formResults.map((res, idx) => (
                   <span
                     key={idx}
-                    className={`flex h-5 w-5 items-center justify-center rounded text-[10px] font-black ${
-                      res === "W"
+                    className={`flex h-5 w-5 items-center justify-center rounded text-[10px] font-black ${res === "W"
                         ? "bg-emerald-500/25 text-emerald-300"
                         : res === "D"
                           ? "bg-amber-500/25 text-amber-300"
                           : "bg-rose-500/25 text-rose-300"
-                    }`}
+                      }`}
                   >
                     {res === "W" ? "V" : res === "D" ? "E" : "D"}
                   </span>
@@ -214,7 +204,7 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
               <button
                 type="button"
                 disabled={userClub.pitchCondition >= 100 || userClub.finances.balance < repairCost}
-                onClick={() => void repairPitch()}
+                onClick={() => void dispatchCommand({ type: "repair_pitch" })}
                 className="mt-1 inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20 disabled:opacity-40"
               >
                 <Wrench className="h-3 w-3" />
@@ -240,14 +230,14 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
           <button
             type="button"
             disabled={
-              userClub.stadiumCapacity >= MAX_STADIUM_CAPACITY ||
+              userClub.stadiumCapacity >= maxStadiumCapacity ||
               userClub.finances.balance < momentum.stadiumTier.expansionCost
             }
-            onClick={() => void expandUserStadium()}
+            onClick={() => void dispatchCommand({ type: "expand_stadium" })}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] py-2.5 text-xs font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"
           >
             <ArrowUpCircle className="h-4 w-4" />
-            {userClub.stadiumCapacity >= MAX_STADIUM_CAPACITY
+            {userClub.stadiumCapacity >= maxStadiumCapacity
               ? "Capacidade Máxima Atingida (90.000)"
               : `Expandir Estádio (+${momentum.stadiumTier.expansionSeats.toLocaleString("pt-BR")} lugares · ${formatMoney(momentum.stadiumTier.expansionCost)})`}
           </button>
@@ -295,11 +285,10 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                   key={g.slot}
                   type="button"
                   onClick={() => setSelectedSlot(g.slot)}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                    selectedSlot === g.slot
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${selectedSlot === g.slot
                       ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
                       : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
+                    }`}
                 >
                   {SPONSOR_SLOT_LABELS_PT[g.slot]}
                   {active ? " ✓" : ""}
@@ -317,11 +306,10 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
             return (
               <div
                 key={offer.id}
-                className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-xs ${
-                  current
+                className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-xs ${current
                     ? "border-emerald-500/50 bg-emerald-500/10"
                     : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60"
-                }`}
+                  }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
@@ -341,7 +329,7 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => void signSponsor(offer)}
+                  onClick={() => void dispatchCommand({ type: "sign_sponsor", offer })}
                   className="w-full rounded-lg bg-[var(--accent-primary)] py-2 text-xs font-bold text-[var(--accent-contrast)] hover:opacity-90"
                 >
                   {current ? "Contrato Ativo (Renovar)" : "Assinar Contrato"}
@@ -374,18 +362,17 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                 key={preset.id}
                 type="button"
                 onClick={() => setSelectedPresetId(preset.id)}
-                className={`rounded-xl border p-3 text-left text-xs transition ${
-                  chosen
+                className={`rounded-xl border p-3 text-left text-xs transition ${chosen
                     ? "border-amber-400 bg-amber-500/15"
                     : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 hover:border-[var(--border-strong)]"
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between">
                   <strong className="text-[var(--text-primary)]">{preset.name}</strong>
                   <span className="text-[10px] font-bold text-rose-300">-{preset.pitchWear}% gramado</span>
                 </div>
                 <p className="mt-1 text-sm font-black text-emerald-400">
-                  +{formatMoney(estimateStadiumEventRevenue(userClub, preset, momentum))}
+                  +{formatMoney(financesView.estimatedEventRevenueById[preset.id] ?? 0)}
                 </p>
                 <p className="mt-1 text-[10px] text-[var(--text-secondary)]">{preset.description}</p>
               </button>
@@ -425,11 +412,10 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                 key={d}
                 type="button"
                 onClick={() => setEventDate(d)}
-                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                  chosenDate === d
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${chosenDate === d
                     ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
                     : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
-                }`}
+                  }`}
               >
                 {formatDatePtBr(d)}
               </button>
@@ -494,7 +480,7 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
               <button
                 type="button"
                 disabled={activeLoans.length >= 3}
-                onClick={() => void takeLoan(offer)}
+                onClick={() => void dispatchCommand({ type: "take_loan", offer })}
                 className="w-full rounded-lg border border-[var(--accent-secondary)] bg-[var(--accent-secondary)]/15 py-2 text-xs font-bold text-[var(--accent-secondary)] hover:bg-[var(--accent-secondary)]/25 disabled:opacity-40"
               >
                 Contratar
@@ -519,7 +505,7 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                 <button
                   type="button"
                   disabled={userClub.finances.balance < loan.remainingBalance}
-                  onClick={() => void repayLoan(loan.id)}
+                  onClick={() => void dispatchCommand({ type: "repay_loan", loanId: loan.id })}
                   className="rounded-md bg-emerald-500/20 px-3 py-1 text-[10px] font-bold text-emerald-300 disabled:opacity-40"
                 >
                   Quitar

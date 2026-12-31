@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
-import { serializeSaveBackup } from "@/domain/services/save-backup";
+import { serializeBackupEnvelope } from "@/presentation/lib/format";
 import {
   isEncryptedBackupJson,
   serializeEncryptedSaveBackup,
@@ -81,7 +81,7 @@ export function SaveHub() {
       const enc = await serializeEncryptedSaveBackup(cryptoModal.save, backupPassword);
       downloadBlob(enc, `${safeName}.e2e.brasfoot.json`);
     } else {
-      downloadBlob(serializeSaveBackup(cryptoModal.save), `${safeName}.brasfoot.json`);
+      downloadBlob(serializeBackupEnvelope(cryptoModal.save), `${safeName}.brasfoot.json`);
     }
     setCryptoModal(null);
     setBackupPassword("");

@@ -12,11 +12,11 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { KNOCKOUT_STAGE_LABELS_PT } from "@/domain/services/knockout-engine";
 import { WEATHER_LABELS_PT, type TacticalMentality } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { MatchPitchCanvas } from "@/presentation/components/match/match-pitch-canvas";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
+import { KNOCKOUT_STAGE_LABELS_PT } from "@/presentation/lib/format";
 import {
   isMatchSoundMuted,
   playMatchSound,

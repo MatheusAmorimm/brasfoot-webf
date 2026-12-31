@@ -35,11 +35,11 @@ export async function middleware(req: NextRequest) {
     }
 
     // 2. Per-IP sliding-window rate limiting
-    const isSensitive =
-      pathname.startsWith("/api/auth/") || pathname.startsWith("/api/saves/");
-    const limit = isSensitive ? 15 : 60;
+    const isAuth = pathname.startsWith("/api/auth/");
+    const isBootstrap = pathname.startsWith("/api/saves/bootstrap");
+    const limit = isAuth ? 15 : isBootstrap ? 20 : 180;
     const ip = getClientIp(req);
-    const group = isSensitive ? "sensitive" : "catalog";
+    const group = isAuth ? "auth" : isBootstrap ? "bootstrap" : "game";
     const rl = checkRateLimit(`${ip}:${group}`, limit, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(

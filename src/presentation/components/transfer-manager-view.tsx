@@ -3,16 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowLeftRight, Lock, Plus, Search, Trash2 } from "lucide-react";
-import type { TransferOverride } from "@/domain/entities/save";
-import {
-  hasSqlInjectionPattern,
-  sanitizeTextInput,
-} from "@/domain/services/input-security";
 import type {
   CatalogClubSummary,
   CatalogPlayerSummary,
   CatalogRegionSummary,
-} from "@/infrastructure/catalog/catalog-loader";
+} from "@/application/dtos/catalog.dto";
+import type { TransferOverride } from "@/domain/entities/save";
+import { trimPlainText } from "@/presentation/lib/ui-validation";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthBar } from "@/presentation/components/auth-bar";
 import { AuthGate } from "@/presentation/components/auth-gate";
@@ -95,10 +92,7 @@ export function TransferManagerView() {
     if (!selectedPlayer) return;
     if (overrideType === "transfer" && !targetClub) return;
 
-    const cleanNotes = sanitizeTextInput(notes, 160);
-    if (hasSqlInjectionPattern(cleanNotes) || hasSqlInjectionPattern(selectedPlayer.name)) {
-      return;
-    }
+    const cleanNotes = trimPlainText(notes, 160);
 
     const override: TransferOverride = {
       id: crypto.randomUUID(),

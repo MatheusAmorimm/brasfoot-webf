@@ -2,14 +2,8 @@
 
 import { useState } from "react";
 import { Eye, X } from "lucide-react";
-import { QUICK_SCOUT_COST } from "@/application/use-cases/dispatch-scout.use-case";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import {
-  formatScoutedRange,
-  getScoutedRange,
-  isPlayerKnown,
-} from "@/domain/services/scouting-service";
 import { CustomCheckbox } from "@/presentation/components/ui/custom-checkbox";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatMoney } from "@/presentation/lib/format";
@@ -26,8 +20,9 @@ export function TransferNegotiationModal({
   player,
   onClose,
 }: TransferNegotiationModalProps) {
-  const executeAdvancedTransfer = useGameStore((s) => s.executeAdvancedTransfer);
-  const quickScoutPlayer = useGameStore((s) => s.quickScoutPlayer);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const gameView = useGameStore((s) => s.gameView);
+  const quickScoutCost = gameView?.scoutCosts.quickScoutCost ?? 50_000;
 
   const [contractType, setContractType] = useState<"permanent" | "loan">("permanent");
   const [fee, setFee] = useState(player.marketValue);
@@ -52,10 +47,10 @@ export function TransferNegotiationModal({
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   if (!userClub) return null;
 
-  const scoutedSet = new Set(save.world.scoutedPlayerIds ?? []);
-  const known = isPlayerKnown(player, userClub.id, scoutedSet);
-  const ovrRange = getScoutedRange(player.overall, player.id, known);
-  const potRange = getScoutedRange(player.potential, `${player.id}:pot`, known);
+  const scoutView = gameView?.scoutedPlayers[player.id];
+  const known = !scoutView || scoutView.known;
+  const ovrText = known ? String(player.overall) : scoutView.ovrLabel;
+  const potText = known ? String(player.potential) : scoutView.potLabel;
 
   const upfront =
     contractType === "permanent" && installments > 1 ? Math.round(fee * 0.4) : contractType === "permanent" ? fee : loanFee;
@@ -67,32 +62,35 @@ export function TransferNegotiationModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!userClub) return;
-    const ok = await executeAdvancedTransfer({
-      playerId: player.id,
-      toClubId: userClub.id,
-      contractType,
-      fee: contractType === "permanent" ? fee : loanFee,
-      installments: contractType === "permanent" ? installments : 1,
-      sellOnPercentage: sellOn,
-      wageSplitPercentage: wageSplit,
-      buyOptionFee: contractType === "loan" ? buyOptionFee : null,
-      releaseClauseDomestic: contractType === "permanent" ? releaseDomestic : undefined,
-      releaseClauseInternational: contractType === "permanent" ? releaseInternational : undefined,
-      goalBonus,
-      assistBonus,
-      autoRenewMinAppearances: autoRenewApps > 0 ? autoRenewApps : null,
-      performanceBonus:
-        contractType === "permanent" && perfBonusFee > 0
-          ? { minAppearances: perfBonusApps > 0 ? perfBonusApps : 20, bonusFee: perfBonusFee }
-          : null,
-      mandatoryBuyTrigger:
-        contractType === "loan" && enableTrigger
-          ? {
-              minAppearances: minAppearances > 0 ? minAppearances : undefined,
-              minGoals: minGoals > 0 ? minGoals : undefined,
-              triggerFee,
-            }
-          : null,
+    const ok = await dispatchCommand({
+      type: "negotiate_transfer",
+      input: {
+        playerId: player.id,
+        toClubId: userClub.id,
+        contractType,
+        fee: contractType === "permanent" ? fee : loanFee,
+        installments: contractType === "permanent" ? installments : 1,
+        sellOnPercentage: sellOn,
+        wageSplitPercentage: wageSplit,
+        buyOptionFee: contractType === "loan" ? buyOptionFee : null,
+        releaseClauseDomestic: contractType === "permanent" ? releaseDomestic : undefined,
+        releaseClauseInternational: contractType === "permanent" ? releaseInternational : undefined,
+        goalBonus,
+        assistBonus,
+        autoRenewMinAppearances: autoRenewApps > 0 ? autoRenewApps : null,
+        performanceBonus:
+          contractType === "permanent" && perfBonusFee > 0
+            ? { minAppearances: perfBonusApps > 0 ? perfBonusApps : 20, bonusFee: perfBonusFee }
+            : null,
+        mandatoryBuyTrigger:
+          contractType === "loan" && enableTrigger
+            ? {
+                minAppearances: minAppearances > 0 ? minAppearances : undefined,
+                minGoals: minGoals > 0 ? minGoals : undefined,
+                triggerFee,
+              }
+            : null,
+      },
     });
     if (ok) onClose();
   }
@@ -108,8 +106,8 @@ export function TransferNegotiationModal({
             <h2 className="text-lg font-bold">Negociar: {player.name}</h2>
             <p className="text-xs text-[var(--text-secondary)]">
               {player.primaryPosition} · {player.age} anos · OVR{" "}
-              <strong className="text-[var(--text-primary)]">{formatScoutedRange(ovrRange)}</strong> · POT{" "}
-              <strong>{formatScoutedRange(potRange)}</strong>
+              <strong className="text-[var(--text-primary)]">{ovrText}</strong> · POT{" "}
+              <strong>{potText}</strong>
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar">
@@ -122,11 +120,11 @@ export function TransferNegotiationModal({
             <span className="text-amber-200">Atributos ainda em faixa estimada.</span>
             <button
               type="button"
-              onClick={() => void quickScoutPlayer(player.id)}
+              onClick={() => void dispatchCommand({ type: "quick_scout_player", playerId: player.id })}
               className="inline-flex items-center gap-1 rounded-md bg-amber-400 px-2.5 py-1 text-[10px] font-bold text-slate-950"
             >
               <Eye className="h-3 w-3" />
-              Relatório ({formatMoney(QUICK_SCOUT_COST)})
+              Relatório ({formatMoney(quickScoutCost)})
             </button>
           </div>
         )}

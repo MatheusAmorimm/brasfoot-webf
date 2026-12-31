@@ -1,9 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import type { Player, PlayerAttributes } from "@/domain/entities/player";
-import { calculateOverall } from "@/domain/services/overall-calculator";
 import {
   ALL_POSITIONS,
   type PlayStyle,
@@ -13,6 +12,7 @@ import {
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { CustomSlider } from "@/presentation/components/ui/custom-slider";
 import { PLAY_STYLE_LABELS_PT } from "@/presentation/lib/format";
+import { previewPlayerOverallApi } from "@/presentation/lib/game-api-client";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 interface PlayerEditorModalProps {
@@ -24,8 +24,7 @@ interface PlayerEditorModalProps {
 const ALL_STYLES = Object.keys(PLAY_STYLE_LABELS_PT) as PlayStyle[];
 
 export function PlayerEditorModal({ clubId, player, onClose }: PlayerEditorModalProps) {
-  const saveEditedPlayer = useGameStore((s) => s.saveEditedPlayer);
-  const addCustomPlayer = useGameStore((s) => s.addCustomPlayer);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
 
   const [name, setName] = useState(player?.name ?? "Novo Craque");
   const [age, setAge] = useState(player?.age ?? 21);
@@ -79,7 +78,20 @@ export function PlayerEditorModal({ clubId, player, onClose }: PlayerEditorModal
     [isGk, statA, statB, statC, statD, statE, statF],
   );
 
-  const liveOverall = calculateOverall(position, attributes);
+  const [liveOverall, setLiveOverall] = useState<number>(player?.overall ?? 72);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void previewPlayerOverallApi(position, attributes).then((ovr) => {
+        if (!cancelled && ovr !== null) setLiveOverall(ovr);
+      });
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [position, attributes]);
 
   const statDefs = isGk
     ? [
@@ -123,7 +135,9 @@ export function PlayerEditorModal({ clubId, player, onClose }: PlayerEditorModal
       playStyles: styles,
       attributes,
     };
-    const ok = player ? await saveEditedPlayer(payload) : await addCustomPlayer(payload);
+    const ok = player
+      ? await dispatchCommand({ type: "edit_player", input: payload })
+      : await dispatchCommand({ type: "create_custom_player", input: payload });
     if (ok) onClose();
   }
 

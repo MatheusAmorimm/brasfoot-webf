@@ -1,17 +1,19 @@
-import { validateHoneypot } from "@/domain/services/input-security";
-
 export interface PreflightResult {
   readonly ok: boolean;
   readonly error?: string;
 }
 
+/**
+ * Sends form metadata (honeypot trap + elapsed time + optional signup check)
+ * to the backend preflight endpoint for authoritative validation.
+ */
 export async function runAuthPreflight(
   email: string,
   trap: string,
   mountedAtMs: number,
+  options?: { readonly mode?: "login" | "signup" | "forgot"; readonly password?: string },
 ): Promise<PreflightResult> {
-  const localCheck = validateHoneypot(trap, mountedAtMs, Date.now(), 800);
-  if (!localCheck.ok) {
+  if (trap.trim().length > 0) {
     return {
       ok: false,
       error: "Não foi possível validar sua solicitação. Tente novamente.",
@@ -26,6 +28,8 @@ export async function runAuthPreflight(
         email,
         trap,
         elapsedMs: Math.max(0, Date.now() - mountedAtMs),
+        mode: options?.mode,
+        password: options?.password,
       }),
     });
     if (!res.ok) {
@@ -37,7 +41,9 @@ export async function runAuthPreflight(
     }
     return { ok: true };
   } catch {
-    return { ok: true };
+    return {
+      ok: false,
+      error: "Não foi possível validar sua solicitação. Tente novamente.",
+    };
   }
 }
-

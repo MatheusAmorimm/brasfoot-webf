@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Cloud, Eye, EyeOff, KeyRound, Lock, Shield, Trophy, User } from "lucide-react";
-import { isPasswordPolicyValid } from "@/domain/services/password-policy";
+import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 import { AppToast } from "@/presentation/components/app-toast";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
@@ -29,13 +29,16 @@ export function LoginScreen() {
   const [localError, setLocalError] = useState<string | null>(null);
   const mountedAtRef = useRef<number>(Date.now());
 
-  const policyOk = mode !== "signup" || isPasswordPolicyValid(password);
+  const policyOk = mode !== "signup" || isPasswordHintValid(password);
   const matches = mode !== "signup" || (confirm.length > 0 && password === confirm);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLocalError(null);
-    const check = await runAuthPreflight(email, trap, mountedAtRef.current);
+    const check = await runAuthPreflight(email, trap, mountedAtRef.current, {
+      mode,
+      password: mode === "signup" ? password : undefined,
+    });
     if (!check.ok) {
       setLocalError(check.error ?? "Verifique os dados informados.");
       return;

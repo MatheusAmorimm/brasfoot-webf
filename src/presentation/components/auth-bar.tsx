@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Cloud, Eye, EyeOff, LogIn, LogOut, User, X } from "lucide-react";
-import { isPasswordPolicyValid } from "@/domain/services/password-policy";
+import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
 import { runAuthPreflight } from "@/presentation/lib/auth-preflight";
@@ -25,12 +25,15 @@ export function AuthBar() {
   const [trap, setTrap] = useState("");
   const mountedAtRef = useRef<number>(Date.now());
 
-  const policyOk = mode !== "signup" || isPasswordPolicyValid(password);
+  const policyOk = mode !== "signup" || isPasswordHintValid(password);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!policyOk) return;
-    const check = await runAuthPreflight(email, trap, mountedAtRef.current);
+    const check = await runAuthPreflight(email, trap, mountedAtRef.current, {
+      mode,
+      password: mode === "signup" ? password : undefined,
+    });
     if (!check.ok) return;
     const ok = mode === "login" ? await signIn(email, password) : await signUp(email, password);
     if (ok) {

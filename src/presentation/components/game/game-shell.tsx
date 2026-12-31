@@ -55,6 +55,8 @@ export function GameShell() {
   const initialized = useGameStore((s) => s.initialized);
   const authUser = useGameStore((s) => s.authUser);
   const activeSave = useGameStore((s) => s.activeSave);
+  const gameView = useGameStore((s) => s.gameView);
+  const refreshGameView = useGameStore((s) => s.refreshGameView);
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const prepareNextMatch = useGameStore((s) => s.prepareNextMatch);
@@ -63,6 +65,12 @@ export function GameShell() {
   useEffect(() => {
     void initApp();
   }, [initApp]);
+
+  useEffect(() => {
+    if (activeSave && !gameView) {
+      void refreshGameView();
+    }
+  }, [activeSave, gameView, refreshGameView]);
 
   if (!initialized) {
     return (

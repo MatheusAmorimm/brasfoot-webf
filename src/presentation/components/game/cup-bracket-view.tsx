@@ -3,11 +3,11 @@
 import { Trophy } from "lucide-react";
 import type { Club } from "@/domain/entities/club";
 import type { Fixture } from "@/domain/entities/fixture";
-import {
-  isKnockoutStage,
-  KNOCKOUT_STAGE_LABELS_PT,
-} from "@/domain/services/knockout-engine";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import {
+  isKnockoutStageLabel,
+  KNOCKOUT_STAGE_LABELS_PT,
+} from "@/presentation/lib/format";
 
 interface CupBracketViewProps {
   readonly fixtures: readonly Fixture[];
@@ -27,7 +27,7 @@ export function CupBracketView({
   competitionName,
 }: CupBracketViewProps) {
   const clubById = new Map(clubs.map((c) => [c.id, c]));
-  const koFixtures = fixtures.filter((f) => isKnockoutStage(f.stage));
+  const koFixtures = fixtures.filter((f) => isKnockoutStageLabel(f.stage));
 
   if (koFixtures.length === 0) return null;
 
@@ -70,11 +70,10 @@ export function CupBracketView({
                   return (
                     <div
                       key={m.id}
-                      className={`rounded-xl border p-2.5 text-xs ${
-                        involvesUser
+                      className={`rounded-xl border p-2.5 text-xs ${involvesUser
                           ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10"
                           : "border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex min-w-0 items-center gap-1.5">

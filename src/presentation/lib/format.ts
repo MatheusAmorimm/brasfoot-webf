@@ -51,3 +51,36 @@ export const PLAY_STYLE_LABELS_PT: Readonly<Record<string, string>> = {
   sweeper_keeper: "Goleiro-Líbero",
 };
 
+export const KNOCKOUT_STAGE_LABELS_PT: Readonly<Record<string, string>> = {
+  round_of_32: "16 avos",
+  round_of_16: "Oitavas de Final",
+  quarter: "Quartas de Final",
+  semi: "Semifinal",
+  final: "FINAL",
+};
+
+export function isKnockoutStageLabel(stage: string): boolean {
+  return stage !== "regular" && !stage.startsWith("group_");
+}
+
+export const SPONSOR_SLOT_LABELS_PT: Readonly<Record<string, string>> = {
+  master: "Patrocinador Master",
+  sleeve: "Manga",
+  back: "Costas",
+  shorts: "Calção",
+  naming_rights: "Naming Rights do Estádio",
+};
+
+export function serializeBackupEnvelope(save: unknown): string {
+  return JSON.stringify(
+    {
+      format: "brasfoot-web-save",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      save,
+    },
+    null,
+    2,
+  );
+}
+

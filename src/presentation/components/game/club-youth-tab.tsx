@@ -1,25 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ArrowUpCircle, GraduationCap, ShieldCheck, UserPlus } from "lucide-react";
-import {
-  getYouthRecruitCost,
-  getYouthUpgradeCost,
-} from "@/application/use-cases/manage-youth-academy.use-case";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import { evaluateBoardStatus } from "@/domain/services/board-service";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function ClubYouthTab({ save }: { readonly save: GameSave }) {
-  const upgradeYouth = useGameStore((s) => s.upgradeYouth);
-  const recruitYouth = useGameStore((s) => s.recruitYouth);
-  const promoteYouth = useGameStore((s) => s.promoteYouth);
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const gameView = useGameStore((s) => s.gameView);
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
 
-  const board = useMemo(() => evaluateBoardStatus(save), [save]);
+  const board = gameView?.board ?? { confidence: save.boardConfidence, summary: "Carregando avaliação...", objectives: [] };
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   if (!userClub) return null;
 
@@ -27,7 +21,9 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
     .filter((p) => p.clubId === userClub.id && p.isYouth)
     .sort((a, b) => b.potential - a.potential);
 
-  const upgradeCost = getYouthUpgradeCost(userClub.youthLevel);
+  const upgradeCost = gameView?.youthCosts.upgradeCost ?? 0;
+  const sub17Cost = gameView?.youthCosts.sub17Cost ?? 0;
+  const sub20Cost = gameView?.youthCosts.sub20Cost ?? 0;
 
   return (
     <div className="space-y-5">
@@ -108,7 +104,7 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
             <button
               type="button"
               disabled={userClub.youthLevel >= 99 || userClub.finances.balance < upgradeCost}
-              onClick={() => void upgradeYouth()}
+              onClick={() => void dispatchCommand({ type: "upgrade_youth" })}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-primary)] px-3 py-2 font-bold text-slate-950 disabled:opacity-40"
             >
               <ArrowUpCircle className="h-3.5 w-3.5" />
@@ -116,21 +112,21 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
             </button>
             <button
               type="button"
-              disabled={userClub.finances.balance < getYouthRecruitCost("sub17")}
-              onClick={() => void recruitYouth("sub17")}
+              disabled={userClub.finances.balance < sub17Cost}
+              onClick={() => void dispatchCommand({ type: "recruit_youth", category: "sub17" })}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-semibold hover:border-[var(--accent-secondary)] disabled:opacity-40"
             >
               <UserPlus className="h-3.5 w-3.5" />
-              Peneira Sub-17 ({formatMoney(getYouthRecruitCost("sub17"))})
+              Peneira Sub-17 ({formatMoney(sub17Cost)})
             </button>
             <button
               type="button"
-              disabled={userClub.finances.balance < getYouthRecruitCost("sub20")}
-              onClick={() => void recruitYouth("sub20")}
+              disabled={userClub.finances.balance < sub20Cost}
+              onClick={() => void dispatchCommand({ type: "recruit_youth", category: "sub20" })}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-semibold hover:border-[var(--accent-secondary)] disabled:opacity-40"
             >
               <UserPlus className="h-3.5 w-3.5" />
-              Peneira Sub-20 ({formatMoney(getYouthRecruitCost("sub20"))})
+              Peneira Sub-20 ({formatMoney(sub20Cost)})
             </button>
           </div>
         </div>
@@ -183,7 +179,7 @@ export function ClubYouthTab({ save }: { readonly save: GameSave }) {
                     <td className="py-2 text-right">
                       <button
                         type="button"
-                        onClick={() => void promoteYouth(p.id)}
+                        onClick={() => void dispatchCommand({ type: "promote_youth", playerId: p.id })}
                         className="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[10px] font-bold text-slate-950"
                       >
                         Promover

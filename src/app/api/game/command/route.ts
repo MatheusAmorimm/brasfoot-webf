@@ -1,0 +1,36 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import type { GameCommand } from "@/application/dtos/game-view.dto";
+import { executeGameCommand } from "@/application/use-cases/execute-game-command.use-case";
+import type { GameSave } from "@/domain/entities/save";
+
+export const dynamic = "force-dynamic";
+
+const bodySchema = z.object({
+  save: z.object({ id: z.string().min(1), world: z.object({}).passthrough() }).passthrough(),
+  command: z.object({ type: z.string().min(1) }).passthrough(),
+  unlockedEntries: z.array(z.tuple([z.string(), z.string()])).default([]),
+});
+
+export async function POST(req: NextRequest) {
+  try {
+    const raw: unknown = await req.json();
+    const parsed = bodySchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Comando inválido." }, { status: 400 });
+    }
+    const save = parsed.data.save as unknown as GameSave;
+    const command = parsed.data.command as unknown as GameCommand;
+    const unlockedMap = new Map(parsed.data.unlockedEntries);
+
+    const result = executeGameCommand(save, command, unlockedMap);
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+  } catch (err) {
+    console.error("[api/game/command]", err);
+    return NextResponse.json(
+      { error: "Não foi possível processar a ação agora." },
+      { status: 500 },
+    );
+  }
+}
+

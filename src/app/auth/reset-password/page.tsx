@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, KeyRound, Trophy } from "lucide-react";
-import { validateHoneypot } from "@/domain/services/input-security";
-import { isPasswordPolicyValid } from "@/domain/services/password-policy";
+import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 import { AppToast } from "@/presentation/components/app-toast";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
@@ -28,13 +27,13 @@ export default function ResetPasswordPage() {
     void initApp();
   }, [initApp]);
 
-  const policyOk = isPasswordPolicyValid(password);
+  const policyOk = isPasswordHintValid(password);
   const matches = confirm.length > 0 && password === confirm;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!policyOk || !matches) return;
-    if (!validateHoneypot(trap, mountedAtRef.current, Date.now(), 600).ok) return;
+    if (trap.trim().length > 0 || Date.now() - mountedAtRef.current < 600) return;
     const ok = await updatePassword(password);
     if (ok) router.push("/");
   }

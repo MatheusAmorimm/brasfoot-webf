@@ -4,10 +4,10 @@ import { useState } from "react";
 import { Newspaper, Trophy, Calendar } from "lucide-react";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { formatDatePtBr } from "@/presentation/lib/format";
+import { useGameStore } from "@/presentation/stores/game-store";
 
 interface LeagueOverviewTabProps {
   readonly save: GameSave;
@@ -16,6 +16,7 @@ interface LeagueOverviewTabProps {
 
 export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabProps) {
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
+  const gameView = useGameStore((s) => s.gameView);
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   const activeLeagueId = userClub?.leagueId ?? userClub?.stateLeagueId ?? null;
   const userLeague = save.world.leagues.find((l) => l.id === activeLeagueId);
@@ -24,7 +25,9 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
   );
   const isStateOnly = userClub?.leagueId === null;
   const clubById = new Map(save.world.clubs.map((c) => [c.id, c]));
-  const standings = activeSeason ? sortStandings(activeSeason.standings) : [];
+  const standings = activeSeason
+    ? (gameView?.sortedStandingsBySeasonId[activeSeason.id] ?? activeSeason.standings)
+    : [];
 
   const nextFixture = save.world.fixtures
     .filter(

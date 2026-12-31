@@ -4,18 +4,22 @@ import { useMemo, useState } from "react";
 import { Award, Flag, Globe, Trophy } from "lucide-react";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import { sortStandings } from "@/domain/services/calendar-scheduler";
-import { KNOCKOUT_STAGE_LABELS_PT } from "@/domain/services/knockout-engine";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { CupBracketView } from "@/presentation/components/game/cup-bracket-view";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { CountryFlag } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
-import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
+import {
+  COMPETITION_LABELS_PT,
+  formatDatePtBr,
+  KNOCKOUT_STAGE_LABELS_PT,
+} from "@/presentation/lib/format";
+import { useGameStore } from "@/presentation/stores/game-store";
 
 type SubView = "standings" | "scorers" | "champions" | "international";
 
 export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
+  const gameView = useGameStore((s) => s.gameView);
   const sortedRegions = useMemo(
     () => [...save.world.regions].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
     [save.world.regions],
@@ -39,7 +43,9 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
     () => new Map(save.world.clubs.map((c) => [c.id, c])),
     [save.world.clubs],
   );
-  const standings = season ? sortStandings(season.standings) : [];
+  const standings = season
+    ? (gameView?.sortedStandingsBySeasonId[season.id] ?? season.standings)
+    : [];
 
   const leagueScorers = useMemo(() => {
     if (!effectiveLeague) return [];
