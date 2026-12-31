@@ -1,0 +1,392 @@
+import type { Club } from "@/domain/entities/club";
+import type { Player } from "@/domain/entities/player";
+import type { Position, TacticalFormation } from "@/domain/types/enums";
+
+export type PositionFit = "natural" | "adapted" | "out_of_position";
+export type PitchSector = "GK" | "DEF" | "MID" | "ATT";
+
+export interface FormationSlot {
+  readonly index: number;
+  readonly roleLabel: Position;
+  readonly preferredPositions: readonly Position[];
+  readonly sector: PitchSector;
+  readonly xPercent: number; // 0 = left, 100 = right
+  readonly yPercent: number; // 0 = attack/top, 100 = GK/bottom
+  readonly defaultNumber: number; // 1..11
+}
+
+export interface ResolvedPitchSlot {
+  readonly slot: FormationSlot;
+  readonly playerId: string | null;
+  readonly shirtNumber: number;
+  readonly fit: PositionFit;
+}
+
+export interface SquadSectorRatings {
+  readonly overall: number;
+  readonly attack: number;
+  readonly midfield: number;
+  readonly defense: number;
+}
+
+export interface ResolvedSquadLineup {
+  readonly formation: TacticalFormation;
+  readonly slots: readonly ResolvedPitchSlot[];
+  readonly orderedStarterIds: readonly string[];
+  readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
+  readonly ratings: SquadSectorRatings;
+}
+
+function getPositionSector(pos: Position): PitchSector {
+  switch (pos) {
+    case "GOL":
+      return "GK";
+    case "ZAG":
+    case "LD":
+    case "LE":
+    case "ALA":
+      return "DEF";
+    case "VOL":
+    case "MC":
+    case "MEI":
+    case "MD":
+    case "ME":
+      return "MID";
+    case "PD":
+    case "PE":
+    case "SA":
+    case "ATA":
+      return "ATT";
+  }
+}
+
+export const FORMATION_SLOTS: Readonly<Record<TacticalFormation, readonly FormationSlot[]>> = {
+  "4-4-2": [
+    { index: 0, roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88, defaultNumber: 1 },
+    { index: 1, roleLabel: "LE", preferredPositions: ["LE", "ALA"], sector: "DEF", xPercent: 14, yPercent: 72, defaultNumber: 6 },
+    { index: 2, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 38, yPercent: 74, defaultNumber: 3 },
+    { index: 3, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 62, yPercent: 74, defaultNumber: 4 },
+    { index: 4, roleLabel: "LD", preferredPositions: ["LD", "ALA"], sector: "DEF", xPercent: 86, yPercent: 72, defaultNumber: 2 },
+    { index: 5, roleLabel: "ME", preferredPositions: ["ME", "PE", "MEI"], sector: "MID", xPercent: 15, yPercent: 47, defaultNumber: 11 },
+    { index: 6, roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 39, yPercent: 51, defaultNumber: 5 },
+    { index: 7, roleLabel: "MC", preferredPositions: ["MC", "MEI", "VOL"], sector: "MID", xPercent: 61, yPercent: 49, defaultNumber: 8 },
+    { index: 8, roleLabel: "MD", preferredPositions: ["MD", "PD", "MEI"], sector: "MID", xPercent: 85, yPercent: 47, defaultNumber: 7 },
+    { index: 9, roleLabel: "SA", preferredPositions: ["SA", "ATA", "MEI"], sector: "ATT", xPercent: 36, yPercent: 21, defaultNumber: 10 },
+    { index: 10, roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 64, yPercent: 18, defaultNumber: 9 },
+  ],
+  "4-3-3": [
+    { index: 0, roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88, defaultNumber: 1 },
+    { index: 1, roleLabel: "LE", preferredPositions: ["LE", "ALA"], sector: "DEF", xPercent: 14, yPercent: 72, defaultNumber: 6 },
+    { index: 2, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 38, yPercent: 74, defaultNumber: 3 },
+    { index: 3, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 62, yPercent: 74, defaultNumber: 4 },
+    { index: 4, roleLabel: "LD", preferredPositions: ["LD", "ALA"], sector: "DEF", xPercent: 86, yPercent: 72, defaultNumber: 2 },
+    { index: 5, roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 50, yPercent: 55, defaultNumber: 5 },
+    { index: 6, roleLabel: "MC", preferredPositions: ["MC", "MEI", "VOL"], sector: "MID", xPercent: 29, yPercent: 46, defaultNumber: 8 },
+    { index: 7, roleLabel: "MEI", preferredPositions: ["MEI", "MC"], sector: "MID", xPercent: 71, yPercent: 46, defaultNumber: 10 },
+    { index: 8, roleLabel: "PE", preferredPositions: ["PE", "ME", "SA"], sector: "ATT", xPercent: 18, yPercent: 24, defaultNumber: 11 },
+    { index: 9, roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 50, yPercent: 17, defaultNumber: 9 },
+    { index: 10, roleLabel: "PD", preferredPositions: ["PD", "MD", "SA"], sector: "ATT", xPercent: 82, yPercent: 24, defaultNumber: 7 },
+  ],
+  "3-5-2": [
+    { index: 0, roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88, defaultNumber: 1 },
+    { index: 1, roleLabel: "ZAG", preferredPositions: ["ZAG", "LE"], sector: "DEF", xPercent: 27, yPercent: 74, defaultNumber: 4 },
+    { index: 2, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 50, yPercent: 76, defaultNumber: 3 },
+    { index: 3, roleLabel: "ZAG", preferredPositions: ["ZAG", "LD"], sector: "DEF", xPercent: 73, yPercent: 74, defaultNumber: 2 },
+    { index: 4, roleLabel: "ALA", preferredPositions: ["LE", "ALA", "ME"], sector: "MID", xPercent: 13, yPercent: 50, defaultNumber: 6 },
+    { index: 5, roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 37, yPercent: 55, defaultNumber: 5 },
+    { index: 6, roleLabel: "MC", preferredPositions: ["MC", "VOL", "MEI"], sector: "MID", xPercent: 63, yPercent: 55, defaultNumber: 8 },
+    { index: 7, roleLabel: "MEI", preferredPositions: ["MEI", "MC", "SA"], sector: "MID", xPercent: 50, yPercent: 38, defaultNumber: 10 },
+    { index: 8, roleLabel: "ALA", preferredPositions: ["LD", "ALA", "MD"], sector: "MID", xPercent: 87, yPercent: 50, defaultNumber: 7 },
+    { index: 9, roleLabel: "SA", preferredPositions: ["SA", "ATA", "PE"], sector: "ATT", xPercent: 36, yPercent: 20, defaultNumber: 11 },
+    { index: 10, roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 64, yPercent: 18, defaultNumber: 9 },
+  ],
+  "4-2-3-1": [
+    { index: 0, roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88, defaultNumber: 1 },
+    { index: 1, roleLabel: "LE", preferredPositions: ["LE", "ALA"], sector: "DEF", xPercent: 14, yPercent: 73, defaultNumber: 6 },
+    { index: 2, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 38, yPercent: 75, defaultNumber: 3 },
+    { index: 3, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 62, yPercent: 75, defaultNumber: 4 },
+    { index: 4, roleLabel: "LD", preferredPositions: ["LD", "ALA"], sector: "DEF", xPercent: 86, yPercent: 73, defaultNumber: 2 },
+    { index: 5, roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 36, yPercent: 57, defaultNumber: 5 },
+    { index: 6, roleLabel: "MC", preferredPositions: ["MC", "VOL"], sector: "MID", xPercent: 64, yPercent: 57, defaultNumber: 8 },
+    { index: 7, roleLabel: "ME", preferredPositions: ["ME", "PE", "MEI"], sector: "MID", xPercent: 18, yPercent: 38, defaultNumber: 11 },
+    { index: 8, roleLabel: "MEI", preferredPositions: ["MEI", "SA", "MC"], sector: "MID", xPercent: 50, yPercent: 37, defaultNumber: 10 },
+    { index: 9, roleLabel: "MD", preferredPositions: ["MD", "PD", "MEI"], sector: "MID", xPercent: 82, yPercent: 38, defaultNumber: 7 },
+    { index: 10, roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 50, yPercent: 17, defaultNumber: 9 },
+  ],
+  "5-3-2": [
+    { index: 0, roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88, defaultNumber: 1 },
+    { index: 1, roleLabel: "LE", preferredPositions: ["LE", "ALA"], sector: "DEF", xPercent: 13, yPercent: 67, defaultNumber: 6 },
+    { index: 2, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 32, yPercent: 74, defaultNumber: 4 },
+    { index: 3, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 50, yPercent: 76, defaultNumber: 3 },
+    { index: 4, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 68, yPercent: 74, defaultNumber: 5 },
+    { index: 5, roleLabel: "LD", preferredPositions: ["LD", "ALA"], sector: "DEF", xPercent: 87, yPercent: 67, defaultNumber: 2 },
+    { index: 6, roleLabel: "MC", preferredPositions: ["MC", "VOL", "ME"], sector: "MID", xPercent: 28, yPercent: 48, defaultNumber: 8 },
+    { index: 7, roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 50, yPercent: 52, defaultNumber: 7 },
+    { index: 8, roleLabel: "MEI", preferredPositions: ["MEI", "MC", "MD"], sector: "MID", xPercent: 72, yPercent: 48, defaultNumber: 10 },
+    { index: 9, roleLabel: "SA", preferredPositions: ["SA", "ATA", "PE"], sector: "ATT", xPercent: 36, yPercent: 21, defaultNumber: 11 },
+    { index: 10, roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 64, yPercent: 18, defaultNumber: 9 },
+  ],
+  "4-1-4-1": [
+    { index: 0, roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88, defaultNumber: 1 },
+    { index: 1, roleLabel: "LE", preferredPositions: ["LE", "ALA"], sector: "DEF", xPercent: 14, yPercent: 73, defaultNumber: 6 },
+    { index: 2, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 38, yPercent: 75, defaultNumber: 3 },
+    { index: 3, roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 62, yPercent: 75, defaultNumber: 4 },
+    { index: 4, roleLabel: "LD", preferredPositions: ["LD", "ALA"], sector: "DEF", xPercent: 86, yPercent: 73, defaultNumber: 2 },
+    { index: 5, roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 50, yPercent: 58, defaultNumber: 5 },
+    { index: 6, roleLabel: "ME", preferredPositions: ["ME", "PE", "MEI"], sector: "MID", xPercent: 15, yPercent: 40, defaultNumber: 11 },
+    { index: 7, roleLabel: "MC", preferredPositions: ["MC", "VOL", "MEI"], sector: "MID", xPercent: 38, yPercent: 41, defaultNumber: 8 },
+    { index: 8, roleLabel: "MEI", preferredPositions: ["MEI", "MC"], sector: "MID", xPercent: 62, yPercent: 41, defaultNumber: 10 },
+    { index: 9, roleLabel: "MD", preferredPositions: ["MD", "PD", "MEI"], sector: "MID", xPercent: 85, yPercent: 40, defaultNumber: 7 },
+    { index: 10, roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 50, yPercent: 17, defaultNumber: 9 },
+  ],
+};
+
+const RIGHT_SIDE_POSITIONS: ReadonlySet<Position> = new Set(["LD", "MD", "PD"]);
+const LEFT_SIDE_POSITIONS: ReadonlySet<Position> = new Set(["LE", "ME", "PE"]);
+
+export function evaluatePositionFit(player: Player, slot: FormationSlot): PositionFit {
+  if (
+    player.primaryPosition === slot.roleLabel ||
+    slot.preferredPositions.includes(player.primaryPosition)
+  ) {
+    return "natural";
+  }
+
+  if (
+    player.secondaryPositions.some(
+      (sec) => sec === slot.roleLabel || slot.preferredPositions.includes(sec),
+    )
+  ) {
+    return "adapted";
+  }
+
+  const playerSector = getPositionSector(player.primaryPosition);
+  if (playerSector !== "GK" && slot.sector !== "GK" && playerSector === slot.sector) {
+    return "adapted";
+  }
+
+  return "out_of_position";
+}
+
+function getSlotSidePreference(slot: FormationSlot): "left" | "right" | "center" {
+  if (slot.preferredPositions.some((p) => RIGHT_SIDE_POSITIONS.has(p))) return "right";
+  if (slot.preferredPositions.some((p) => LEFT_SIDE_POSITIONS.has(p))) return "left";
+  return "center";
+}
+
+function getPlayerSideBias(player: Player): "left" | "right" | "center" {
+  const all = [player.primaryPosition, ...player.secondaryPositions];
+  const hasRight = all.some((p) => RIGHT_SIDE_POSITIONS.has(p));
+  const hasLeft = all.some((p) => LEFT_SIDE_POSITIONS.has(p));
+  if (hasRight && !hasLeft) return "right";
+  if (hasLeft && !hasRight) return "left";
+  return "center";
+}
+
+function scorePlayerForSlot(player: Player, slot: FormationSlot, isPreferredStarter: boolean): number {
+  const fit = evaluatePositionFit(player, slot);
+  const playerSector = getPositionSector(player.primaryPosition);
+
+  let score = player.overall;
+
+  if (slot.sector === "GK") {
+    score += playerSector === "GK" ? 1000 : -1000;
+  } else if (playerSector === "GK") {
+    score -= 1000;
+  }
+
+  if (player.primaryPosition === slot.roleLabel) score += 60;
+  else if (fit === "natural") score += 45;
+  else if (fit === "adapted") score += 20;
+  else score -= 35;
+
+  const slotSide = getSlotSidePreference(slot);
+  const playerSide = getPlayerSideBias(player);
+  if (slotSide !== "center" && playerSide !== "center") {
+    if (slotSide === playerSide) score += 14;
+    else score -= 18;
+  }
+
+  if (isPreferredStarter) score += 250;
+  return score;
+}
+
+export function arrangeStartersForFormation(
+  preferredStarters: readonly Player[],
+  fullSquad: readonly Player[],
+  formation: TacticalFormation,
+): readonly Player[] {
+  const slots = FORMATION_SLOTS[formation];
+  const preferredSet = new Set(preferredStarters.map((p) => p.id));
+
+  // Deduplicate pool keeping preferred starters prioritized
+  const poolMap = new Map<string, Player>();
+  for (const p of preferredStarters) poolMap.set(p.id, p);
+  for (const p of fullSquad) {
+    if (!poolMap.has(p.id)) poolMap.set(p.id, p);
+  }
+  const pool = [...poolMap.values()];
+
+  const assigned: Array<Player | null> = Array.from({ length: slots.length }, () => null);
+  const usedIds = new Set<string>();
+
+  // Assign GK slot first, then greedy best-score matching across all remaining slots
+  const candidates: Array<{ slotIdx: number; player: Player; score: number }> = [];
+  for (const slot of slots) {
+    for (const player of pool) {
+      candidates.push({
+        slotIdx: slot.index,
+        player,
+        score: scorePlayerForSlot(player, slot, preferredSet.has(player.id)),
+      });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+
+  for (const cand of candidates) {
+    if (assigned[cand.slotIdx] !== null) continue;
+    if (usedIds.has(cand.player.id)) continue;
+    assigned[cand.slotIdx] = cand.player;
+    usedIds.add(cand.player.id);
+    if (usedIds.size >= slots.length) break;
+  }
+
+  return assigned.filter((p): p is Player => p !== null);
+}
+
+export function autoPickBestLineup(
+  squad: readonly Player[],
+  formation: TacticalFormation,
+  currentDate: string,
+): readonly string[] {
+  const slots = FORMATION_SLOTS[formation];
+  const assigned: Array<Player | null> = Array.from({ length: slots.length }, () => null);
+  const usedIds = new Set<string>();
+
+  const candidates: Array<{ slotIdx: number; player: Player; score: number }> = [];
+  for (const slot of slots) {
+    for (const player of squad) {
+      const unavailable =
+        player.suspendedMatches > 0 ||
+        (player.injuredUntil !== null && player.injuredUntil > currentDate);
+      const base = scorePlayerForSlot(player, slot, false);
+      const staminaAdj = (player.stamina - 70) * 0.25;
+      const penalty = unavailable ? -500 : 0;
+      candidates.push({
+        slotIdx: slot.index,
+        player,
+        score: base + staminaAdj + penalty,
+      });
+    }
+  }
+  candidates.sort((a, b) => b.score - a.score);
+
+  for (const cand of candidates) {
+    if (assigned[cand.slotIdx] !== null) continue;
+    if (usedIds.has(cand.player.id)) continue;
+    assigned[cand.slotIdx] = cand.player;
+    usedIds.add(cand.player.id);
+    if (usedIds.size >= slots.length) break;
+  }
+
+  return assigned.filter((p): p is Player => p !== null).map((p) => p.id);
+}
+
+function averageOverall(players: readonly Player[]): number {
+  if (players.length === 0) return 0;
+  const total = players.reduce((sum, p) => sum + p.overall, 0);
+  return Math.round(total / players.length);
+}
+
+function computeSectorRatings(slots: readonly ResolvedPitchSlot[], playerById: ReadonlyMap<string, Player>): SquadSectorRatings {
+  const all: Player[] = [];
+  const att: Player[] = [];
+  const mid: Player[] = [];
+  const def: Player[] = [];
+
+  for (const rs of slots) {
+    if (!rs.playerId) continue;
+    const player = playerById.get(rs.playerId);
+    if (!player) continue;
+    all.push(player);
+    if (rs.slot.sector === "ATT") att.push(player);
+    else if (rs.slot.sector === "MID") mid.push(player);
+    else def.push(player);
+  }
+
+  return {
+    overall: averageOverall(all),
+    attack: averageOverall(att),
+    midfield: averageOverall(mid),
+    defense: averageOverall(def),
+  };
+}
+
+export function resolveSquadLineup(
+  club: Club,
+  squad: readonly Player[],
+): ResolvedSquadLineup {
+  const formation = club.tactics.formation;
+  const formationSlots = FORMATION_SLOTS[formation];
+  const playerById = new Map(squad.map((p) => [p.id, p]));
+
+  const hasValidSlotOrder =
+    club.tactics.slotOrdered === true &&
+    club.tactics.starterIds.length === 11 &&
+    new Set(club.tactics.starterIds).size === 11 &&
+    club.tactics.starterIds.every((id) => playerById.has(id));
+
+  let orderedPlayers: readonly Player[];
+  if (hasValidSlotOrder) {
+    orderedPlayers = club.tactics.starterIds
+      .map((id) => playerById.get(id))
+      .filter((p): p is Player => p !== undefined);
+  } else {
+    const preferredStarters = club.tactics.starterIds
+      .map((id) => playerById.get(id))
+      .filter((p): p is Player => p !== undefined);
+    orderedPlayers = arrangeStartersForFormation(preferredStarters, squad, formation);
+  }
+
+  const shirtNumbersByPlayerId: Record<string, number> = {};
+  const starterIdSet = new Set<string>();
+
+  const slots: ResolvedPitchSlot[] = formationSlots.map((slot, idx) => {
+    const player = orderedPlayers[idx] ?? null;
+    if (player) {
+      shirtNumbersByPlayerId[player.id] = slot.defaultNumber;
+      starterIdSet.add(player.id);
+    }
+    return {
+      slot,
+      playerId: player?.id ?? null,
+      shirtNumber: slot.defaultNumber,
+      fit: player ? evaluatePositionFit(player, slot) : "out_of_position",
+    };
+  });
+
+  // Assign unique numbers starting at 12 for reserves (backup GK first gets #12)
+  const reserves = squad
+    .filter((p) => !starterIdSet.has(p.id))
+    .sort((a, b) => {
+      const aGk = a.primaryPosition === "GOL" ? 0 : 1;
+      const bGk = b.primaryPosition === "GOL" ? 0 : 1;
+      if (aGk !== bGk) return aGk - bGk;
+      return b.overall - a.overall;
+    });
+
+  let nextNumber = 12;
+  for (const reserve of reserves) {
+    shirtNumbersByPlayerId[reserve.id] = nextNumber;
+    nextNumber += 1;
+  }
+
+  return {
+    formation,
+    slots,
+    orderedStarterIds: orderedPlayers.map((p) => p.id),
+    shirtNumbersByPlayerId,
+    ratings: computeSectorRatings(slots, playerById),
+  };
+}
+

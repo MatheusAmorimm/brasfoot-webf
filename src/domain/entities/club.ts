@@ -5,6 +5,7 @@ export interface ClubTactics {
   readonly mentality: TacticalMentality;
   readonly starterIds: readonly string[];
   readonly captainId: string | null;
+  readonly slotOrdered?: boolean;
 }
 
 export interface ClubCreditHistory {

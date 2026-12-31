@@ -2,6 +2,7 @@ import type {
   GameDerivedViewDto,
   GameFinancesViewDto,
   ScoutedPlayerView,
+  SquadLineupViewDto,
 } from "@/application/dtos/game-view.dto";
 import {
   calculateScoutMissionCost,
@@ -19,6 +20,7 @@ import { evaluateBoardStatus } from "@/domain/services/board-service";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
+import { resolveSquadLineup } from "@/domain/services/lineup-service";
 import {
   estimateStadiumEventRevenue,
   generateSponsorOffersBySlot,
@@ -45,12 +47,32 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
   }
 
   let chemistry = 0;
+  let squadLineup: SquadLineupViewDto | null = null;
   if (userClub) {
-    const starterSet = new Set(userClub.tactics.starterIds);
-    const starters = save.world.players.filter(
-      (p) => p.clubId === userClub.id && !p.isYouth && starterSet.has(p.id),
+    const userSquad = save.world.players.filter(
+      (p) => p.clubId === userClub.id && !p.isYouth,
     );
+    const starterSet = new Set(userClub.tactics.starterIds);
+    const starters = userSquad.filter((p) => starterSet.has(p.id));
     chemistry = calculateTeamChemistry(userClub, starters);
+
+    const resolved = resolveSquadLineup(userClub, userSquad);
+    squadLineup = {
+      formation: resolved.formation,
+      slots: resolved.slots.map((rs) => ({
+        index: rs.slot.index,
+        roleLabel: rs.slot.roleLabel,
+        sector: rs.slot.sector,
+        xPercent: rs.slot.xPercent,
+        yPercent: rs.slot.yPercent,
+        playerId: rs.playerId,
+        shirtNumber: rs.shirtNumber,
+        fit: rs.fit,
+      })),
+      orderedStarterIds: resolved.orderedStarterIds,
+      shirtNumbersByPlayerId: resolved.shirtNumbersByPlayerId,
+      ratings: resolved.ratings,
+    };
   }
 
   const board = evaluateBoardStatus(save);
@@ -132,6 +154,7 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
     },
     scoutedPlayers,
     finances,
+    squadLineup,
   };
 }
 

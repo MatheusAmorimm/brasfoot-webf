@@ -18,10 +18,41 @@ import type {
   StadiumEventPreset,
 } from "@/domain/services/realistic-offers-service";
 import type {
+  PitchSector,
+  PositionFit,
+} from "@/domain/services/lineup-service";
+import type {
+  Position,
   SponsorshipSlot,
   TacticalFormation,
   TacticalMentality,
 } from "@/domain/types/enums";
+
+export interface SquadPitchSlotDto {
+  readonly index: number;
+  readonly roleLabel: Position;
+  readonly sector: PitchSector;
+  readonly xPercent: number;
+  readonly yPercent: number;
+  readonly playerId: string | null;
+  readonly shirtNumber: number;
+  readonly fit: PositionFit;
+}
+
+export interface SquadRatingsDto {
+  readonly overall: number;
+  readonly attack: number;
+  readonly midfield: number;
+  readonly defense: number;
+}
+
+export interface SquadLineupViewDto {
+  readonly formation: TacticalFormation;
+  readonly slots: readonly SquadPitchSlotDto[];
+  readonly orderedStarterIds: readonly string[];
+  readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
+  readonly ratings: SquadRatingsDto;
+}
 
 export interface ScoutedPlayerView {
   readonly known: boolean;
@@ -68,6 +99,7 @@ export interface GameDerivedViewDto {
   };
   readonly scoutedPlayers: Readonly<Record<string, ScoutedPlayerView>>;
   readonly finances: GameFinancesViewDto | null;
+  readonly squadLineup: SquadLineupViewDto | null;
 }
 
 export interface LiveRoundGoalEventDto {
@@ -125,6 +157,10 @@ export type GameCommand =
       readonly formation: TacticalFormation;
       readonly mentality: TacticalMentality;
       readonly starterIds: readonly string[];
+    }
+  | {
+      readonly type: "auto_pick_lineup";
+      readonly formation?: TacticalFormation;
     }
   | { readonly type: "renew_contract_classic"; readonly playerId: string }
   | { readonly type: "renew_contract_realistic"; readonly input: RealisticRenewalInput }

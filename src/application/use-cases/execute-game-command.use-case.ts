@@ -38,6 +38,10 @@ import {
 } from "@/application/use-cases/take-bank-loan.use-case";
 import type { GameSave } from "@/domain/entities/save";
 import {
+  arrangeStartersForFormation,
+  autoPickBestLineup,
+} from "@/domain/services/lineup-service";
+import {
   buildAchievementList,
   evaluateAchievements,
 } from "@/domain/services/achievement-service";
@@ -94,15 +98,70 @@ export function executeGameCommand(
   switch (command.type) {
     case "update_tactics": {
       if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const userSquad = save.world.players.filter(
+        (p) => p.clubId === userClubId && !p.isYouth,
+      );
+      const playerById = new Map(userSquad.map((p) => [p.id, p]));
+
+      const clubs = save.world.clubs.map((c) => {
+        if (c.id !== userClubId) return c;
+
+        const sameStarterSet =
+          command.starterIds.length === c.tactics.starterIds.length &&
+          command.starterIds.every((id) => c.tactics.starterIds.includes(id));
+        const formationChanged = command.formation !== c.tactics.formation;
+
+        let nextStarterIds: readonly string[] = command.starterIds;
+        let slotOrdered = command.starterIds.length === 11;
+
+        if (formationChanged && sameStarterSet) {
+          const preferred = command.starterIds
+            .map((id) => playerById.get(id))
+            .filter((p) => p !== undefined);
+          nextStarterIds = arrangeStartersForFormation(
+            preferred,
+            userSquad,
+            command.formation,
+          ).map((p) => p.id);
+          slotOrdered = nextStarterIds.length === 11;
+        }
+
+        return {
+          ...c,
+          tactics: {
+            ...c.tactics,
+            formation: command.formation,
+            mentality: command.mentality,
+            starterIds: nextStarterIds,
+            slotOrdered,
+          },
+        };
+      });
+      return finalizeResult(
+        { ...save, world: { ...save.world, clubs } },
+        unlockedAchievementsMap,
+        `Tática atualizada (${command.formation}).`,
+      );
+    }
+
+    case "auto_pick_lineup": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const userClub = save.world.clubs.find((c) => c.id === userClubId);
+      if (!userClub) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const nextFormation = command.formation ?? userClub.tactics.formation;
+      const userSquad = save.world.players.filter(
+        (p) => p.clubId === userClubId && !p.isYouth,
+      );
+      const starterIds = autoPickBestLineup(userSquad, nextFormation, save.currentDate);
       const clubs = save.world.clubs.map((c) =>
         c.id === userClubId
           ? {
               ...c,
               tactics: {
                 ...c.tactics,
-                formation: command.formation,
-                mentality: command.mentality,
-                starterIds: command.starterIds,
+                formation: nextFormation,
+                starterIds,
+                slotOrdered: starterIds.length === 11,
               },
             }
           : c,
@@ -110,7 +169,7 @@ export function executeGameCommand(
       return finalizeResult(
         { ...save, world: { ...save.world, clubs } },
         unlockedAchievementsMap,
-        `Tática atualizada (${command.formation}).`,
+        `Melhor XI escalado automaticamente (${nextFormation}).`,
       );
     }
 
