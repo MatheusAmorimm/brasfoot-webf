@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Cloud, Eye, EyeOff, KeyRound, Lock, Shield, Trophy, User } from "lucide-react";
 import { isPasswordPolicyValid } from "@/domain/services/password-policy";
 import { AppToast } from "@/presentation/components/app-toast";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
+import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
+import { runAuthPreflight } from "@/presentation/lib/auth-preflight";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 type AuthMode = "login" | "signup" | "forgot";
@@ -23,12 +25,21 @@ export function LoginScreen() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [trap, setTrap] = useState("");
+  const [localError, setLocalError] = useState<string | null>(null);
+  const mountedAtRef = useRef<number>(Date.now());
 
   const policyOk = mode !== "signup" || isPasswordPolicyValid(password);
   const matches = mode !== "signup" || (confirm.length > 0 && password === confirm);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setLocalError(null);
+    const check = await runAuthPreflight(email, trap, mountedAtRef.current);
+    if (!check.ok) {
+      setLocalError(check.error ?? "Verifique os dados informados.");
+      return;
+    }
     if (mode === "login") {
       await signIn(email, password);
     } else if (mode === "signup") {
@@ -137,7 +148,13 @@ export function LoginScreen() {
                 </div>
               )}
 
-              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+              <form onSubmit={(e) => void handleSubmit(e)} className="relative space-y-3">
+                <HoneypotField value={trap} onChange={setTrap} name="club_website" />
+                {localError && (
+                  <p className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                    {localError}
+                  </p>
+                )}
                 <div>
                   <label className="text-xs font-medium text-[var(--text-secondary)]">E-mail</label>
                   <input

@@ -48,6 +48,7 @@ import type {
   SponsorOffer,
 } from "@/domain/services/realistic-offers-service";
 import { parseSaveBackup } from "@/domain/services/save-backup";
+import { parseEncryptedSaveBackup } from "@/infrastructure/security/encrypted-backup";
 import { GENERIC_APP_ERROR, toSafeAuthError } from "@/presentation/lib/safe-error";
 import { playMatchSound } from "@/presentation/lib/match-sound";
 import { parseIsoDate } from "@/domain/services/seeded-rng";
@@ -158,9 +159,11 @@ interface GameStoreState {
     gameMode: GameMode;
     userClubId: string;
     selectedCountryCodes: string[];
+    botCheck?: { trap: string; elapsedMs: number };
   }) => Promise<boolean>;
   openSave: (saveId: string) => Promise<boolean>;
   importSaveBackup: (rawJson: string) => Promise<boolean>;
+  importEncryptedSaveBackup: (rawJson: string, passphrase: string) => Promise<boolean>;
   deleteSave: (saveId: string) => Promise<void>;
   persistActiveSave: (nextSave?: GameSave) => Promise<void>;
 
@@ -509,6 +512,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         loading: false,
         saves,
         toast: `Backup "${parsed.save.name}" importado com sucesso!`,
+      });
+      return true;
+    } catch {
+      set({ loading: false, error: GENERIC_APP_ERROR });
+      return false;
+    }
+  },
+
+  importEncryptedSaveBackup: async (rawJson, passphrase) => {
+    const parsed = await parseEncryptedSaveBackup(rawJson, passphrase);
+    if (!parsed.ok) {
+      set({ error: parsed.error });
+      return false;
+    }
+    set({ loading: true, error: null });
+    try {
+      const repo = getActiveSaveRepo(get().authUser);
+      await repo.save(parsed.save);
+      const saves = await repo.listSaves();
+      set({
+        loading: false,
+        saves,
+        toast: `Backup criptografado "${parsed.save.name}" restaurado!`,
       });
       return true;
     } catch {

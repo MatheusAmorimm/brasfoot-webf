@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "security:audit": "node scripts/security-audit.mjs",
     "import:references": "tsx scripts/import-reference-data.ts"
   },
   "dependencies": {

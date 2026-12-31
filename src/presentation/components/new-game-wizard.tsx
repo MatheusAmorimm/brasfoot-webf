@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Globe, Play, Search, Shield, Sparkles, X } from "lucide-react";
+import {
+  hasSqlInjectionPattern,
+  sanitizeTextInput,
+} from "@/domain/services/input-security";
 import type { GameMode } from "@/domain/types/enums";
 import type {
   CatalogClubSummary,
@@ -38,6 +42,8 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const [clubs, setClubs] = useState<readonly CatalogClubSummary[]>([]);
   const [selectedClub, setSelectedClub] = useState<CatalogClubSummary | null>(null);
   const [loadingClubs, setLoadingClubs] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const mountedAtRef = useRef<number>(Date.now());
 
   useEffect(() => {
     if (!open || regions.length > 0) return;
@@ -84,14 +90,24 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
 
   async function handleStart() {
     if (!selectedClub) return;
+    setFormError(null);
+    const cleanName = sanitizeTextInput(saveName, 80);
+    if (!cleanName || hasSqlInjectionPattern(cleanName)) {
+      setFormError("Nome da carreira inválido ou com caracteres não permitidos.");
+      return;
+    }
     const ok = await createNewSave({
-      name: saveName,
+      name: cleanName,
       gameMode,
       userClubId: selectedClub.id,
       selectedCountryCodes:
         gameMode === "realistic"
           ? regions.map((r) => r.countryCode)
           : [...new Set([...selectedCodes, selectedClub.countryCode])],
+      botCheck: {
+        trap: "",
+        elapsedMs: Math.max(0, Date.now() - mountedAtRef.current),
+      },
     });
     if (ok) {
       onClose();
@@ -113,6 +129,9 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
             <p className="text-xs text-[var(--text-secondary)]">
               Defina o modo, as ligas e o seu clube.
             </p>
+            {formError && (
+              <p className="mt-1 text-xs font-semibold text-rose-400">{formError}</p>
+            )}
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar" className="relative z-10">
             <X className="h-5 w-5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]" />

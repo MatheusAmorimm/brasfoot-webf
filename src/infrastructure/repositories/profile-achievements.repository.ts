@@ -1,14 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  readEncryptedLocal,
+  writeEncryptedLocal,
+} from "@/infrastructure/security/secure-storage";
 
 const ACHIEVEMENTS_KEY = "brasfoot-web:achievements:v1";
-const memoryMap = new Map<string, string>();
 
-export function loadLocalAchievements(): ReadonlyMap<string, string> {
+export async function loadLocalAchievements(): Promise<ReadonlyMap<string, string>> {
   try {
-    const raw =
-      typeof window !== "undefined" && window.localStorage
-        ? window.localStorage.getItem(ACHIEVEMENTS_KEY)
-        : (memoryMap.get(ACHIEVEMENTS_KEY) ?? null);
+    const raw = await readEncryptedLocal(ACHIEVEMENTS_KEY);
     if (!raw) return new Map();
     const parsed = JSON.parse(raw) as Record<string, string>;
     return new Map(Object.entries(parsed));
@@ -19,11 +19,7 @@ export function loadLocalAchievements(): ReadonlyMap<string, string> {
 
 export function saveLocalAchievements(map: ReadonlyMap<string, string>): void {
   const serialized = JSON.stringify(Object.fromEntries(map.entries()));
-  if (typeof window !== "undefined" && window.localStorage) {
-    window.localStorage.setItem(ACHIEVEMENTS_KEY, serialized);
-    return;
-  }
-  memoryMap.set(ACHIEVEMENTS_KEY, serialized);
+  void writeEncryptedLocal(ACHIEVEMENTS_KEY, serialized);
 }
 
 export async function loadCloudAchievements(
@@ -72,4 +68,3 @@ export async function saveCloudAchievements(
     { onConflict: "id" },
   );
 }
-

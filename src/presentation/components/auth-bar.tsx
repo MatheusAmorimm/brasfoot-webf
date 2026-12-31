@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Cloud, Eye, EyeOff, LogIn, LogOut, User, X } from "lucide-react";
 import { isPasswordPolicyValid } from "@/domain/services/password-policy";
+import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
+import { runAuthPreflight } from "@/presentation/lib/auth-preflight";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function AuthBar() {
@@ -20,12 +22,16 @@ export function AuthBar() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [trap, setTrap] = useState("");
+  const mountedAtRef = useRef<number>(Date.now());
 
   const policyOk = mode !== "signup" || isPasswordPolicyValid(password);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!policyOk) return;
+    const check = await runAuthPreflight(email, trap, mountedAtRef.current);
+    if (!check.ok) return;
     const ok = mode === "login" ? await signIn(email, password) : await signUp(email, password);
     if (ok) {
       setOpen(false);
@@ -92,7 +98,8 @@ export function AuthBar() {
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
               Leve suas carreiras para qualquer dispositivo.
             </p>
-            <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
+            <form onSubmit={(e) => void handleSubmit(e)} className="relative mt-4 space-y-3">
+              <HoneypotField value={trap} onChange={setTrap} name="authbar_website" />
               <div>
                 <label className="text-xs font-medium text-[var(--text-secondary)]">E-mail</label>
                 <input

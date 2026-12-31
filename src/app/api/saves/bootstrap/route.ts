@@ -2,18 +2,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { transferOverrideSchema } from "@/application/use-cases/apply-transfer-override.use-case";
 import { createSaveFromCatalog } from "@/application/use-cases/create-save.use-case";
+import {
+  honeypotPayloadSchema,
+  safeEntityNameSchema,
+  validateHoneypot,
+} from "@/domain/services/input-security";
 import { loadImportedCatalog } from "@/infrastructure/catalog/catalog-loader";
 
 export const dynamic = "force-dynamic";
 
 const bootstrapBodySchema = z.object({
-  name: z.string().min(1).max(80),
+  name: safeEntityNameSchema,
   gameMode: z.enum(["classic", "realistic"]),
   userClubId: z.string().uuid(),
-  selectedCountryCodes: z.array(z.string().min(2).max(5)).default([]),
+  selectedCountryCodes: z.array(z.string().regex(/^[A-Za-z]{2,5}$/)).default([]),
   baseYear: z.number().int().min(2024).max(2035).optional(),
   seed: z.number().int().optional(),
   overrides: z.array(transferOverrideSchema).default([]),
+  botCheck: honeypotPayloadSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -25,6 +31,20 @@ export async function POST(req: NextRequest) {
         { error: "Dados inválidos para iniciar a carreira." },
         { status: 400 },
       );
+    }
+    if (parsed.data.botCheck) {
+      const hp = validateHoneypot(
+        parsed.data.botCheck.trap,
+        0,
+        parsed.data.botCheck.elapsedMs,
+        500,
+      );
+      if (!hp.ok) {
+        return NextResponse.json(
+          { error: "Não foi possível validar sua solicitação." },
+          { status: 400 },
+        );
+      }
     }
     const catalog = loadImportedCatalog();
     const save = createSaveFromCatalog(catalog, parsed.data, parsed.data.overrides);

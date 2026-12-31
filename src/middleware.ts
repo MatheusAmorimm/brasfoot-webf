@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createServerClient } from "@supabase/ssr";
+import { checkRateLimit } from "@/infrastructure/security/rate-limiter";
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function getClientIp(req: NextRequest): string {
+  const fwd = req.headers.get("x-forwarded-for");
+  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
+  return req.headers.get("x-real-ip")?.trim() || "local";
+}
+
+function isSameOriginRequest(req: NextRequest): boolean {
+  const origin = req.headers.get("origin");
+  if (!origin) return true; // non-browser / same-origin CLI requests without Origin
+  const host = req.headers.get("host");
+  if (!host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+export async function middleware(req: NextRequest) {
+  const { pathname } = req.nextUrl;
+
+  if (pathname.startsWith("/api/")) {
+    // 1. CSRF / Same-Origin check on mutating API endpoints
+    if (MUTATING_METHODS.has(req.method) && !isSameOriginRequest(req)) {
+      return NextResponse.json(
+        { error: "Origem não autorizada." },
+        { status: 403 },
+      );
+    }
+
+    // 2. Per-IP sliding-window rate limiting
+    const isSensitive =
+      pathname.startsWith("/api/auth/") || pathname.startsWith("/api/saves/");
+    const limit = isSensitive ? 15 : 60;
+    const ip = getClientIp(req);
+    const group = isSensitive ? "sensitive" : "catalog";
+    const rl = checkRateLimit(`${ip}:${group}`, limit, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Muitas tentativas. Aguarde um instante e tente novamente." },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rl.retryAfterSeconds) },
+        },
+      );
+    }
+  }
+
+  let res = NextResponse.next({ request: req });
+
+  // 3. Refresh JWT auth cookies securely via Supabase SSR when configured
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (url && key && !pathname.startsWith("/assets/")) {
+    const supabase = createServerClient(url, key, {
+      cookies: {
+        getAll() {
+          return req.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          for (const { name, value } of cookiesToSet) {
+            req.cookies.set(name, value);
+          }
+          res = NextResponse.next({ request: req });
+          for (const { name, value, options } of cookiesToSet) {
+            res.cookies.set(name, value, options);
+          }
+        },
+      },
+    });
+    // Server-verified JWT check refreshes expired access tokens safely
+    await supabase.auth.getUser().catch(() => null);
+  }
+
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  return res;
+}
+
+export const config = {
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|assets/|sw.js|manifest.webmanifest|icon.svg).*)",
+  ],
+};
+

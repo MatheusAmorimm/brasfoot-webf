@@ -10,6 +10,7 @@ import {
   Cloud,
   Download,
   FolderKanban,
+  Lock,
   LogOut,
   Play,
   Plus,
@@ -17,9 +18,14 @@ import {
   Trophy,
   Upload,
   User,
+  X,
 } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
 import { serializeSaveBackup } from "@/domain/services/save-backup";
+import {
+  isEncryptedBackupJson,
+  serializeEncryptedSaveBackup,
+} from "@/infrastructure/security/encrypted-backup";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
@@ -38,30 +44,70 @@ export function SaveHub() {
   const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
   const openSave = useGameStore((s) => s.openSave);
   const importSaveBackup = useGameStore((s) => s.importSaveBackup);
+  const importEncryptedSaveBackup = useGameStore((s) => s.importEncryptedSaveBackup);
   const deleteSave = useGameStore((s) => s.deleteSave);
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [section, setSection] = useState<"careers" | "achievements">("careers");
+  const [cryptoModal, setCryptoModal] = useState<
+    | { kind: "export"; save: GameSave }
+    | { kind: "import"; rawJson: string }
+    | null
+  >(null);
+  const [backupPassword, setBackupPassword] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleExportSave = (save: GameSave) => {
-    const json = serializeSaveBackup(save);
-    const blob = new Blob([json], { type: "application/json" });
+  const downloadBlob = (content: string, filename: string) => {
+    const blob = new Blob([content], { type: "application/json" });
     const url = URL.createObjectURL(blob);
-    const safeName = save.name.toLowerCase().replace(/[^a-z0-9-_]+/g, "-") || "carreira";
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${safeName}.brasfoot.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportSave = (save: GameSave) => {
+    setBackupPassword("");
+    setCryptoModal({ kind: "export", save });
+  };
+
+  const confirmExport = async (encrypted: boolean) => {
+    if (!cryptoModal || cryptoModal.kind !== "export") return;
+    const safeName =
+      cryptoModal.save.name.toLowerCase().replace(/[^a-z0-9-_]+/g, "-") || "carreira";
+    if (encrypted) {
+      if (backupPassword.length < 6) return;
+      const enc = await serializeEncryptedSaveBackup(cryptoModal.save, backupPassword);
+      downloadBlob(enc, `${safeName}.e2e.brasfoot.json`);
+    } else {
+      downloadBlob(serializeSaveBackup(cryptoModal.save), `${safeName}.brasfoot.json`);
+    }
+    setCryptoModal(null);
+    setBackupPassword("");
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    await importSaveBackup(text);
     e.target.value = "";
+    if (isEncryptedBackupJson(text)) {
+      setBackupPassword("");
+      setCryptoModal({ kind: "import", rawJson: text });
+      return;
+    }
+    await importSaveBackup(text);
+  };
+
+  const confirmEncryptedImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cryptoModal || cryptoModal.kind !== "import" || !backupPassword) return;
+    const ok = await importEncryptedSaveBackup(cryptoModal.rawJson, backupPassword);
+    if (ok) {
+      setCryptoModal(null);
+      setBackupPassword("");
+    }
   };
 
   const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
@@ -394,6 +440,80 @@ export function SaveHub() {
             )}
           </main>
         </div>
+
+        {cryptoModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+            <div className="w-full max-w-sm space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h2 className="inline-flex items-center gap-2 text-base font-bold">
+                  <Lock className="h-4 w-4 text-[var(--accent-primary)]" />
+                  {cryptoModal.kind === "export"
+                    ? "Exportar Backup Seguro"
+                    : "Descriptografar Backup"}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setCryptoModal(null)}
+                  aria-label="Fechar"
+                >
+                  <X className="h-4 w-4 text-[var(--text-secondary)]" />
+                </button>
+              </div>
+
+              {cryptoModal.kind === "export" ? (
+                <div className="space-y-3 text-xs">
+                  <p className="text-[var(--text-secondary)]">
+                    Defina uma senha (mín. 6 caracteres) para criptografar seu backup ponta a ponta (AES-256-GCM).
+                  </p>
+                  <input
+                    type="password"
+                    value={backupPassword}
+                    onChange={(e) => setBackupPassword(e.target.value)}
+                    placeholder="Senha de proteção do backup"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-sm focus:border-[var(--accent-primary)]"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={backupPassword.length < 6}
+                      onClick={() => void confirmExport(true)}
+                      className="flex-1 rounded-xl bg-[var(--accent-primary)] py-2 font-bold text-[var(--accent-contrast)] disabled:opacity-40"
+                    >
+                      Exportar Criptografado
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void confirmExport(false)}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 font-semibold"
+                    >
+                      Padrão
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => void confirmEncryptedImport(e)} className="space-y-3 text-xs">
+                  <p className="text-[var(--text-secondary)]">
+                    Este arquivo está protegido por criptografia. Digite a senha para restaurar sua carreira.
+                  </p>
+                  <input
+                    type="password"
+                    required
+                    value={backupPassword}
+                    onChange={(e) => setBackupPassword(e.target.value)}
+                    placeholder="Senha do backup"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2.5 text-sm focus:border-[var(--accent-primary)]"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-[var(--accent-primary)] py-2 font-bold text-[var(--accent-contrast)]"
+                  >
+                    Restaurar Carreira
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        )}
 
         <NewGameWizard open={wizardOpen} onClose={() => setWizardOpen(false)} />
         <AppToast />

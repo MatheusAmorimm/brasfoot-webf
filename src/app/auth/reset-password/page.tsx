@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, KeyRound, Trophy } from "lucide-react";
+import { validateHoneypot } from "@/domain/services/input-security";
 import { isPasswordPolicyValid } from "@/domain/services/password-policy";
 import { AppToast } from "@/presentation/components/app-toast";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
+import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -19,6 +21,8 @@ export default function ResetPasswordPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [showPass, setShowPass] = useState(false);
+  const [trap, setTrap] = useState("");
+  const mountedAtRef = useRef<number>(Date.now());
 
   useEffect(() => {
     void initApp();
@@ -30,6 +34,7 @@ export default function ResetPasswordPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!policyOk || !matches) return;
+    if (!validateHoneypot(trap, mountedAtRef.current, Date.now(), 600).ok) return;
     const ok = await updatePassword(password);
     if (ok) router.push("/");
   }
@@ -57,7 +62,8 @@ export default function ResetPasswordPage() {
           </div>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="relative space-y-4">
+          <HoneypotField value={trap} onChange={setTrap} name="reset_website" />
           <div>
             <label className="text-xs font-semibold text-[var(--text-secondary)]">Senha nova</label>
             <div className="relative mt-1">

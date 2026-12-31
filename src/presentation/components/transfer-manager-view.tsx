@@ -4,6 +4,10 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowLeftRight, Lock, Plus, Search, Trash2 } from "lucide-react";
 import type { TransferOverride } from "@/domain/entities/save";
+import {
+  hasSqlInjectionPattern,
+  sanitizeTextInput,
+} from "@/domain/services/input-security";
 import type {
   CatalogClubSummary,
   CatalogPlayerSummary,
@@ -91,6 +95,11 @@ export function TransferManagerView() {
     if (!selectedPlayer) return;
     if (overrideType === "transfer" && !targetClub) return;
 
+    const cleanNotes = sanitizeTextInput(notes, 160);
+    if (hasSqlInjectionPattern(cleanNotes) || hasSqlInjectionPattern(selectedPlayer.name)) {
+      return;
+    }
+
     const override: TransferOverride = {
       id: crypto.randomUUID(),
       playerId: selectedPlayer.id,
@@ -99,7 +108,7 @@ export function TransferManagerView() {
       toClubId: overrideType === "transfer" ? (targetClub?.id ?? null) : null,
       overrideType,
       fee,
-      notes: notes.trim() || null,
+      notes: cleanNotes || null,
       effectiveDate: new Date().toISOString().slice(0, 10),
       patch:
         overrideType === "attribute_update" || overrideType === "contract_update"

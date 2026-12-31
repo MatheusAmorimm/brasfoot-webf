@@ -1,0 +1,108 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const ROOT = process.cwd();
+const errors = [];
+
+function walkFiles(dir, exts) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === ".next" || entry.name === ".git") {
+      continue;
+    }
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full, exts));
+    } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function rel(file) {
+  return path.relative(ROOT, file).replace(/\\/g, "/");
+}
+
+// 1. Scan source files for dangerous sinks, leaked secrets, or unsafe auth checks
+const srcFiles = walkFiles(path.join(ROOT, "src"), [".ts", ".tsx", ".js", ".mjs"]);
+const forbiddenSrcPatterns = [
+  { re: /dangerouslySetInnerHTML/, label: "dangerouslySetInnerHTML detected" },
+  { re: /\beval\s*\(/, label: "eval() detected" },
+  { re: /\bnew\s+Function\s*\(/, label: "new Function() detected" },
+  { re: /\.innerHTML\s*=/, label: "innerHTML assignment detected" },
+  { re: /service_role\s*[:=]/i, label: "Hardcoded service_role key detected" },
+  { re: /sb_secret_[A-Za-z0-9_-]{10,}/, label: "Hardcoded secret key detected" },
+  { re: /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/, label: "Private key material detected" },
+  { re: /user_metadata\s*\./, label: "user_metadata used in source code" },
+];
+
+for (const file of srcFiles) {
+  const content = fs.readFileSync(file, "utf8");
+  for (const rule of forbiddenSrcPatterns) {
+    if (rule.re.test(content)) {
+      errors.push(`[SRC] ${rel(file)}: ${rule.label}`);
+    }
+  }
+}
+
+// 2. Validate SQL migrations against Supabase RLS security rules
+const migrationsDir = path.join(ROOT, "supabase", "migrations");
+const sqlFiles = walkFiles(migrationsDir, [".sql"]);
+const createdTables = new Set();
+const rlsEnabledTables = new Set();
+
+for (const file of sqlFiles) {
+  const content = fs.readFileSync(file, "utf8");
+  const stripped = content.replace(/--.*$/gm, "");
+
+  if (/\bauth\.role\s*\(/i.test(stripped)) {
+    errors.push(`[SQL] ${rel(file)}: deprecated auth.role() found`);
+  }
+  if (/\bsecurity\s+definer\b/i.test(stripped)) {
+    errors.push(`[SQL] ${rel(file)}: SECURITY DEFINER found in migration`);
+  }
+  if (/\buser_metadata\b/i.test(stripped)) {
+    errors.push(`[SQL] ${rel(file)}: user_metadata referenced in SQL policy/migration`);
+  }
+
+  for (const m of stripped.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/gi)) {
+    createdTables.add(m[1].toLowerCase());
+  }
+  for (const m of stripped.matchAll(/alter\s+table\s+(?:public\.)?(\w+)\s+enable\s+row\s+level\s+security/gi)) {
+    rlsEnabledTables.add(m[1].toLowerCase());
+  }
+  // Handle dynamic loop `owned_tables text[] := array[...]`
+  const arrayMatch = stripped.match(/owned_tables\s+text\[\]\s*:=\s*array\[([\s\S]*?)\]/i);
+  if (arrayMatch) {
+    for (const item of arrayMatch[1].matchAll(/'(\w+)'/g)) {
+      rlsEnabledTables.add(item[1].toLowerCase());
+    }
+  }
+}
+
+for (const table of createdTables) {
+  if (!rlsEnabledTables.has(table)) {
+    errors.push(`[SQL] Table public.${table} does not have RLS enabled in migrations`);
+  }
+}
+
+// 3. Ensure .env files (except .env.example) are ignored and not committed
+const gitignore = fs.existsSync(path.join(ROOT, ".gitignore"))
+  ? fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8")
+  : "";
+if (!gitignore.includes(".env*.local") || !gitignore.includes(".env")) {
+  errors.push("[CONFIG] .gitignore is missing .env protection rules");
+}
+
+if (errors.length > 0) {
+  console.error("Security audit FAILED:");
+  for (const err of errors) console.error(`  - ${err}`);
+  process.exit(1);
+}
+
+console.log(
+  `Security audit PASSED (${srcFiles.length} source files, ${sqlFiles.length} migrations, ${createdTables.size} tables verified).`,
+);
+

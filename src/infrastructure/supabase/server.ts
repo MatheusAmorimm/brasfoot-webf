@@ -1,6 +1,7 @@
+import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
 
 export async function createServerSupabaseClient(): Promise<SupabaseClient | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -19,10 +20,35 @@ export async function createServerSupabaseClient(): Promise<SupabaseClient | nul
             cookieStore.set(name, value, options);
           }
         } catch {
-          // Server Component contexts cannot mutate cookies; middleware handles refresh.
+          // Server Components cannot mutate cookies directly; middleware handles refresh.
         }
       },
     },
   });
 }
 
+export interface VerifiedServerSession {
+  readonly authenticated: boolean;
+  readonly userId: string | null;
+  readonly isAdmin: boolean;
+}
+
+/**
+ * Validates the user JWT directly against Supabase Auth (never trusts getSession alone).
+ */
+export async function getVerifiedAuthUser(): Promise<VerifiedServerSession> {
+  const client = await createServerSupabaseClient();
+  if (!client) {
+    return { authenticated: false, userId: null, isAdmin: false };
+  }
+  const { data, error } = await client.auth.getUser();
+  if (error || !data.user) {
+    return { authenticated: false, userId: null, isAdmin: false };
+  }
+  const isAdmin = await resolveIsAdmin(client, data.user);
+  return {
+    authenticated: true,
+    userId: data.user.id,
+    isAdmin,
+  };
+}

@@ -1,17 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { safeSearchQuerySchema } from "@/domain/services/input-security";
 import { searchCatalogClubs } from "@/infrastructure/catalog/catalog-loader";
 
 export const dynamic = "force-dynamic";
 
+const querySchema = z.object({
+  country: z.string().regex(/^[A-Za-z]{2,5}$/).optional(),
+  q: safeSearchQuerySchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(80),
+});
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = req.nextUrl;
-    const countryCode = searchParams.get("country") ?? undefined;
-    const query = searchParams.get("q") ?? undefined;
-    const limitParam = Number(searchParams.get("limit") ?? "80");
-    const limit = Number.isFinite(limitParam) ? limitParam : 80;
+    const parsed = querySchema.safeParse({
+      country: searchParams.get("country") || undefined,
+      q: searchParams.get("q") || undefined,
+      limit: searchParams.get("limit") || undefined,
+    });
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Parâmetros de busca inválidos." },
+        { status: 400 },
+      );
+    }
 
-    const clubs = searchCatalogClubs({ countryCode, query, limit });
+    const clubs = searchCatalogClubs({
+      countryCode: parsed.data.country,
+      query: parsed.data.q,
+      limit: parsed.data.limit,
+    });
     return NextResponse.json({ clubs });
   } catch (err) {
     console.error("[api/catalog/clubs]", err);
