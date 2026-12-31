@@ -608,10 +608,10 @@ export function MatchLiveModal() {
         className={`flex max-h-[94vh] w-full flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl transition-all duration-200 ${
           showTacticsPanel ? "max-w-[96vw] xl:max-w-[1440px]" : "max-w-6xl"
         }`}
-        style={{ backgroundColor: "var(--bg-surface)" }}
+        style={{ maxHeight: "94vh", backgroundColor: "var(--bg-surface)" }}
       >
         {/* Scoreboard */}
-        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-6 py-4">
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-5 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
             <span className="font-bold text-[var(--accent-secondary)]">
               {liveMatch.competitionName} · {stageLabel}
@@ -622,7 +622,7 @@ export function MatchLiveModal() {
             </span>
           </div>
 
-          <div className="mt-3 flex items-center justify-between gap-4">
+          <div className="mt-2 flex items-center justify-between gap-4">
             <div className="flex flex-1 items-center justify-end gap-3 text-right">
               <span className="text-base font-bold sm:text-lg">{liveMatch.homeClub.name}</span>
               <ClubBadge
@@ -630,12 +630,12 @@ export function MatchLiveModal() {
                 name={liveMatch.homeClub.name}
                 primaryColor={liveMatch.homeClub.primaryColor}
                 secondaryColor={liveMatch.homeClub.secondaryColor}
-                size={44}
+                size={36}
               />
             </div>
 
             <div className="rounded-xl border border-[var(--border-subtle)] bg-slate-950 px-5 py-2 text-center shadow-inner">
-              <div className="text-3xl font-black tracking-wider text-amber-400">
+              <div className="text-2xl font-black tracking-wider text-amber-400">
                 {currentHomeGoals} : {currentAwayGoals}
               </div>
               {hasPenalties && (
@@ -654,13 +654,13 @@ export function MatchLiveModal() {
                 name={liveMatch.awayClub.name}
                 primaryColor={liveMatch.awayClub.primaryColor}
                 secondaryColor={liveMatch.awayClub.secondaryColor}
-                size={44}
+                size={36}
               />
               <span className="text-base font-bold sm:text-lg">{liveMatch.awayClub.name}</span>
             </div>
           </div>
 
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-900">
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-900">
             <div
               className="h-full bg-[var(--accent-primary)] transition-all duration-150"
               style={{ width: `${(minute / 90) * 100}%` }}

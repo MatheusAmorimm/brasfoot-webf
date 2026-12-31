@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { extractSaveSummary } from "@/application/dtos/save-summary.dto";
@@ -59,7 +60,11 @@ export async function POST(req: NextRequest) {
       }
     }
     const catalog = await ensureCatalogLoaded();
-    const save = createSaveFromCatalog(catalog, parsed.data, parsed.data.overrides);
+    const save = createSaveFromCatalog(
+      catalog,
+      { ...parsed.data, seed: parsed.data.seed ?? randomInt(1, 0x7fffffff) },
+      parsed.data.overrides,
+    );
 
     let persistedToCloud = false;
     const client = await createServerSupabaseClient();

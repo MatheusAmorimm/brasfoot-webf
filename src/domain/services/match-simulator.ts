@@ -151,13 +151,57 @@ function computeSetPieceBonus(club: Club, starters: readonly Player[]): number {
   return bonus;
 }
 
+function resolveMatchStarters(
+  club: Club,
+  squad: readonly Player[],
+  matchDate: string,
+): Player[] {
+  const nonYouth = squad.filter((p) => !p.isYouth);
+  const available = nonYouth.filter(
+    (p) => p.suspendedMatches <= 0 && (!p.injuredUntil || p.injuredUntil <= matchDate),
+  );
+  const availableById = new Map(available.map((p) => [p.id, p]));
+  const chosen: Player[] = [];
+  const chosenIds = new Set<string>();
+
+  for (const id of club.tactics.starterIds) {
+    if (chosen.length >= 11 || chosenIds.has(id)) continue;
+    const player = availableById.get(id);
+    if (!player) continue;
+    chosen.push(player);
+    chosenIds.add(player.id);
+  }
+
+  if (chosen.length < 11) {
+    const remainingAvailable = available.filter((p) => !chosenIds.has(p.id));
+    const fillers = selectBestStarters(remainingAvailable, club.tactics.formation, matchDate);
+    for (const p of fillers) {
+      if (chosen.length >= 11) break;
+      if (chosenIds.has(p.id)) continue;
+      chosen.push(p);
+      chosenIds.add(p.id);
+    }
+  }
+
+  if (chosen.length < 11) {
+    for (const p of nonYouth) {
+      if (chosen.length >= 11) break;
+      if (chosenIds.has(p.id)) continue;
+      chosen.push(p);
+      chosenIds.add(p.id);
+    }
+  }
+
+  return chosen;
+}
+
 export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutput {
   const { fixture, homeClub, awayClub, homeSquad, awaySquad, climateZone, hemisphere, rng } = input;
   const { month } = parseIsoDate(fixture.matchDate);
   const weather = generateMatchWeather(climateZone, hemisphere, month, rng);
 
-  const homeStarters = selectBestStarters(homeSquad, homeClub.tactics.formation, fixture.matchDate);
-  const awayStarters = selectBestStarters(awaySquad, awayClub.tactics.formation, fixture.matchDate);
+  const homeStarters = resolveMatchStarters(homeClub, homeSquad, fixture.matchDate);
+  const awayStarters = resolveMatchStarters(awayClub, awaySquad, fixture.matchDate);
   const homeChem = calculateTeamChemistry(homeClub, homeStarters);
   const awayChem = calculateTeamChemistry(awayClub, awayStarters);
 

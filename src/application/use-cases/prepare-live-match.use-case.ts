@@ -25,7 +25,10 @@ export type PrepareLiveMatchResult =
     }
   | { readonly kind: "none" };
 
-export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
+export function prepareLiveMatch(
+  activeSave: GameSave,
+  runtimeSeed?: number,
+): PrepareLiveMatchResult {
   if (!activeSave.userClubId) return { kind: "none" };
 
   const scheduledUser = activeSave.world.fixtures
@@ -53,11 +56,13 @@ export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
   const region = league ? activeSave.world.regions.find((r) => r.id === league.regionId) : undefined;
   if (!homeClub || !awayClub || !league || !region) return { kind: "none" };
 
-  const simResult = simulateMatchday(activeSave, nextFixture.matchDate);
+  const simResult = simulateMatchday(activeSave, nextFixture.matchDate, runtimeSeed);
   const playedFixture = simResult.save.world.fixtures.find((f) => f.id === nextFixture.id);
   const playedLog = simResult.matchLogs.find((l) => l.fixtureId === nextFixture.id);
 
-  const rng = createSeededRng(activeSave.rngState + 17);
+  const fallbackSeed =
+    (((activeSave.rngState + 17) ^ ((runtimeSeed ?? 0) >>> 0)) >>> 0) || 1;
+  const rng = createSeededRng(fallbackSeed);
   const fallbackWeather = generateMatchWeather(
     region.climateZone,
     region.hemisphere,

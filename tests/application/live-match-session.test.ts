@@ -5,6 +5,8 @@ import type { Club } from "@/domain/entities/club";
 import type { League, Region, Season } from "@/domain/entities/competition";
 import { createEmptySeasonStats, type Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
+import { simulateMatch } from "@/domain/services/match-simulator";
+import { createSeededRng } from "@/domain/services/seeded-rng";
 
 function makeRegion(id: string): Region {
   return {
@@ -394,6 +396,174 @@ describe("Live Match Session Use Cases", () => {
       for (const g of match.goalEvents) {
         expect(g.scorerName.length).toBeGreaterThan(0);
       }
+    }
+  });
+
+  it("respects club.tactics.starterIds in simulateMatch so bench players never play or score", () => {
+    const homeStarters = makeStarters("home", "TIT");
+    const awayStarters = makeStarters("away", "ADV");
+    const benchStar: Player = {
+      ...homeStarters[10]!,
+      id: "home-bench-99",
+      name: "Reserva Craque",
+      overall: 99,
+      attributes: {
+        kind: "outfield",
+        pace: 99,
+        shooting: 99,
+        passing: 99,
+        dribbling: 99,
+        defending: 90,
+        physical: 99,
+      },
+      isStarter: false,
+    };
+
+    const homeClub: Club = {
+      ...makeClub("home", "Juventus-SP", "4-3-3"),
+      tactics: {
+        formation: "4-3-3",
+        mentality: "attacking",
+        starterIds: homeStarters.map((p) => p.id),
+        captainId: homeStarters[0]!.id,
+      },
+    };
+    const awayClub: Club = {
+      ...makeClub("away", "Linense", "4-3-3"),
+      tactics: {
+        formation: "4-3-3",
+        mentality: "balanced",
+        starterIds: awayStarters.map((p) => p.id),
+        captainId: awayStarters[0]!.id,
+      },
+    };
+
+    for (let seed = 101; seed <= 120; seed++) {
+      const out = simulateMatch({
+        fixture: {
+          id: `fx-starters-${seed}`,
+          leagueId: "l1",
+          seasonId: "s1",
+          round: 1,
+          stage: "regular",
+          matchDate: "2026-02-01",
+          homeClubId: homeClub.id,
+          awayClubId: awayClub.id,
+          homeGoals: null,
+          awayGoals: null,
+          weather: null,
+          status: "scheduled",
+        },
+        homeClub,
+        awayClub,
+        homeSquad: [benchStar, ...homeStarters],
+        awaySquad: awayStarters,
+        climateZone: "tropical",
+        hemisphere: "south",
+        rng: createSeededRng(seed),
+      });
+
+      expect(out.playerDeltas.some((d) => d.playerId === benchStar.id)).toBe(false);
+      expect(out.matchLog.events.some((e) => e.playerId === benchStar.id)).toBe(false);
+      expect(out.matchLog.events.some((e) => e.secondaryPlayerId === benchStar.id)).toBe(false);
+    }
+  });
+
+  it("varies matchday outcomes dynamically when given different runtimeSeed values", () => {
+    const region = makeRegion("r1");
+    const league = makeLeague("l1", region.id, "Paulistão A2", 2, 4);
+    const home = makeClub("c-juv", "Juventus-SP", "4-3-3", league.id, region.id);
+    const away = makeClub("c-lin", "Linense", "4-3-3", league.id, region.id);
+    const otherH = makeClub("c-sbe", "São Bento", "4-3-3", league.id, region.id);
+    const otherA = makeClub("c-itu", "Ituano", "4-4-2", league.id, region.id);
+    const clubs = [home, away, otherH, otherA];
+    const players = clubs.flatMap((c) => makeStarters(c.id, c.name.slice(0, 3).toUpperCase()));
+
+    const save: GameSave = {
+      id: "save-rng",
+      name: "Teste RNG",
+      gameMode: "classic",
+      currentDate: "2026-02-01",
+      userClubId: home.id,
+      boardConfidence: 70,
+      activeCountryCodes: ["BRA"],
+      rngState: 424242,
+      snapshotVersion: 1,
+      world: {
+        regions: [region],
+        leagues: [league],
+        seasons: [makeSeason("s1", league.id, [home.id, away.id, otherH.id, otherA.id])],
+        clubs,
+        players,
+        playerHistory: [],
+        contracts: [],
+        sponsorships: [],
+        loans: [],
+        stadiumEvents: [],
+        fixtures: [
+          {
+            id: "fx-u",
+            leagueId: league.id,
+            seasonId: "s1",
+            round: 1,
+            stage: "regular",
+            matchDate: "2026-02-01",
+            homeClubId: home.id,
+            awayClubId: away.id,
+            homeGoals: null,
+            awayGoals: null,
+            weather: null,
+            status: "scheduled",
+          },
+          {
+            id: "fx-o",
+            leagueId: league.id,
+            seasonId: "s1",
+            round: 1,
+            stage: "regular",
+            matchDate: "2026-02-01",
+            homeClubId: otherH.id,
+            awayClubId: otherA.id,
+            homeGoals: null,
+            awayGoals: null,
+            weather: null,
+            status: "scheduled",
+          },
+        ],
+        matchLogs: [],
+        awards: [],
+        news: [],
+      },
+    };
+
+    const signatures = new Set<string>();
+    const seeds = [11111, 22222, 33333, 44444, 55555, 66666];
+    for (const s of seeds) {
+      const res = prepareLiveMatch(save, s);
+      expect(res.kind).toBe("ready");
+      if (res.kind !== "ready") continue;
+      signatures.add(
+        JSON.stringify({
+          h: res.session.finalHomeGoals,
+          a: res.session.finalAwayGoals,
+          ev: res.session.events.map((e) => `${e.minute}:${e.type}:${e.playerId}`),
+          round: res.session.roundSummary.map((r) => `${r.homeGoals}-${r.awayGoals}`),
+        }),
+      );
+    }
+
+    // Different runtime seeds produce varied dynamic matchdays
+    expect(signatures.size).toBeGreaterThan(2);
+
+    // Same runtime seed stays deterministic for unit/replay consistency
+    const repA = prepareLiveMatch(save, 777777);
+    const repB = prepareLiveMatch(save, 777777);
+    expect(repA.kind).toBe("ready");
+    expect(repB.kind).toBe("ready");
+    if (repA.kind === "ready" && repB.kind === "ready") {
+      expect(repA.session.finalHomeGoals).toBe(repB.session.finalHomeGoals);
+      expect(repA.session.finalAwayGoals).toBe(repB.session.finalAwayGoals);
+      expect(repA.session.events).toEqual(repB.session.events);
     }
   });
 });

@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { Player } from "@/domain/entities/player";
@@ -13,7 +14,7 @@ const bodySchema = z.object({
   clubName: z.string().min(1).max(120),
   opponentName: z.string().min(1).max(120),
   minute: z.number().int().min(1).max(120),
-  seed: z.number().int(),
+  seed: z.number().int().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -24,13 +25,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Dados da cobrança inválidos." }, { status: 400 });
     }
 
+    const liveSeed = (((parsed.data.seed ?? 0) ^ randomInt(1, 0x7fffffff)) >>> 0) || 1;
     const result = resolvePenaltyKick({
       kicker: parsed.data.kicker as unknown as Player,
       goalkeeper: parsed.data.goalkeeper as unknown as Player | null,
       clubName: parsed.data.clubName,
       opponentName: parsed.data.opponentName,
       minute: parsed.data.minute,
-      seed: parsed.data.seed,
+      seed: liveSeed,
     });
     return NextResponse.json(result);
   } catch (err) {

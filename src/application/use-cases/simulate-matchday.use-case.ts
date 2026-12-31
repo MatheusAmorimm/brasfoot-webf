@@ -39,8 +39,13 @@ export interface SimulateMatchdayResult {
 export function simulateMatchday(
   gameSave: GameSave,
   upToDate: string,
+  runtimeSeed?: number,
 ): SimulateMatchdayResult {
-  const rng = createSeededRng(gameSave.rngState);
+  const initialSeed =
+    runtimeSeed !== undefined
+      ? ((gameSave.rngState ^ (runtimeSeed >>> 0)) >>> 0) || 1
+      : gameSave.rngState;
+  const rng = createSeededRng(initialSeed);
   const { world } = gameSave;
   const prevMonth = parseIsoDate(gameSave.currentDate).month;
   const nextMonth = parseIsoDate(upToDate).month;

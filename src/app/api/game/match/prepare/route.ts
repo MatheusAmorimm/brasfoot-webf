@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prepareLiveMatch } from "@/application/use-cases/prepare-live-match.use-case";
@@ -20,7 +21,8 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
     }
-    const result = prepareLiveMatch(parsed.data.save as unknown as GameSave);
+    const runtimeSeed = randomInt(1, 0x7fffffff);
+    const result = prepareLiveMatch(parsed.data.save as unknown as GameSave, runtimeSeed);
     return jsonGzipResponse(result);
   } catch (err) {
     console.error("[api/game/match/prepare]", err);
