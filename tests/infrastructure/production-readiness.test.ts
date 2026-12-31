@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import zlib from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -97,12 +98,16 @@ describe("getRefAssetUrl", () => {
 });
 
 describe("ensureCatalogLoaded", () => {
+  const hasLocalCatalog =
+    fs.existsSync(path.join(process.cwd(), "data", "generated", "catalog.json")) ||
+    fs.existsSync(path.join(process.cwd(), "data", "generated", "catalog.json.gz"));
+
   afterEach(() => {
     resetCatalogCache();
     vi.restoreAllMocks();
   });
 
-  it("loads catalog cleanly from local generated files when present", async () => {
+  it.skipIf(!hasLocalCatalog)("loads catalog cleanly from local generated files when present", async () => {
     resetCatalogCache();
     const catalog = await ensureCatalogLoaded();
     expect(catalog.clubs.length).toBeGreaterThan(0);
