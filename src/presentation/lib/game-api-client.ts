@@ -3,9 +3,11 @@ import type {
   GameCommandResponseDto,
   GameDerivedViewDto,
   LiveMatchSessionDto,
+  LivePenaltyDecisionDto,
+  ResolveLivePenaltyResponseDto,
 } from "@/application/dtos/game-view.dto";
 import type { Achievement } from "@/domain/entities/award";
-import type { PlayerAttributes } from "@/domain/entities/player";
+import type { Player, PlayerAttributes } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import type { Position, TacticalFormation, TacticalMentality } from "@/domain/types/enums";
 
@@ -145,6 +147,25 @@ export async function prepareLiveMatchApi(
   return parseApiJson<PrepareMatchResponseDto>(res);
 }
 
+export async function resolveLivePenaltyApi(params: {
+  readonly kicker: Player;
+  readonly goalkeeper: Player | null;
+  readonly clubName: string;
+  readonly opponentName: string;
+  readonly minute: number;
+  readonly seed: number;
+}): Promise<ResolveLivePenaltyResponseDto> {
+  const res = await fetch("/api/game/match/penalty", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    throw new Error("Não foi possível resolver a cobrança de pênalti.");
+  }
+  return (await res.json()) as ResolveLivePenaltyResponseDto;
+}
+
 export async function commitLiveMatchApi(
   liveMatch: LiveMatchSessionDto,
   overrideMentality: TacticalMentality | undefined,
@@ -157,12 +178,14 @@ export async function commitLiveMatchApi(
     | undefined,
   unlockedEntries: ReadonlyArray<readonly [string, string]>,
   overrideFormation?: TacticalFormation,
+  livePenalties?: readonly LivePenaltyDecisionDto[],
 ): Promise<CommitMatchResponseDto> {
   const res = await postJsonCompressed("/api/game/match/commit", {
     liveMatch,
     overrideMentality,
     overrideFormation,
     liveSubs,
+    livePenalties,
     unlockedEntries,
   });
   if (!res.ok) {

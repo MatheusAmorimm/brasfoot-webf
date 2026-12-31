@@ -5,6 +5,8 @@ export interface ClubTactics {
   readonly mentality: TacticalMentality;
   readonly starterIds: readonly string[];
   readonly captainId: string | null;
+  readonly freeKickTakerId?: string | null;
+  readonly cornerTakerId?: string | null;
   readonly slotOrdered?: boolean;
 }
 

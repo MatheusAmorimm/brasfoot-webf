@@ -98,7 +98,27 @@ export function calculateTeamChemistry(
   const nationalityBonus = (maxNatCount / starters.length) * 18;
   const leaderBonus = hasLeader ? 6 : 0;
 
-  return clamp(Math.round(48 + avgFitBonus + tenureBonus + nationalityBonus + leaderBonus), 0, 100);
+  let captainBonus = 0;
+  if (club.tactics.captainId) {
+    const captain = starters.find((p) => p.id === club.tactics.captainId);
+    if (captain) {
+      if (
+        captain.playStyles.includes("leader") ||
+        captain.age >= 27 ||
+        captain.seasonsAtClub >= 2
+      ) {
+        captainBonus = 3;
+      } else {
+        captainBonus = 1;
+      }
+    }
+  }
+
+  return clamp(
+    Math.round(48 + avgFitBonus + tenureBonus + nationalityBonus + leaderBonus + captainBonus),
+    0,
+    100,
+  );
 }
 
 export function selectBestStarters(

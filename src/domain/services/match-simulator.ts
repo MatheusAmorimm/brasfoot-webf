@@ -10,6 +10,7 @@ import {
   calculateTeamChemistry,
   selectBestStarters,
 } from "@/domain/services/chemistry-calculator";
+import { resolveEffectiveRoles } from "@/domain/services/lineup-service";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
 import { isKnockoutStage, resolvePenaltyShootout } from "@/domain/services/knockout-engine";
 import { addDays, clamp, createSeededRng, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
@@ -134,6 +135,22 @@ function pickAssister(starters: readonly Player[], scorerId: string | null, rng:
   return rng.pick(weighted);
 }
 
+function computeSetPieceBonus(club: Club, starters: readonly Player[]): number {
+  const roles = resolveEffectiveRoles(club, starters);
+  let bonus = 0;
+  const fk = starters.find((p) => p.id === roles.freeKickTakerId);
+  if (fk && fk.attributes.kind === "outfield") {
+    if (fk.playStyles.includes("dead_ball")) bonus += 0.25;
+    else if (fk.attributes.shooting >= 76 || fk.attributes.passing >= 76) bonus += 0.1;
+  }
+  const ck = starters.find((p) => p.id === roles.cornerTakerId);
+  if (ck && ck.attributes.kind === "outfield") {
+    if (ck.playStyles.includes("dead_ball") || ck.playStyles.includes("playmaker")) bonus += 0.2;
+    else if (ck.attributes.passing >= 76) bonus += 0.08;
+  }
+  return bonus;
+}
+
 export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutput {
   const { fixture, homeClub, awayClub, homeSquad, awaySquad, climateZone, hemisphere, rng } = input;
   const { month } = parseIsoDate(fixture.matchDate);
@@ -144,8 +161,12 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const homeChem = calculateTeamChemistry(homeClub, homeStarters);
   const awayChem = calculateTeamChemistry(awayClub, awayStarters);
 
-  const homePower = computeAttackRating(homeStarters, homeChem, homeClub.pitchCondition);
-  const awayPower = computeAttackRating(awayStarters, awayChem, homeClub.pitchCondition);
+  const homePower =
+    computeAttackRating(homeStarters, homeChem, homeClub.pitchCondition) +
+    computeSetPieceBonus(homeClub, homeStarters);
+  const awayPower =
+    computeAttackRating(awayStarters, awayChem, homeClub.pitchCondition) +
+    computeSetPieceBonus(awayClub, awayStarters);
   const homeDefBonus = computeDefenseBonus(homeStarters);
   const awayDefBonus = computeDefenseBonus(awayStarters);
 
@@ -190,17 +211,56 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const redsByPlayer = new Map<string, number>();
   const bestGoalByPlayer = new Map<string, number>();
 
+  const setPieceRng = createSeededRng((rng.state ^ 0x27d4eb2d) >>> 0);
+
+  const pickAerialTarget = (starters: readonly Player[], excludeId: string | null): Player | null => {
+    const candidates = starters.filter((p) => p.id !== excludeId && p.primaryPosition !== "GOL");
+    if (candidates.length === 0) return pickScorer(starters, setPieceRng);
+    const weighted: Player[] = [];
+    for (const p of candidates) {
+      let weight = p.primaryPosition === "ATA" || p.primaryPosition === "ZAG" ? 4 : p.primaryPosition === "SA" ? 3 : 1;
+      if (p.playStyles.includes("aerial_threat")) weight += 4;
+      for (let i = 0; i < weight; i++) weighted.push(p);
+    }
+    return setPieceRng.pick(weighted);
+  };
+
   const registerGoals = (count: number, club: Club, starters: readonly Player[]): void => {
+    const roles = resolveEffectiveRoles(club, starters);
+    const fkTaker = starters.find((p) => p.id === roles.freeKickTakerId) ?? null;
+    const ckTaker = starters.find((p) => p.id === roles.cornerTakerId) ?? null;
+
     for (let i = 0; i < count; i++) {
       const minute = rng.int(1, 90);
-      const scorer = pickScorer(starters, rng);
-      const assister = pickAssister(starters, scorer?.id ?? null, rng);
+      let scorer = pickScorer(starters, rng);
+      let assister = pickAssister(starters, scorer?.id ?? null, rng);
+      const setPieceRoll = setPieceRng.next();
+      const isFreeKickGoal = Boolean(fkTaker && setPieceRoll < 0.15);
+      const isCornerGoal = Boolean(ckTaker && !isFreeKickGoal && setPieceRoll < 0.29);
+
+      if (isFreeKickGoal && fkTaker) {
+        scorer = fkTaker;
+        assister = null;
+      } else if (isCornerGoal && ckTaker) {
+        scorer = pickAerialTarget(starters, ckTaker.id) ?? scorer;
+        assister = scorer && scorer.id !== ckTaker.id ? ckTaker : null;
+      }
+
       const stylePuskasBonus =
         scorer && (scorer.playStyles.includes("finesse_shot") || scorer.playStyles.includes("dead_ball"))
           ? 0.9
           : 0;
+      const freeKickBonus = isFreeKickGoal ? 1.1 : 0;
       const puskasScore = clamp(
-        Number((4 + rng.next() * 5.2 + weather.modifiers.longShotBonus * 4 + stylePuskasBonus).toFixed(2)),
+        Number(
+          (
+            4 +
+            rng.next() * 5.2 +
+            weather.modifiers.longShotBonus * 4 +
+            stylePuskasBonus +
+            freeKickBonus
+          ).toFixed(2),
+        ),
         1,
         10,
       );
@@ -212,15 +272,22 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
       if (assister) {
         assistsByPlayer.set(assister.id, (assistsByPlayer.get(assister.id) ?? 0) + 1);
       }
+
+      const description = isFreeKickGoal
+        ? `GOLAÇO DE FALTA do ${club.name}! ${scorer?.name ?? "Batedor"} acerta uma linda cobrança!`
+        : isCornerGoal && assister
+          ? `GOL DE ESCANTEIO do ${club.name}! ${assister.name} cobra na área e ${scorer?.name ?? "Atacante"} testa para o fundo da rede!`
+          : assister
+            ? `GOL do ${club.name}! ${scorer?.name ?? "Atacante"} marca com assistência de ${assister.name}.`
+            : `GOL do ${club.name}! ${scorer?.name ?? "Atacante"} balança as redes!`;
+
       events.push({
         minute,
         type: "goal",
         clubId: club.id,
         playerId: scorer?.id ?? null,
         secondaryPlayerId: assister?.id ?? null,
-        description: assister
-          ? `GOL do ${club.name}! ${scorer?.name ?? "Atacante"} marca com assistência de ${assister.name}.`
-          : `GOL do ${club.name}! ${scorer?.name ?? "Atacante"} balança as redes!`,
+        description,
         puskasScore,
       });
     }
@@ -440,10 +507,77 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
     });
   }
 
+  // 5. Normal referee penalties (via derived PRNG) for teams without a VAR penalty
+  const penRng = createSeededRng((rng.state ^ 0x85ebca6b) >>> 0);
+  const registerStandardPenalties = (
+    club: Club,
+    opp: Club,
+    starters: readonly Player[],
+  ): void => {
+    const alreadyHasVarPenalty = events.some(
+      (e) => e.type === "var_penalty_awarded" && e.clubId === club.id,
+    );
+    if (alreadyHasVarPenalty) return;
+
+    const candidateGoalIdx = events.findIndex(
+      (e) =>
+        e.type === "goal" &&
+        e.clubId === club.id &&
+        !e.varDecision &&
+        e.minute >= 5,
+    );
+    if (candidateGoalIdx !== -1 && penRng.chance(0.22)) {
+      const g = events[candidateGoalIdx]!;
+      const awardMin = Math.max(2, g.minute - 1);
+      events[candidateGoalIdx] = {
+        ...g,
+        secondaryPlayerId: null,
+        description: `GOL DE PÊNALTI! Cobrança convertida para o ${club.name}!`,
+      };
+      events.push({
+        minute: awardMin,
+        type: "penalty_awarded",
+        clubId: club.id,
+        playerId: g.playerId,
+        secondaryPlayerId: null,
+        description: `PÊNALTI MARCADO para o ${club.name}! Falta dentro da área do ${opp.name}!`,
+      });
+    } else if (penRng.chance(0.1)) {
+      const shooter = pickScorer(starters, penRng);
+      const awardMin = penRng.int(12, 82);
+      events.push({
+        minute: awardMin,
+        type: "penalty_awarded",
+        clubId: club.id,
+        playerId: shooter?.id ?? null,
+        secondaryPlayerId: null,
+        description: `PÊNALTI MARCADO para o ${club.name}! O árbitro aponta a marca da cal!`,
+      });
+      events.push({
+        minute: Math.min(89, awardMin + 1),
+        type: "penalty_saved",
+        clubId: opp.id,
+        playerId: shooter?.id ?? null,
+        secondaryPlayerId: null,
+        description: `DEFENDEU! Goleiro do ${opp.name} pega a cobrança de pênalti!`,
+      });
+    }
+  };
+
+  registerStandardPenalties(homeClub, awayClub, homeStarters);
+  registerStandardPenalties(awayClub, homeClub, awayStarters);
+
   const eventOrder = (type: MatchEvent["type"]): number => {
     if (type === "weather_note") return 0;
     if (type === "var_review") return 1;
-    if (type === "var_goal_disallowed" || type === "var_penalty_awarded" || type === "var_foul_card") return 2;
+    if (
+      type === "var_goal_disallowed" ||
+      type === "var_penalty_awarded" ||
+      type === "var_foul_card" ||
+      type === "penalty_awarded"
+    ) {
+      return 2;
+    }
     return 3;
   };
   events.sort((a, b) => a.minute - b.minute || eventOrder(a.type) - eventOrder(b.type));

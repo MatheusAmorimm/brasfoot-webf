@@ -144,6 +144,28 @@ export function executeGameCommand(
       );
     }
 
+    case "update_roles": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const clubs = save.world.clubs.map((c) =>
+        c.id === userClubId
+          ? {
+              ...c,
+              tactics: {
+                ...c.tactics,
+                captainId: command.captainId,
+                freeKickTakerId: command.freeKickTakerId,
+                cornerTakerId: command.cornerTakerId,
+              },
+            }
+          : c,
+      );
+      return finalizeResult(
+        { ...save, world: { ...save.world, clubs } },
+        unlockedAchievementsMap,
+        "Funções em campo atualizadas!",
+      );
+    }
+
     case "auto_pick_lineup": {
       if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
       const userClub = save.world.clubs.find((c) => c.id === userClubId);

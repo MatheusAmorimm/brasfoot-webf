@@ -29,12 +29,19 @@ export interface SquadSectorRatings {
   readonly defense: number;
 }
 
+export interface SetPieceRoles {
+  readonly captainId: string | null;
+  readonly freeKickTakerId: string | null;
+  readonly cornerTakerId: string | null;
+}
+
 export interface ResolvedSquadLineup {
   readonly formation: TacticalFormation;
   readonly slots: readonly ResolvedPitchSlot[];
   readonly orderedStarterIds: readonly string[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
   readonly ratings: SquadSectorRatings;
+  readonly roles: SetPieceRoles;
 }
 
 function getPositionSector(pos: Position): PitchSector {
@@ -322,6 +329,80 @@ function computeSectorRatings(slots: readonly ResolvedPitchSlot[], playerById: R
   };
 }
 
+export function resolveEffectiveRoles(
+  club: Club,
+  starters: readonly Player[],
+): SetPieceRoles {
+  if (starters.length === 0) {
+    return { captainId: null, freeKickTakerId: null, cornerTakerId: null };
+  }
+
+  const starterById = new Map(starters.map((p) => [p.id, p]));
+  const outfield = starters.filter((p) => p.primaryPosition !== "GOL");
+  const outfieldPool = outfield.length > 0 ? outfield : starters;
+
+  const pickCaptain = (): string | null => {
+    if (club.tactics.captainId && starterById.has(club.tactics.captainId)) {
+      return club.tactics.captainId;
+    }
+    const sorted = [...starters].sort((a, b) => {
+      const aLead = a.playStyles.includes("leader") ? 1 : 0;
+      const bLead = b.playStyles.includes("leader") ? 1 : 0;
+      if (aLead !== bLead) return bLead - aLead;
+      const aScore = a.overall + a.age * 0.6 + Math.min(a.seasonsAtClub, 5) * 2;
+      const bScore = b.overall + b.age * 0.6 + Math.min(b.seasonsAtClub, 5) * 2;
+      return bScore - aScore;
+    });
+    return sorted[0]?.id ?? null;
+  };
+
+  const pickFreeKickTaker = (): string | null => {
+    if (club.tactics.freeKickTakerId && starterById.has(club.tactics.freeKickTakerId)) {
+      return club.tactics.freeKickTakerId;
+    }
+    const sorted = [...outfieldPool].sort((a, b) => {
+      const score = (p: Player) => {
+        const shooting = p.attributes.kind === "outfield" ? p.attributes.shooting : 20;
+        const passing = p.attributes.kind === "outfield" ? p.attributes.passing : 20;
+        return (
+          shooting * 0.55 +
+          passing * 0.45 +
+          (p.playStyles.includes("dead_ball") ? 18 : 0) +
+          (p.playStyles.includes("finesse_shot") ? 8 : 0)
+        );
+      };
+      return score(b) - score(a);
+    });
+    return sorted[0]?.id ?? null;
+  };
+
+  const pickCornerTaker = (): string | null => {
+    if (club.tactics.cornerTakerId && starterById.has(club.tactics.cornerTakerId)) {
+      return club.tactics.cornerTakerId;
+    }
+    const sorted = [...outfieldPool].sort((a, b) => {
+      const score = (p: Player) => {
+        const passing = p.attributes.kind === "outfield" ? p.attributes.passing : 20;
+        const dribbling = p.attributes.kind === "outfield" ? p.attributes.dribbling : 20;
+        return (
+          passing * 0.72 +
+          dribbling * 0.28 +
+          (p.playStyles.includes("dead_ball") ? 16 : 0) +
+          (p.playStyles.includes("playmaker") ? 10 : 0)
+        );
+      };
+      return score(b) - score(a);
+    });
+    return sorted[0]?.id ?? null;
+  };
+
+  return {
+    captainId: pickCaptain(),
+    freeKickTakerId: pickFreeKickTaker(),
+    cornerTakerId: pickCornerTaker(),
+  };
+}
+
 export function resolveSquadLineup(
   club: Club,
   squad: readonly Player[],
@@ -387,6 +468,7 @@ export function resolveSquadLineup(
     orderedStarterIds: orderedPlayers.map((p) => p.id),
     shirtNumbersByPlayerId,
     ratings: computeSectorRatings(slots, playerById),
+    roles: resolveEffectiveRoles(club, orderedPlayers),
   };
 }
 

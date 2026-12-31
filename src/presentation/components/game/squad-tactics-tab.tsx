@@ -3,10 +3,13 @@
 import { useMemo, useState } from "react";
 import {
   ArrowLeftRight,
+  Flag,
   LayoutGrid,
   List,
   Pencil,
+  Shield,
   Sparkles,
+  Target,
   UserPlus,
 } from "lucide-react";
 import type { SquadPitchSlotDto } from "@/application/dtos/game-view.dto";
@@ -18,6 +21,7 @@ import { PlayerEditorModal } from "@/presentation/components/game/player-editor-
 import { ClubJerseyGraphic } from "@/presentation/components/game/player-jersey-token";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { SquadPitchBoard } from "@/presentation/components/game/squad-pitch-board";
+import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import {
   formatDatePtBr,
   formatMoney,
@@ -176,6 +180,52 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   });
 
   const benchCount = squad.filter((p) => !starterSet.has(p.id)).length;
+  const starterPlayers = orderedStarterIds
+    .map((id) => playerById.get(id))
+    .filter((p): p is Player => p !== undefined);
+  const effectiveRoles = lineup?.roles ?? {
+    captainId: userClub.tactics.captainId,
+    freeKickTakerId: userClub.tactics.freeKickTakerId ?? null,
+    cornerTakerId: userClub.tactics.cornerTakerId ?? null,
+  };
+
+  const buildRoleHint = (p: Player, role: "captain" | "fk" | "ck"): string => {
+    const num = shirtNumbers[p.id] ?? "-";
+    if (role === "captain") {
+      const tag = p.playStyles.includes("leader") ? " · Líder" : "";
+      return `#${num} ${p.primaryPosition} · ${p.name}${tag}`;
+    }
+    if (role === "fk") {
+      const fin = p.attributes.kind === "outfield" ? p.attributes.shooting : 20;
+      const tag = p.playStyles.includes("dead_ball") ? " · Bola Parada" : "";
+      return `#${num} ${p.primaryPosition} · ${p.name} (FIN ${fin}${tag})`;
+    }
+    const pas = p.attributes.kind === "outfield" ? p.attributes.passing : 20;
+    const tag =
+      p.playStyles.includes("dead_ball")
+        ? " · Bola Parada"
+        : p.playStyles.includes("playmaker")
+          ? " · Armador"
+          : "";
+    return `#${num} ${p.primaryPosition} · ${p.name} (PAS ${pas}${tag})`;
+  };
+
+  const updateRoles = (next: {
+    captainId?: string | null;
+    freeKickTakerId?: string | null;
+    cornerTakerId?: string | null;
+  }) => {
+    void dispatchCommand({
+      type: "update_roles",
+      captainId: next.captainId !== undefined ? next.captainId : effectiveRoles.captainId,
+      freeKickTakerId:
+        next.freeKickTakerId !== undefined
+          ? next.freeKickTakerId
+          : effectiveRoles.freeKickTakerId,
+      cornerTakerId:
+        next.cornerTakerId !== undefined ? next.cornerTakerId : effectiveRoles.cornerTakerId,
+    });
+  };
 
   return (
     <div className="space-y-4">
@@ -295,6 +345,72 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
           </div>
         </div>
       </div>
+
+      {/* Set-Piece Roles Bar (Captain, Free-Kick, Corner + Live Penalty note) */}
+      {starterPlayers.length > 0 && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] font-black uppercase tracking-wider text-[var(--text-secondary)]">
+              Funções em Campo
+            </p>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+              <Target className="h-3 w-3" />
+              Pênaltis: escolhido ao vivo na hora da cobrança durante a partida!
+            </span>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="space-y-1">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
+                <Shield className="h-3.5 w-3.5" />
+                Capitão (C)
+              </label>
+              <CustomSelect
+                value={effectiveRoles.captainId ?? ""}
+                onChange={(v) => updateRoles({ captainId: v || null })}
+                options={starterPlayers.map((p) => ({
+                  value: p.id,
+                  label: buildRoleHint(p, "captain"),
+                }))}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-300">
+                <Target className="h-3.5 w-3.5" />
+                Batedor de Falta (F)
+              </label>
+              <CustomSelect
+                value={effectiveRoles.freeKickTakerId ?? ""}
+                onChange={(v) => updateRoles({ freeKickTakerId: v || null })}
+                options={starterPlayers
+                  .filter((p) => p.primaryPosition !== "GOL")
+                  .map((p) => ({
+                    value: p.id,
+                    label: buildRoleHint(p, "fk"),
+                  }))}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300">
+                <Flag className="h-3.5 w-3.5" />
+                Batedor de Escanteio (E)
+              </label>
+              <CustomSelect
+                value={effectiveRoles.cornerTakerId ?? ""}
+                onChange={(v) => updateRoles({ cornerTakerId: v || null })}
+                options={starterPlayers
+                  .filter((p) => p.primaryPosition !== "GOL")
+                  .map((p) => ({
+                    value: p.id,
+                    label: buildRoleHint(p, "ck"),
+                  }))}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main View: FIFA/PES Pitch + Interactive Bench OR Detailed Table */}
       {viewMode === "pitch" && lineup ? (

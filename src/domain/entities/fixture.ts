@@ -31,6 +31,7 @@ export type MatchEventType =
   | "injury"
   | "substitution"
   | "big_chance"
+  | "penalty_awarded"
   | "penalty_saved"
   | "penalty_shootout"
   | "weather_note";

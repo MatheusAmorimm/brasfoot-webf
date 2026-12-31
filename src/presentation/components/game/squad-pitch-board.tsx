@@ -254,7 +254,9 @@ export function SquadPitchBoard({
                 currentDate={currentDate}
                 isSelected={selectedSlotIndex === slot.index}
                 isDropTarget={dragTargetSlot === slot.index}
-                isCaptain={Boolean(player && club.tactics.captainId === player.id)}
+                isCaptain={Boolean(player && lineup.roles.captainId === player.id)}
+                isFreeKickTaker={Boolean(player && lineup.roles.freeKickTakerId === player.id)}
+                isCornerTaker={Boolean(player && lineup.roles.cornerTakerId === player.id)}
                 hasActiveSelection={hasActiveSelection}
                 onClick={() => onSlotClick(slot)}
                 onDoubleClick={() => {
@@ -282,19 +284,35 @@ export function SquadPitchBoard({
         })}
 
         {/* Legend Pill */}
-        <div className="pointer-events-none absolute bottom-2 left-2.5 flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/75 px-2.5 py-1 text-[9px] font-semibold text-white/85 backdrop-blur-sm">
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            Natural
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-amber-400" />
-            Adaptado
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-rose-500" />
-            Improvisado
-          </span>
+        <div className="pointer-events-none absolute bottom-2 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-2 text-[9px] font-semibold text-white/85">
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/75 px-2.5 py-1 backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Natural
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-amber-400" />
+              Adaptado
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+              Improvisado
+            </span>
+          </div>
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-slate-950/75 px-2.5 py-1 backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1">
+              <span className="flex h-3 w-3 items-center justify-center rounded-full bg-amber-400 text-[7px] font-black text-slate-950">C</span>
+              Capitão
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="flex h-3 w-3 items-center justify-center rounded-full bg-sky-400 text-[7px] font-black text-slate-950">F</span>
+              Falta
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="flex h-3 w-3 items-center justify-center rounded-full bg-emerald-400 text-[7px] font-black text-slate-950">E</span>
+              Escanteio
+            </span>
+          </div>
         </div>
       </div>
 

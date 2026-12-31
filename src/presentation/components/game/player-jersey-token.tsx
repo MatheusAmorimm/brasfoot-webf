@@ -140,6 +140,8 @@ interface PlayerJerseyTokenProps {
   readonly isSelected: boolean;
   readonly isDropTarget: boolean;
   readonly isCaptain: boolean;
+  readonly isFreeKickTaker?: boolean;
+  readonly isCornerTaker?: boolean;
   readonly hasActiveSelection: boolean;
   readonly onClick: () => void;
   readonly onDoubleClick: () => void;
@@ -158,6 +160,8 @@ export function PlayerJerseyToken({
   isSelected,
   isDropTarget,
   isCaptain,
+  isFreeKickTaker = false,
+  isCornerTaker = false,
   hasActiveSelection,
   onClick,
   onDoubleClick,
@@ -246,6 +250,26 @@ export function PlayerJerseyToken({
             title="Capitão"
           >
             C
+          </span>
+        )}
+        {(isFreeKickTaker || isCornerTaker) && (
+          <span className="pointer-events-none absolute -top-1 left-2.5 flex items-center gap-0.5">
+            {isFreeKickTaker && (
+              <span
+                className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-950 bg-sky-400 text-[8px] font-black text-slate-950 shadow"
+                title="Batedor de falta"
+              >
+                F
+              </span>
+            )}
+            {isCornerTaker && (
+              <span
+                className="flex h-3.5 w-3.5 items-center justify-center rounded-full border border-slate-950 bg-emerald-400 text-[8px] font-black text-slate-950 shadow"
+                title="Batedor de escanteio"
+              >
+                E
+              </span>
+            )}
           </span>
         )}
       </div>

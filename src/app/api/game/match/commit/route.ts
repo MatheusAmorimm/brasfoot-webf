@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import type { LiveMatchSessionDto } from "@/application/dtos/game-view.dto";
+import type {
+  LiveMatchSessionDto,
+  LivePenaltyDecisionDto,
+} from "@/application/dtos/game-view.dto";
 import { commitLiveMatch } from "@/application/use-cases/commit-live-match.use-case";
 
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
@@ -25,6 +28,22 @@ const bodySchema = z.object({
     )
     .max(5)
     .optional(),
+  livePenalties: z
+    .array(
+      z.object({
+        penaltyMinute: z.number().int().min(1).max(120),
+        kickerId: z.string().min(1),
+        kickerName: z.string().min(1),
+        scored: z.boolean(),
+        outcome: z.enum(["goal", "saved", "missed"]),
+        originallyScored: z.boolean(),
+        originalOutcomeMinute: z.number().int().min(1).max(120),
+        originalScorerId: z.string().nullable(),
+        description: z.string().min(1),
+      }),
+    )
+    .max(10)
+    .optional(),
   unlockedEntries: z.array(z.tuple([z.string(), z.string()])).default([]),
 });
 
@@ -41,6 +60,7 @@ export async function POST(req: NextRequest) {
       parsed.data.liveSubs,
       new Map(parsed.data.unlockedEntries),
       parsed.data.overrideFormation,
+      parsed.data.livePenalties as readonly LivePenaltyDecisionDto[] | undefined,
     );
     return jsonGzipResponse(result);
   } catch (err) {

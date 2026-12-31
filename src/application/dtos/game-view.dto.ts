@@ -46,12 +46,38 @@ export interface SquadRatingsDto {
   readonly defense: number;
 }
 
+export interface SquadRolesDto {
+  readonly captainId: string | null;
+  readonly freeKickTakerId: string | null;
+  readonly cornerTakerId: string | null;
+}
+
 export interface SquadLineupViewDto {
   readonly formation: TacticalFormation;
   readonly slots: readonly SquadPitchSlotDto[];
   readonly orderedStarterIds: readonly string[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
   readonly ratings: SquadRatingsDto;
+  readonly roles: SquadRolesDto;
+}
+
+export interface LivePenaltyDecisionDto {
+  readonly penaltyMinute: number;
+  readonly kickerId: string;
+  readonly kickerName: string;
+  readonly scored: boolean;
+  readonly outcome: "goal" | "saved" | "missed";
+  readonly originallyScored: boolean;
+  readonly originalOutcomeMinute: number;
+  readonly originalScorerId: string | null;
+  readonly description: string;
+}
+
+export interface ResolveLivePenaltyResponseDto {
+  readonly scored: boolean;
+  readonly outcome: "goal" | "saved" | "missed";
+  readonly conversionChance: number;
+  readonly description: string;
 }
 
 export interface ScoutedPlayerView {
@@ -157,6 +183,12 @@ export type GameCommand =
       readonly formation: TacticalFormation;
       readonly mentality: TacticalMentality;
       readonly starterIds: readonly string[];
+    }
+  | {
+      readonly type: "update_roles";
+      readonly captainId: string | null;
+      readonly freeKickTakerId: string | null;
+      readonly cornerTakerId: string | null;
     }
   | {
       readonly type: "auto_pick_lineup";

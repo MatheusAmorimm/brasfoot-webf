@@ -5,6 +5,7 @@ import type {
   GameCommand,
   GameDerivedViewDto,
   LiveMatchSessionDto,
+  LivePenaltyDecisionDto,
 } from "@/application/dtos/game-view.dto";
 import {
   extractSaveSummary,
@@ -278,6 +279,7 @@ interface GameStoreState {
       readonly minute: number;
     }>,
     overrideFormation?: TacticalFormation,
+    livePenalties?: readonly LivePenaltyDecisionDto[],
   ) => Promise<void>;
 
   addOverride: (override: TransferOverride) => Promise<void>;
@@ -783,7 +785,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   closeLiveMatchWithoutCommit: () => set({ liveMatch: null }),
 
-  commitLiveMatchday: async (overrideMentality, liveSubs, overrideFormation) => {
+  commitLiveMatchday: async (
+    overrideMentality,
+    liveSubs,
+    overrideFormation,
+    livePenalties,
+  ) => {
     const { liveMatch, unlockedAchievements, authUser } = get();
     if (!liveMatch) return;
     try {
@@ -793,12 +800,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         liveSubs,
         toUnlockedEntries(unlockedAchievements),
         overrideFormation,
+        livePenalties,
       );
       await saveActiveSave(authUser, res.save);
       const saves = await listActiveSaveSummaries(authUser);
       if (res.newlyUnlocked.length > 0) {
         persistUnlockedAchievements(authUser, res.unlockedAchievements);
       }
+      const committedFixture = res.save.world.fixtures.find(
+        (f) => f.id === liveMatch.fixture.id,
+      );
+      const finalHome = committedFixture?.homeGoals ?? liveMatch.finalHomeGoals;
+      const finalAway = committedFixture?.awayGoals ?? liveMatch.finalAwayGoals;
       set({
         activeSave: res.save,
         gameView: res.view,
@@ -808,7 +821,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         toast:
           res.newlyUnlocked.length > 0
             ? `Conquista desbloqueada: ${res.newlyUnlocked[0]?.title}!`
-            : `Rodada concluída (${liveMatch.homeClub.name} ${liveMatch.finalHomeGoals} x ${liveMatch.finalAwayGoals} ${liveMatch.awayClub.name}).`,
+            : `Rodada concluída (${liveMatch.homeClub.name} ${finalHome} x ${finalAway} ${liveMatch.awayClub.name}).`,
       });
     } catch {
       set({ error: GENERIC_APP_ERROR });

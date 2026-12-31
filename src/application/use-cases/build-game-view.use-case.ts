@@ -72,6 +72,7 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
       orderedStarterIds: resolved.orderedStarterIds,
       shirtNumbersByPlayerId: resolved.shirtNumbersByPlayerId,
       ratings: resolved.ratings,
+      roles: resolved.roles,
     };
   }
 
