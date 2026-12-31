@@ -132,6 +132,15 @@ export function ClubJerseyGraphic({
   );
 }
 
+export interface LivePlayerPitchStatus {
+  readonly liveStamina: number;
+  readonly yellow: boolean;
+  readonly red: boolean;
+  readonly injured: boolean;
+  readonly goals: number;
+  readonly subInMinute?: number;
+}
+
 interface PlayerJerseyTokenProps {
   readonly club: Club;
   readonly slot: SquadPitchSlotDto;
@@ -143,6 +152,7 @@ interface PlayerJerseyTokenProps {
   readonly isFreeKickTaker?: boolean;
   readonly isCornerTaker?: boolean;
   readonly hasActiveSelection: boolean;
+  readonly liveStatus?: LivePlayerPitchStatus;
   readonly onClick: () => void;
   readonly onDoubleClick: () => void;
   readonly onDragStart: () => void;
@@ -163,6 +173,7 @@ export function PlayerJerseyToken({
   isFreeKickTaker = false,
   isCornerTaker = false,
   hasActiveSelection,
+  liveStatus,
   onClick,
   onDoubleClick,
   onDragStart,
@@ -173,16 +184,21 @@ export function PlayerJerseyToken({
 }: PlayerJerseyTokenProps) {
   const isGoalkeeper = slot.sector === "GK";
   const fitInfo = getFitDotClass(slot.fit);
-  const isInjured = Boolean(player?.injuredUntil && player.injuredUntil > currentDate);
+  const isInjured =
+    liveStatus?.injured ?? Boolean(player?.injuredUntil && player.injuredUntil > currentDate);
   const isSuspended = Boolean(player && player.suspendedMatches > 0);
-  const stamina = player?.stamina ?? 0;
+  const isSentOff = Boolean(liveStatus?.red);
+  const hasYellow = Boolean(liveStatus?.yellow);
+  const goalCount = liveStatus?.goals ?? 0;
+  const subInMinute = liveStatus?.subInMinute;
+  const stamina = liveStatus?.liveStamina ?? player?.stamina ?? 0;
   const staminaBarClass =
     stamina >= 68 ? "bg-emerald-400" : stamina >= 45 ? "bg-amber-400" : "bg-rose-400";
 
   return (
     <button
       type="button"
-      draggable={Boolean(player)}
+      draggable={Boolean(player) && !isSentOff}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onDragStart={onDragStart}
@@ -192,10 +208,12 @@ export function PlayerJerseyToken({
       onDragEnd={onDragEnd}
       title={
         player
-          ? `${player.name} (#${slot.shirtNumber}) · ${slot.roleLabel} · OVR ${player.overall} · ${fitInfo.label}\nClique para trocar ou arraste para outra posição. Duplo clique abre o perfil.`
+          ? `${player.name} (#${slot.shirtNumber}) · ${slot.roleLabel} · OVR ${player.overall} · Fôlego ${stamina}% · ${fitInfo.label}\nClique para trocar ou arraste para outra posição.`
           : `Vaga aberta (${slot.roleLabel})`
       }
       className={`group absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center rounded-xl px-1.5 py-1 transition-all duration-150 focus:outline-none ${
+        isSentOff ? "opacity-60" : ""
+      } ${
         isSelected
           ? "z-30 scale-110 ring-2 ring-amber-400 ring-offset-2 ring-offset-emerald-950/70"
           : isDropTarget
@@ -233,6 +251,32 @@ export function PlayerJerseyToken({
             className={`pointer-events-none absolute -left-0.5 top-0.5 h-2.5 w-2.5 rounded-full border border-slate-950 shadow ${fitInfo.color}`}
             title={fitInfo.label}
           />
+        )}
+
+        {/* Live Goals / Cards Badges */}
+        {goalCount > 0 && (
+          <span
+            className="pointer-events-none absolute -right-1 bottom-4 rounded-full border border-slate-950 bg-emerald-500 px-1 py-px text-[8px] font-black leading-none text-slate-950 shadow"
+            title={`${goalCount} gol(s)`}
+          >
+            ⚽{goalCount > 1 ? goalCount : ""}
+          </span>
+        )}
+        {(hasYellow || isSentOff) && (
+          <span
+            className={`pointer-events-none absolute -left-1 bottom-4 h-3.5 w-2.5 rounded-[2px] border border-slate-950 shadow ${
+              isSentOff ? "bg-rose-500" : "bg-amber-400"
+            }`}
+            title={isSentOff ? "Expulso" : "Cartão amarelo"}
+          />
+        )}
+        {subInMinute !== undefined && (
+          <span
+            className="pointer-events-none absolute -top-2.5 left-1/2 -translate-x-1/2 rounded bg-emerald-500 px-1 py-px font-mono text-[8px] font-black leading-none text-slate-950 shadow"
+            title={`Entrou aos ${subInMinute}'`}
+          >
+            ↑{subInMinute}&apos;
+          </span>
         )}
 
         {/* Status Icons (Injury / Suspension / Captain) */}
@@ -280,7 +324,11 @@ export function PlayerJerseyToken({
           <span className="shrink-0 font-mono text-[8px] font-black text-amber-300">
             {slot.roleLabel}
           </span>
-          <span className="truncate text-[10px] font-bold leading-tight text-white">
+          <span
+            className={`truncate text-[10px] font-bold leading-tight ${
+              isSentOff ? "text-rose-400 line-through" : "text-white"
+            }`}
+          >
             {player ? getShortPlayerName(player.name) : "Vazio"}
           </span>
         </div>

@@ -9,6 +9,10 @@ import { buildGameView } from "@/application/use-cases/build-game-view.use-case"
 import { simulateMatchday } from "@/application/use-cases/simulate-matchday.use-case";
 import type { GameSave } from "@/domain/entities/save";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
+import {
+  FORMATION_SLOTS,
+  resolveSquadLineup,
+} from "@/domain/services/lineup-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import { createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
 
@@ -153,6 +157,13 @@ export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
     };
   });
 
+  const isUserHome = homeClub.id === activeSave.userClubId;
+  const userClub = isUserHome ? homeClub : awayClub;
+  const userSquad = activeSave.world.players.filter(
+    (p) => p.clubId === userClub.id && !p.isYouth,
+  );
+  const resolvedUserLineup = resolveSquadLineup(userClub, userSquad);
+
   return {
     kind: "ready",
     session: {
@@ -175,9 +186,27 @@ export function prepareLiveMatch(activeSave: GameSave): PrepareLiveMatchResult {
       weather: playedFixture?.weather ?? fallbackSim?.weather ?? fallbackWeather,
       events: playedLog?.events ?? fallbackSim?.matchLog.events ?? [],
       competitionName: league.name,
-      isUserHome: homeClub.id === activeSave.userClubId,
+      isUserHome,
       simulatedRoundSave: simResult.save,
       roundSummary,
+      formationLayouts: FORMATION_SLOTS,
+      userLineup: {
+        formation: resolvedUserLineup.formation,
+        slots: resolvedUserLineup.slots.map((rs) => ({
+          index: rs.slot.index,
+          roleLabel: rs.slot.roleLabel,
+          sector: rs.slot.sector,
+          xPercent: rs.slot.xPercent,
+          yPercent: rs.slot.yPercent,
+          playerId: rs.playerId,
+          shirtNumber: rs.shirtNumber,
+          fit: rs.fit,
+        })),
+        orderedStarterIds: resolvedUserLineup.orderedStarterIds,
+        shirtNumbersByPlayerId: resolvedUserLineup.shirtNumbersByPlayerId,
+        ratings: resolvedUserLineup.ratings,
+        roles: resolvedUserLineup.roles,
+      },
     },
   };
 }

@@ -28,6 +28,16 @@ import type {
   TacticalMentality,
 } from "@/domain/types/enums";
 
+export interface FormationSlotTemplateDto {
+  readonly index: number;
+  readonly roleLabel: Position;
+  readonly preferredPositions: readonly Position[];
+  readonly sector: PitchSector;
+  readonly xPercent: number;
+  readonly yPercent: number;
+  readonly defaultNumber: number;
+}
+
 export interface SquadPitchSlotDto {
   readonly index: number;
   readonly roleLabel: Position;
@@ -175,6 +185,10 @@ export interface LiveMatchSessionDto {
   readonly isUserHome: boolean;
   readonly simulatedRoundSave: GameSave;
   readonly roundSummary: readonly LiveRoundMatchDto[];
+  readonly formationLayouts?: Readonly<
+    Record<TacticalFormation, readonly FormationSlotTemplateDto[]>
+  >;
+  readonly userLineup?: SquadLineupViewDto;
 }
 
 export type GameCommand =

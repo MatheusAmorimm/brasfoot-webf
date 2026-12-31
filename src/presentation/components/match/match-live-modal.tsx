@@ -58,13 +58,21 @@ function resolveClubStarters(
   starterIds: readonly string[],
 ): Player[] {
   const clubPlayers = players.filter((p) => p.clubId === clubId && !p.isYouth);
-  const idSet = new Set(starterIds);
-  const chosen = clubPlayers.filter((p) => idSet.has(p.id));
-  if (chosen.length >= 11) return chosen.slice(0, 11);
+  const byId = new Map(clubPlayers.map((p) => [p.id, p]));
+  const orderedChosen: Player[] = [];
+  const chosenSet = new Set<string>();
+  for (const id of starterIds) {
+    const found = byId.get(id);
+    if (found && !chosenSet.has(found.id)) {
+      orderedChosen.push(found);
+      chosenSet.add(found.id);
+    }
+  }
+  if (orderedChosen.length >= 11) return orderedChosen.slice(0, 11);
   const remaining = clubPlayers
-    .filter((p) => !idSet.has(p.id))
+    .filter((p) => !chosenSet.has(p.id))
     .sort((a, b) => b.overall - a.overall);
-  return [...chosen, ...remaining].slice(0, 11);
+  return [...orderedChosen, ...remaining].slice(0, 11);
 }
 
 export function MatchLiveModal() {
@@ -119,7 +127,11 @@ export function MatchLiveModal() {
     setFormation(uClub.tactics.formation);
     setMentality(uClub.tactics.mentality);
     setLiveUserStarters(
-      resolveClubStarters(activeSave.world.players, uClub.id, uClub.tactics.starterIds),
+      resolveClubStarters(
+        activeSave.world.players,
+        uClub.id,
+        liveMatch.userLineup?.orderedStarterIds ?? uClub.tactics.starterIds,
+      ),
     );
   }, [liveMatch?.fixture.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -499,6 +511,19 @@ export function MatchLiveModal() {
     ]);
   };
 
+  const handleSwapPitchSlots = (slotA: number, slotB: number) => {
+    setLiveUserStarters((prev) => {
+      if (slotA < 0 || slotB < 0 || slotA >= prev.length || slotB >= prev.length) return prev;
+      const next = [...prev];
+      const playerA = next[slotA];
+      const playerB = next[slotB];
+      if (!playerA || !playerB) return prev;
+      next[slotA] = playerB;
+      next[slotB] = playerA;
+      return next;
+    });
+  };
+
   const handleSubstitute = (outPlayer: Player, inPlayer: Player) => {
     if (subsUsed.length >= 5 || minute >= 90) return;
     playMatchSound("substitution", muted);
@@ -757,22 +782,38 @@ export function MatchLiveModal() {
           )}
 
           {/* Full Interactive Tactics & Substitution Panel */}
-          {showTacticsPanel && (
-            <MatchTacticsPanel
-              formation={formation}
-              mentality={mentality}
-              onFormationChange={handleFormationChange}
-              onMentalityChange={handleMentalityChange}
-              onPitchPlayers={liveUserStarters}
-              benchPlayers={bench}
-              events={liveMatch.events}
-              minute={minute}
-              subsUsed={subsUsed}
-              isHalftime={halftimePaused}
-              onSubstitute={handleSubstitute}
-              onResume={resumeFromPause}
-            />
-          )}
+          {showTacticsPanel && (() => {
+            const userClubObj = liveMatch.isUserHome ? liveMatch.homeClub : liveMatch.awayClub;
+            const shirtNumbers = liveMatch.userLineup?.shirtNumbersByPlayerId ?? {};
+            const roles = liveMatch.userLineup?.roles ?? {
+              captainId: userClubObj.tactics.captainId,
+              freeKickTakerId: userClubObj.tactics.freeKickTakerId ?? null,
+              cornerTakerId: userClubObj.tactics.cornerTakerId ?? null,
+            };
+
+            return (
+              <MatchTacticsPanel
+                userClub={userClubObj}
+                currentDate={activeSave.currentDate}
+                formation={formation}
+                mentality={mentality}
+                onFormationChange={handleFormationChange}
+                onMentalityChange={handleMentalityChange}
+                onPitchPlayers={liveUserStarters}
+                benchPlayers={bench}
+                shirtNumbersByPlayerId={shirtNumbers}
+                roles={roles}
+                formationLayouts={liveMatch.formationLayouts}
+                events={liveMatch.events}
+                minute={minute}
+                subsUsed={subsUsed}
+                isHalftime={halftimePaused}
+                onSwapPitchSlots={handleSwapPitchSlots}
+                onSubstitute={handleSubstitute}
+                onResume={resumeFromPause}
+              />
+            );
+          })()}
 
           {activeVarBanner && (
             <div

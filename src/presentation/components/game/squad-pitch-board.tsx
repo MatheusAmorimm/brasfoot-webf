@@ -7,7 +7,10 @@ import type { Club } from "@/domain/entities/club";
 import type { Player } from "@/domain/entities/player";
 import type { TacticalMentality } from "@/domain/types/enums";
 import { ClubBadge } from "@/presentation/components/club-badge";
-import { PlayerJerseyToken } from "@/presentation/components/game/player-jersey-token";
+import {
+  PlayerJerseyToken,
+  type LivePlayerPitchStatus,
+} from "@/presentation/components/game/player-jersey-token";
 
 const MENTALITY_LABELS_PT: Readonly<Record<TacticalMentality, string>> = {
   defensive: "Defensiva",
@@ -22,6 +25,9 @@ interface SquadPitchBoardProps {
   readonly currentDate: string;
   readonly selectedSlotIndex: number | null;
   readonly selectedReserveId: string | null;
+  readonly liveStatusByPlayerId?: Readonly<Record<string, LivePlayerPitchStatus>>;
+  readonly compact?: boolean;
+  readonly helperHint?: string;
   readonly onSlotClick: (slot: SquadPitchSlotDto) => void;
   readonly onSlotDoubleClick: (player: Player) => void;
   readonly onDropIntoSlot: (targetSlotIndex: number, sourcePlayerId: string) => void;
@@ -35,6 +41,9 @@ export function SquadPitchBoard({
   currentDate,
   selectedSlotIndex,
   selectedReserveId,
+  liveStatusByPlayerId,
+  compact = false,
+  helperHint,
   onSlotClick,
   onSlotDoubleClick,
   onDropIntoSlot,
@@ -105,7 +114,9 @@ export function SquadPitchBoard({
 
       {/* Vertical Football Pitch */}
       <div
-        className="relative aspect-[4/5] min-h-[540px] w-full select-none overflow-hidden sm:min-h-[600px]"
+        className={`relative aspect-[4/5] w-full select-none overflow-hidden ${
+          compact ? "min-h-[470px] sm:min-h-[520px]" : "min-h-[540px] sm:min-h-[600px]"
+        }`}
         style={{
           backgroundImage: [
             "radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.42) 100%)",
@@ -258,6 +269,7 @@ export function SquadPitchBoard({
                 isFreeKickTaker={Boolean(player && lineup.roles.freeKickTakerId === player.id)}
                 isCornerTaker={Boolean(player && lineup.roles.cornerTakerId === player.id)}
                 hasActiveSelection={hasActiveSelection}
+                liveStatus={player ? liveStatusByPlayerId?.[player.id] : undefined}
                 onClick={() => onSlotClick(slot)}
                 onDoubleClick={() => {
                   if (player) onSlotDoubleClick(player);
@@ -337,7 +349,8 @@ export function SquadPitchBoard({
           </>
         ) : (
           <p className="text-white/70">
-            Arraste ou clique nas camisas para trocar posições · Duplo clique abre o perfil do jogador.
+            {helperHint ??
+              "Arraste ou clique nas camisas para trocar posições · Duplo clique abre o perfil do jogador."}
           </p>
         )}
       </div>
