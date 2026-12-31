@@ -10,6 +10,7 @@ import {
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const bodySchema = z.object({
   save: z.object({ id: z.string().min(1), world: z.object({}).passthrough() }).passthrough(),

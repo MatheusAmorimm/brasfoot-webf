@@ -7,6 +7,7 @@ import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-s
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const saveBodySchema = z.object({
   save: z

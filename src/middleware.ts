@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { checkRateLimit } from "@/infrastructure/security/rate-limiter";
+import { toSessionCookieOptions } from "@/infrastructure/supabase/server";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -20,6 +21,13 @@ function isSameOriginRequest(req: NextRequest): boolean {
   } catch {
     return false;
   }
+}
+
+function applySecurityHeaders(res: NextResponse): NextResponse {
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  return res;
 }
 
 export async function middleware(req: NextRequest) {
@@ -54,10 +62,12 @@ export async function middleware(req: NextRequest) {
 
   let res = NextResponse.next({ request: req });
 
-  // 3. Refresh JWT auth cookies securely via Supabase SSR when configured
+  // 3. Only hit Supabase Auth in middleware during PKCE email/recovery ?code= callbacks
+  const code = !pathname.startsWith("/api/") ? req.nextUrl.searchParams.get("code") : null;
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (url && key && !pathname.startsWith("/assets/")) {
+
+  if (code && url && key) {
     const supabase = createServerClient(url, key, {
       cookies: {
         getAll() {
@@ -69,40 +79,27 @@ export async function middleware(req: NextRequest) {
           }
           res = NextResponse.next({ request: req });
           for (const { name, value, options } of cookiesToSet) {
-            res.cookies.set(name, value, options);
+            res.cookies.set(name, value, toSessionCookieOptions(options));
           }
         },
       },
     });
-    // Handle PKCE OAuth/confirmation/recovery code exchange server-side so tokens never hit client JS
-    const code = !pathname.startsWith("/api/") ? req.nextUrl.searchParams.get("code") : null;
-    if (code) {
-      await supabase.auth.exchangeCodeForSession(code).catch(() => null);
-      const cleanUrl = req.nextUrl.clone();
-      cleanUrl.searchParams.delete("code");
-      const redirectRes = NextResponse.redirect(cleanUrl);
-      for (const cookie of res.cookies.getAll()) {
-        redirectRes.cookies.set(cookie);
-      }
-      redirectRes.headers.set("X-Content-Type-Options", "nosniff");
-      redirectRes.headers.set("X-Frame-Options", "DENY");
-      redirectRes.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-      return redirectRes;
+    await supabase.auth.exchangeCodeForSession(code).catch(() => null);
+    const cleanUrl = req.nextUrl.clone();
+    cleanUrl.searchParams.delete("code");
+    cleanUrl.searchParams.set("auth_verified", "1");
+    const redirectRes = NextResponse.redirect(cleanUrl);
+    for (const cookie of res.cookies.getAll()) {
+      redirectRes.cookies.set(cookie);
     }
-
-    // Server-verified JWT check refreshes expired access tokens safely
-    await supabase.auth.getUser().catch(() => null);
+    return applySecurityHeaders(redirectRes);
   }
 
-  res.headers.set("X-Content-Type-Options", "nosniff");
-  res.headers.set("X-Frame-Options", "DENY");
-  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  return res;
+  return applySecurityHeaders(res);
 }
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|assets/|sw.js|manifest.webmanifest|icon.svg).*)",
+    "/((?!_next/static|_next/image|favicon.ico|assets/|audio/|sw.js|manifest.webmanifest|icon.svg).*)",
   ],
 };
-

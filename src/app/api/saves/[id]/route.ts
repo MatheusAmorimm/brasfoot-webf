@@ -5,6 +5,7 @@ import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-s
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const idSchema = z.string().uuid();
 

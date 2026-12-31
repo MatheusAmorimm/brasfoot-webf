@@ -42,7 +42,7 @@ function isCompressedWorldEnvelope(raw: unknown): raw is CompressedWorldEnvelope
 
 export function compressWorldState(save: GameSave): CompressedWorldEnvelope {
   const jsonBuf = Buffer.from(JSON.stringify(save.world), "utf8");
-  const compressed = zlib.gzipSync(jsonBuf, { level: 6 });
+  const compressed = zlib.gzipSync(jsonBuf, { level: 4 });
   return {
     __gz: "v1",
     summary: extractSaveSummary(save),

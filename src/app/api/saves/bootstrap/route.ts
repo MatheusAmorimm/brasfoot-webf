@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { extractSaveSummary } from "@/application/dtos/save-summary.dto";
 import { transferOverrideSchema } from "@/application/use-cases/apply-transfer-override.use-case";
+import { buildGameView } from "@/application/use-cases/build-game-view.use-case";
 import { createSaveFromCatalog } from "@/application/use-cases/create-save.use-case";
+import {
+  buildAchievementList,
+  evaluateAchievements,
+} from "@/domain/services/achievement-service";
 import {
   honeypotPayloadSchema,
   safeEntityNameSchema,
@@ -14,6 +20,7 @@ import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-s
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const bootstrapBodySchema = z.object({
   name: safeEntityNameSchema,
@@ -23,6 +30,7 @@ const bootstrapBodySchema = z.object({
   baseYear: z.number().int().min(2024).max(2035).optional(),
   seed: z.number().int().optional(),
   overrides: z.array(transferOverrideSchema).default([]),
+  unlockedEntries: z.array(z.tuple([z.string(), z.string()])).default([]),
   botCheck: honeypotPayloadSchema.optional(),
 });
 
@@ -64,7 +72,19 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return jsonGzipResponse({ save, persistedToCloud });
+    const summary = extractSaveSummary(save);
+    const view = buildGameView(save);
+    const achMap = new Map(parsed.data.unlockedEntries);
+    const newlyUnlocked = evaluateAchievements(save, new Set(achMap.keys()), save.currentDate);
+    for (const a of newlyUnlocked) achMap.set(a.key, a.unlockedAt ?? save.currentDate);
+
+    return jsonGzipResponse({
+      save,
+      persistedToCloud,
+      summary,
+      view,
+      unlockedAchievements: buildAchievementList(achMap),
+    });
   } catch (err) {
     console.error("[api/saves/bootstrap]", err);
     return NextResponse.json(

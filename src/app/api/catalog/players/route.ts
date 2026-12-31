@@ -7,6 +7,7 @@ import {
 } from "@/infrastructure/catalog/catalog-loader";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const querySchema = z.object({
   country: z.string().regex(/^[A-Za-z]{2,5}$/).optional(),

@@ -37,6 +37,8 @@ export function CountryFlag({ code, name, size = 20 }: CountryFlagProps) {
         alt={name ?? upper}
         width={size}
         height={height}
+        loading="lazy"
+        decoding="async"
         onError={() => setFailed(true)}
         className="inline-block shrink-0 rounded-[2px] border border-white/15 object-cover"
         style={{ width: size, height }}
@@ -107,6 +109,8 @@ export function AwardBadgeIcon({ awardType, size = 28 }: AwardBadgeIconProps) {
         alt={awardType}
         width={size}
         height={size}
+        loading="lazy"
+        decoding="async"
         onError={() => setFailed(true)}
         className="shrink-0 object-contain"
         style={{ width: size, height: size }}

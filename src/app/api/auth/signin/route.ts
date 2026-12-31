@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { safeEmailSchema } from "@/domain/services/input-security";
-import { loadCloudAchievements } from "@/infrastructure/repositories/profile-achievements.repository";
-import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
-import { loadCloudTheme } from "@/infrastructure/repositories/profile-preferences.repository";
+import { loadUserProfileBundle } from "@/infrastructure/repositories/profile-bundle.repository";
 import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
@@ -44,11 +42,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [isAdmin, preferredTheme, achMap] = await Promise.all([
-      resolveIsAdmin(client, data.user),
-      loadCloudTheme(client),
-      loadCloudAchievements(client),
-    ]);
+    const profile = await loadUserProfileBundle(client, data.user);
 
     return NextResponse.json(
       {
@@ -56,10 +50,10 @@ export async function POST(req: NextRequest) {
         user: {
           id: data.user.id,
           email: data.user.email ?? parsed.data.email,
-          isAdmin,
+          isAdmin: profile.isAdmin,
         },
-        preferredTheme,
-        unlockedAchievements: [...achMap.entries()],
+        preferredTheme: profile.preferredTheme,
+        unlockedAchievements: profile.unlockedAchievements,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );

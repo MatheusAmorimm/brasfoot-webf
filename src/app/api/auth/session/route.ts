@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
-import { loadCloudAchievements } from "@/infrastructure/repositories/profile-achievements.repository";
-import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
-import { loadCloudTheme } from "@/infrastructure/repositories/profile-preferences.repository";
+import { loadUserProfileBundle } from "@/infrastructure/repositories/profile-bundle.repository";
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -40,11 +38,7 @@ export async function GET() {
       );
     }
 
-    const [isAdmin, preferredTheme, achMap] = await Promise.all([
-      resolveIsAdmin(client, data.user),
-      loadCloudTheme(client),
-      loadCloudAchievements(client),
-    ]);
+    const profile = await loadUserProfileBundle(client, data.user);
 
     return NextResponse.json(
       {
@@ -53,10 +47,10 @@ export async function GET() {
         user: {
           id: data.user.id,
           email: data.user.email ?? "usuário",
-          isAdmin,
+          isAdmin: profile.isAdmin,
         },
-        preferredTheme,
-        unlockedAchievements: [...achMap.entries()],
+        preferredTheme: profile.preferredTheme,
+        unlockedAchievements: profile.unlockedAchievements,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );

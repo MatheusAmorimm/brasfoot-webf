@@ -1,7 +1,35 @@
 import { cookies } from "next/headers";
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
+
+/**
+ * Converts persistent auth cookies into browser session-only cookies so closing
+ * the browser ends the authenticated session. Preserves explicit deletion cookies
+ * (`maxAge: 0` or past `expires`) used by sign-out.
+ */
+export function toSessionCookieOptions(options?: CookieOptions): CookieOptions {
+  const isDeletion =
+    options?.maxAge === 0 ||
+    (options?.expires instanceof Date && options.expires.getTime() <= Date.now());
+
+  const base: CookieOptions = {
+    path: options?.path ?? "/",
+    domain: options?.domain,
+    sameSite: options?.sameSite ?? "lax",
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+  };
+
+  if (isDeletion) {
+    return {
+      ...base,
+      maxAge: 0,
+      expires: new Date(0),
+    };
+  }
+  return base;
+}
 
 export async function createServerSupabaseClient(): Promise<SupabaseClient | null> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -17,10 +45,10 @@ export async function createServerSupabaseClient(): Promise<SupabaseClient | nul
       setAll(cookiesToSet) {
         try {
           for (const { name, value, options } of cookiesToSet) {
-            cookieStore.set(name, value, options);
+            cookieStore.set(name, value, toSessionCookieOptions(options));
           }
         } catch {
-          // Server Components cannot mutate cookies directly; middleware handles refresh.
+          // Server Components cannot mutate cookies directly; route handlers handle writes.
         }
       },
     },

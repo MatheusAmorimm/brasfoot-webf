@@ -48,6 +48,7 @@ import {
 import {
   commitLiveMatchApi,
   fetchGameViewApi,
+  parseApiJson,
   parseSaveBackupApi,
   postJsonCompressed,
   prepareLiveMatchApi,
@@ -78,8 +79,36 @@ export interface AuthUserSummary {
 }
 
 const THEME_KEY = "brasfoot-web:theme";
+const TAB_AUTH_KEY = "brasfoot-web:tab-auth-active";
 const localSaveRepo = new LocalStorageSaveRepository();
 const localOverrideRepo = new LocalTransferOverrideRepository();
+
+function isTabAuthenticated(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.sessionStorage.getItem(TAB_AUTH_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markTabAuthenticated(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(TAB_AUTH_KEY, "1");
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+}
+
+function clearTabAuthenticated(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(TAB_AUTH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 async function listActiveSaveSummaries(
   authUser: AuthUserSummary | null,
@@ -157,19 +186,39 @@ function persistUnlockedAchievements(
   }
 }
 
-async function tryExchangeHashTokens(): Promise<void> {
-  if (typeof window === "undefined" || !window.location.hash) return;
+async function tryExchangeHashTokens(): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get("auth_verified") === "1") {
+    urlParams.delete("auth_verified");
+    const nextSearch = urlParams.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
+    );
+    markTabAuthenticated();
+    return true;
+  }
+
+  if (!window.location.hash) return false;
   const raw = window.location.hash.replace(/^#/, "");
   const params = new URLSearchParams(raw);
   const accessToken = params.get("access_token");
   const refreshToken = params.get("refresh_token");
-  if (!accessToken || !refreshToken) return;
-  await exchangeRecoveryTokensApi(accessToken, refreshToken);
+  if (!accessToken || !refreshToken) return false;
+  const ok = await exchangeRecoveryTokensApi(accessToken, refreshToken);
   window.history.replaceState(
     null,
     "",
     `${window.location.pathname}${window.location.search}`,
   );
+  if (ok) {
+    markTabAuthenticated();
+    return true;
+  }
+  return false;
 }
 
 interface GameStoreState {
@@ -267,10 +316,28 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       document.documentElement.dataset.theme = theme;
     }
 
-    await tryExchangeHashTokens();
+    const callbackAuthenticated = await tryExchangeHashTokens();
+
+    // Fresh tab or reopened browser: show login immediately and clear any leftover cookie
+    if (!callbackAuthenticated && !isTabAuthenticated()) {
+      set({
+        initialized: true,
+        theme,
+        supabaseEnabled: true,
+        authUser: null,
+        saves: [],
+        transferOverrides: [],
+        unlockedAchievements: [],
+      });
+      void signOutApi();
+      return;
+    }
 
     const session = await getSessionApi();
     const authUser: AuthUserSummary | null = session.authenticated ? session.user : null;
+    if (!authUser) {
+      clearTabAuthenticated();
+    }
 
     try {
       const [saves, transferOverrides, localAchMap] = await Promise.all([
@@ -331,6 +398,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         return false;
       }
       const authUser = result.user;
+      markTabAuthenticated();
       const [saves, transferOverrides] = await Promise.all([
         listActiveSaveSummaries(authUser),
         listActiveOverrides(authUser),
@@ -370,6 +438,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
       if (result.signedIn && result.user) {
         const authUser = result.user;
+        markTabAuthenticated();
         const [saves, transferOverrides] = await Promise.all([
           listActiveSaveSummaries(authUser),
           listActiveOverrides(authUser),
@@ -422,6 +491,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   signOut: async () => {
+    clearTabAuthenticated();
     await signOutApi();
     const [saves, transferOverrides] = await Promise.all([
       listActiveSaveSummaries(null),
@@ -466,15 +536,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   createNewSave: async (input) => {
     set({ loading: true, error: null });
     try {
+      const unlockedEntries = toUnlockedEntries(get().unlockedAchievements);
       const res = await postJsonCompressed("/api/saves/bootstrap", {
         ...input,
         overrides: get().transferOverrides,
+        unlockedEntries,
       });
-      const json = (await res.json()) as {
+      const json = await parseApiJson<{
         save?: GameSave;
         persistedToCloud?: boolean;
+        summary?: SaveSummaryDto;
+        view?: GameDerivedViewDto;
+        unlockedAchievements?: readonly Achievement[];
         error?: string;
-      };
+      }>(res);
       if (!res.ok || !json.save) {
         set({ loading: false, error: json.error ?? "Não foi possível iniciar sua carreira." });
         return false;
@@ -483,15 +558,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (!json.persistedToCloud) {
         await saveActiveSave(authUser, json.save);
       }
-      const [saves, viewRes] = await Promise.all([
-        listActiveSaveSummaries(authUser),
-        fetchGameViewApi(json.save, toUnlockedEntries(get().unlockedAchievements)),
-      ]);
+
+      const nextSummary = json.summary ?? extractSaveSummary(json.save);
+      const existingSaves = get().saves.filter((s) => s.id !== nextSummary.id);
+      const saves = [nextSummary, ...existingSaves];
+
+      const view =
+        json.view ?? (await fetchGameViewApi(json.save, unlockedEntries)).view;
+      const unlockedAchievements =
+        json.unlockedAchievements ?? get().unlockedAchievements;
+
       set({
         loading: false,
         activeSave: json.save,
-        gameView: viewRes.view,
-        unlockedAchievements: viewRes.unlockedAchievements,
+        gameView: view,
+        unlockedAchievements,
         saves,
         activeTab: "overview",
         toast: "Carreira iniciada! Rumo à taça!",

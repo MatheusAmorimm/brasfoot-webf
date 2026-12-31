@@ -69,6 +69,26 @@ describe("readJsonBody", () => {
     });
     await expect(readJsonBody(req, 512)).rejects.toThrow();
   });
+
+  it("parses JSON base64-gzip envelope and enforces gzip bomb limit", async () => {
+    const payload = { club: "Juventus-SP", players: Array.from({ length: 10 }, (_, i) => i) };
+    const compressed = zlib.gzipSync(Buffer.from(JSON.stringify(payload), "utf8"));
+    const envelopeReq = new Request("http://localhost/api/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ __gz: "v1", data: compressed.toString("base64") }),
+    });
+    expect(await readJsonBody(envelopeReq)).toEqual(payload);
+
+    const huge = JSON.stringify({ data: "B".repeat(4096) });
+    const hugeCompressed = zlib.gzipSync(Buffer.from(huge, "utf8"));
+    const bombReq = new Request("http://localhost/api/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ __gz: "v1", data: hugeCompressed.toString("base64") }),
+    });
+    await expect(readJsonBody(bombReq, 512)).rejects.toThrow();
+  });
 });
 
 describe("getRefAssetUrl", () => {
@@ -280,12 +300,16 @@ describe("jsonGzipResponse", () => {
     expect(await res.json()).toEqual({ ok: true, count: 3 });
   });
 
-  it("returns gzip-encoded JSON for payloads larger than 64 KB", async () => {
-    const large = { data: "Brasfoot".repeat(12_000) };
+  it("returns plain JSON base64-gzip envelope for payloads larger than 256 KB", async () => {
+    const large = { data: "Brasfoot".repeat(40_000) };
     const res = jsonGzipResponse(large);
-    expect(res.headers.get("content-encoding")).toBe("gzip");
-    const rawBuf = Buffer.from(await res.arrayBuffer());
-    const decoded = JSON.parse(zlib.gunzipSync(rawBuf).toString("utf8")) as { data: string };
+    expect(res.headers.get("content-encoding")).toBeNull();
+    const envelope = (await res.json()) as { __gz: string; data: string };
+    expect(envelope.__gz).toBe("v1");
+    expect(typeof envelope.data).toBe("string");
+    const decoded = JSON.parse(
+      zlib.gunzipSync(Buffer.from(envelope.data, "base64")).toString("utf8"),
+    ) as { data: string };
     expect(decoded.data.length).toBe(large.data.length);
   });
 });

@@ -1,7 +1,7 @@
 import type { SaveSummaryDto } from "@/application/dtos/save-summary.dto";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
 import type { ThemeId } from "@/domain/types/enums";
-import { postJsonCompressed } from "@/presentation/lib/game-api-client";
+import { parseApiJson, postJsonCompressed } from "@/presentation/lib/game-api-client";
 
 export interface SessionUserDto {
   readonly id: string;
@@ -167,7 +167,7 @@ export async function getCloudSaveApi(saveId: string): Promise<GameSave | null> 
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error("Não foi possível abrir a carreira.");
-  const json = (await res.json()) as { save?: GameSave };
+  const json = await parseApiJson<{ save?: GameSave }>(res);
   return json.save ?? null;
 }
 
