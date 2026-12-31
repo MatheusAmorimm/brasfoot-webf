@@ -17,6 +17,7 @@ import {
   renewPlayerContractRealistic,
 } from "@/application/use-cases/manage-contract.use-case";
 import {
+  markAllInboxEmailsRead,
   markInboxEmailRead,
   respondToInboxOffer,
 } from "@/application/use-cases/manage-inbox.use-case";
@@ -290,6 +291,11 @@ export function executeGameCommand(
 
     case "mark_email_read": {
       const nextSave = markInboxEmailRead(save, command.emailId);
+      return finalizeResult(nextSave, unlockedAchievementsMap);
+    }
+
+    case "mark_all_emails_read": {
+      const nextSave = markAllInboxEmailsRead(save);
       return finalizeResult(nextSave, unlockedAchievementsMap);
     }
 

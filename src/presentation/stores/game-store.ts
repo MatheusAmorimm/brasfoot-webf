@@ -695,8 +695,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   dispatchCommand: async (command) => {
-    const { activeSave, unlockedAchievements, authUser } = get();
+    const { activeSave, gameView, unlockedAchievements, authUser } = get();
     if (!activeSave) return false;
+
+    // Optimistic read-state update so notification badges clear immediately
+    if (command.type === "mark_email_read" || command.type === "mark_all_emails_read") {
+      const currentInbox = activeSave.world.inbox ?? [];
+      const nextInbox = currentInbox.map((mail) =>
+        command.type === "mark_all_emails_read" || mail.id === command.emailId
+          ? mail.read
+            ? mail
+            : { ...mail, read: true }
+          : mail,
+      );
+      const nextUnread = nextInbox.filter((m) => !m.read).length;
+      set({
+        activeSave: {
+          ...activeSave,
+          world: { ...activeSave.world, inbox: nextInbox },
+        },
+        gameView: gameView ? { ...gameView, unreadInboxCount: nextUnread } : gameView,
+      });
+    }
+
     try {
       const res = await sendGameCommandApi(
         activeSave,

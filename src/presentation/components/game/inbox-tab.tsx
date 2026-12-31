@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
+  CheckCheck,
   CheckCircle2,
   Clock,
   Handshake,
@@ -109,13 +110,22 @@ export function InboxTab({ save }: { readonly save: GameSave }) {
 
   const [selectedId, setSelectedId] = useState<string | null>(emails[0]?.id ?? null);
   const selected = filtered.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
+  const markedIdsRef = useRef<Set<string>>(new Set());
 
   const unreadCount = emails.filter((e) => !e.read).length;
   const pendingCount = emails.filter((e) => e.actionStatus === "pending").length;
 
+  useEffect(() => {
+    if (selected && !selected.read && !markedIdsRef.current.has(selected.id)) {
+      markedIdsRef.current.add(selected.id);
+      void dispatchCommand({ type: "mark_email_read", emailId: selected.id });
+    }
+  }, [selected, dispatchCommand]);
+
   const handleSelect = (email: ManagerEmail) => {
     setSelectedId(email.id);
-    if (!email.read) {
+    if (!email.read && !markedIdsRef.current.has(email.id)) {
+      markedIdsRef.current.add(email.id);
       void dispatchCommand({ type: "mark_email_read", emailId: email.id });
     }
   };
@@ -153,21 +163,33 @@ export function InboxTab({ save }: { readonly save: GameSave }) {
       </div>
 
       {/* Category Filter Bar */}
-      <div className="flex flex-wrap gap-2">
-        {FILTER_OPTIONS.map((opt) => (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setFilter(opt.id)}
+              className={`rounded-xl border px-3.5 py-1.5 text-xs font-bold transition ${
+                filter === opt.id
+                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        {unreadCount > 0 && (
           <button
-            key={opt.id}
             type="button"
-            onClick={() => setFilter(opt.id)}
-            className={`rounded-xl border px-3.5 py-1.5 text-xs font-bold transition ${
-              filter === opt.id
-                ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
+            onClick={() => void dispatchCommand({ type: "mark_all_emails_read" })}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
           >
-            {opt.label}
+            <CheckCheck className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
+            Marcar tudo como lido
           </button>
-        ))}
+        )}
       </div>
 
       {/* 2-Pane PES/FIFA Inbox Layout */}

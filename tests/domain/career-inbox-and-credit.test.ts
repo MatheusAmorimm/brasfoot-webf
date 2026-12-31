@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { markInboxEmailRead, respondToInboxOffer } from "@/application/use-cases/manage-inbox.use-case";
+import {
+  markAllInboxEmailsRead,
+  markInboxEmailRead,
+  respondToInboxOffer,
+} from "@/application/use-cases/manage-inbox.use-case";
 import { repayBankLoan, takeBankLoan } from "@/application/use-cases/take-bank-loan.use-case";
 import type { Club } from "@/domain/entities/club";
 import type { Fixture } from "@/domain/entities/fixture";
@@ -201,6 +205,9 @@ describe("Dynamic Inbox & Bank Credit Progression", () => {
     const welcomeId = (save.world.inbox ?? [])[0]!.id;
     save = markInboxEmailRead(save, welcomeId);
     expect(save.world.inbox?.find((e) => e.id === welcomeId)?.read).toBe(true);
+
+    save = markAllInboxEmailsRead(save);
+    expect(save.world.inbox?.every((e) => e.read)).toBe(true);
 
     const sponsorMail = (save.world.inbox ?? []).find((e) => e.category === "sponsor_offer" && e.actionStatus === "pending")!;
     const acceptSponsor = respondToInboxOffer(save, sponsorMail.id, "accept");

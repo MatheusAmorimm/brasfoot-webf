@@ -131,6 +131,7 @@ export type GameCommand =
   | { readonly type: "edit_player"; readonly input: EditPlayerInput }
   | { readonly type: "create_custom_player"; readonly input: EditPlayerInput }
   | { readonly type: "mark_email_read"; readonly emailId: string }
+  | { readonly type: "mark_all_emails_read" }
   | {
       readonly type: "respond_inbox_offer";
       readonly emailId: string;

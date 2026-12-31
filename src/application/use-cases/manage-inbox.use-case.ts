@@ -25,6 +25,13 @@ export function markInboxEmailRead(save: GameSave, emailId: string): GameSave {
   return { ...save, world: { ...save.world, inbox: nextInbox } };
 }
 
+export function markAllInboxEmailsRead(save: GameSave): GameSave {
+  const inbox = save.world.inbox ?? [];
+  if (!inbox.some((m) => !m.read)) return save;
+  const nextInbox = inbox.map((mail) => (mail.read ? mail : { ...mail, read: true }));
+  return { ...save, world: { ...save.world, inbox: nextInbox } };
+}
+
 export function respondToInboxOffer(
   save: GameSave,
   emailId: string,
