@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   FastForward,
+  MonitorPlay,
   Pause,
   Play,
   RefreshCw,
@@ -116,6 +117,12 @@ export function MatchLiveModal() {
         playMatchSound("yellow_card", muted);
       } else if (ev.type === "offside") {
         playMatchSound("offside", muted);
+      } else if (ev.type === "var_review" || ev.type === "var_goal_disallowed") {
+        playMatchSound("offside", muted);
+      } else if (ev.type === "var_penalty_awarded") {
+        playMatchSound("penalty", muted);
+      } else if (ev.type === "var_foul_card") {
+        playMatchSound("foul", muted);
       } else if (ev.type === "penalty_shootout") {
         playMatchSound("penalty", muted);
       } else if (ev.type === "injury") {
@@ -161,6 +168,22 @@ export function MatchLiveModal() {
       a = liveMatch.finalAwayGoals;
     }
     return { currentHomeGoals: h, currentAwayGoals: a, recentGoal: flash, attackingSide: side };
+  }, [liveMatch, minute]);
+
+  const activeVarBanner = useMemo(() => {
+    if (!liveMatch) return null;
+    const recent = [...liveMatch.events]
+      .filter(
+        (e) =>
+          (e.type === "var_review" ||
+            e.type === "var_goal_disallowed" ||
+            e.type === "var_penalty_awarded" ||
+            e.type === "var_foul_card") &&
+          e.minute <= minute &&
+          minute - e.minute <= 3,
+      )
+      .sort((a, b) => b.minute - a.minute)[0];
+    return recent ?? null;
   }, [liveMatch, minute]);
 
   if (!liveMatch || !activeSave) return null;
@@ -322,6 +345,34 @@ export function MatchLiveModal() {
 
         {/* Body */}
         <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+          {activeVarBanner && (
+            <div
+              className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-xs shadow-lg ${
+                activeVarBanner.type === "var_goal_disallowed"
+                  ? "border-rose-500/60 bg-rose-950/75 text-rose-100"
+                  : activeVarBanner.type === "var_penalty_awarded"
+                    ? "border-amber-400/60 bg-amber-950/75 text-amber-100"
+                    : activeVarBanner.type === "var_foul_card"
+                      ? "border-orange-400/60 bg-orange-950/75 text-orange-100"
+                      : "animate-pulse border-fuchsia-400/60 bg-fuchsia-950/75 text-fuchsia-100"
+              }`}
+            >
+              <MonitorPlay className="h-5 w-5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-black uppercase tracking-wider">
+                  {activeVarBanner.type === "var_goal_disallowed"
+                    ? "VAR — Gol Anulado!"
+                    : activeVarBanner.type === "var_penalty_awarded"
+                      ? "VAR — Pênalti Marcado!"
+                      : activeVarBanner.type === "var_foul_card"
+                        ? "VAR — Falta Confirmada!"
+                        : "VAR Acionado — Revisão no Monitor"}
+                </p>
+                <p className="text-[11px] opacity-90">{activeVarBanner.description}</p>
+              </div>
+            </div>
+          )}
+
           {showPitch && (
             <MatchPitchCanvas
               homeClub={liveMatch.homeClub}
@@ -371,17 +422,25 @@ export function MatchLiveModal() {
                       className={`rounded-md px-2 py-1 ${
                         e.type === "goal"
                           ? "bg-emerald-500/20 font-bold text-emerald-200"
-                          : e.type === "penalty_shootout"
-                            ? "bg-sky-500/20 font-bold text-sky-200"
-                            : e.type === "substitution"
-                              ? "bg-indigo-500/20 text-indigo-200"
-                              : e.type === "offside"
-                                ? "bg-orange-500/15 text-orange-200"
-                                : e.type === "red_card"
-                                  ? "bg-rose-500/20 text-rose-200"
-                                  : e.type === "yellow_card"
-                                    ? "bg-amber-500/15 text-amber-200"
-                                    : "bg-[var(--bg-surface)]/70"
+                          : e.type === "var_review"
+                            ? "bg-fuchsia-500/20 font-bold text-fuchsia-200"
+                            : e.type === "var_goal_disallowed"
+                              ? "bg-rose-600/25 font-bold text-rose-200"
+                              : e.type === "var_penalty_awarded"
+                                ? "bg-amber-500/25 font-bold text-amber-200"
+                                : e.type === "var_foul_card"
+                                  ? "bg-orange-500/25 font-semibold text-orange-200"
+                                  : e.type === "penalty_shootout"
+                                    ? "bg-sky-500/20 font-bold text-sky-200"
+                                    : e.type === "substitution"
+                                      ? "bg-indigo-500/20 text-indigo-200"
+                                      : e.type === "offside"
+                                        ? "bg-orange-500/15 text-orange-200"
+                                        : e.type === "red_card"
+                                          ? "bg-rose-500/20 text-rose-200"
+                                          : e.type === "yellow_card"
+                                            ? "bg-amber-500/15 text-amber-200"
+                                            : "bg-[var(--bg-surface)]/70"
                       }`}
                     >
                       <span className="mr-2 font-mono font-bold text-[var(--text-secondary)]">{e.minute}&apos;</span>

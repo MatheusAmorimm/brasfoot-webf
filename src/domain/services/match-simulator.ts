@@ -290,7 +290,163 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   registerOffsides(homeClub, homeStarters);
   registerOffsides(awayClub, awayStarters);
 
-  events.sort((a, b) => a.minute - b.minute);
+  // Derived PRNG for official VAR interventions so core match/season RNG stays deterministic.
+  const varRng = createSeededRng((rng.state ^ 0x517cc1b7) >>> 0);
+  const pickTeamAndStarters = (): { club: Club; starters: readonly Player[] } =>
+    varRng.chance(0.5)
+      ? { club: homeClub, starters: homeStarters }
+      : { club: awayClub, starters: awayStarters };
+
+  // 1. Disallowed goal by VAR (~24% of matches) — does not alter final score or stats
+  if (varRng.chance(0.24)) {
+    const { club, starters } = pickTeamAndStarters();
+    const candidate = pickScorer(starters, varRng);
+    const reviewMin = varRng.int(10, 84);
+    const reason = varRng.pick(["impedimento milimétrico", "falta no início da jogada", "toque de mão"]);
+    events.push({
+      minute: reviewMin,
+      type: "var_review",
+      clubId: club.id,
+      playerId: candidate?.id ?? null,
+      secondaryPlayerId: null,
+      varDecision: "goal_disallowed",
+      description: `CHAMANDO O VAR! Árbitro paralisa o jogo para revisar gol de ${candidate?.name ?? "atacante"} (${club.name}) por possível ${reason}!`,
+    });
+    events.push({
+      minute: Math.min(89, reviewMin + 1),
+      type: "var_goal_disallowed",
+      clubId: club.id,
+      playerId: candidate?.id ?? null,
+      secondaryPlayerId: null,
+      varDecision: "goal_disallowed",
+      description: `DECISÃO DO VAR: GOL ANULADO! Após revisão no monitor, o gol de ${candidate?.name ?? "atacante"} (${club.name}) foi invalidado (${reason}).`,
+    });
+  }
+
+  // 2. VAR penalty awarded (convert 1 real goal into VAR penalty or award a saved penalty)
+  const goalEventIdx = events.findIndex((e) => e.type === "goal" && e.minute >= 5);
+  if (goalEventIdx !== -1 && varRng.chance(0.22)) {
+    const goalEv = events[goalEventIdx]!;
+    const club = goalEv.clubId === homeClub.id ? homeClub : awayClub;
+    const reviewMin = Math.max(2, goalEv.minute - 2);
+    const awardMin = Math.max(3, goalEv.minute - 1);
+    events[goalEventIdx] = {
+      ...goalEv,
+      description: `GOL DE PÊNALTI (VAR)! ${club.name} converte após marcação revisada no monitor!`,
+      varDecision: "penalty_awarded",
+    };
+    events.push({
+      minute: reviewMin,
+      type: "var_review",
+      clubId: club.id,
+      playerId: goalEv.playerId,
+      secondaryPlayerId: null,
+      varDecision: "penalty_awarded",
+      description: `CHAMANDO O VAR! Possível pênalti para o ${club.name} sendo revisado na cabine!`,
+    });
+    events.push({
+      minute: awardMin,
+      type: "var_penalty_awarded",
+      clubId: club.id,
+      playerId: goalEv.playerId,
+      secondaryPlayerId: null,
+      varDecision: "penalty_awarded",
+      description: `DECISÃO DO VAR: PÊNALTI MARCADO para o ${club.name}!`,
+    });
+  } else if (varRng.chance(0.12)) {
+    const { club, starters } = pickTeamAndStarters();
+    const opp = club.id === homeClub.id ? awayClub : homeClub;
+    const shooter = pickScorer(starters, varRng);
+    const reviewMin = varRng.int(12, 82);
+    events.push({
+      minute: reviewMin,
+      type: "var_review",
+      clubId: club.id,
+      playerId: shooter?.id ?? null,
+      secondaryPlayerId: null,
+      varDecision: "penalty_awarded",
+      description: `CHAMANDO O VAR! Lance dentro da área do ${opp.name} sob revisão de vídeo!`,
+    });
+    events.push({
+      minute: Math.min(88, reviewMin + 1),
+      type: "var_penalty_awarded",
+      clubId: club.id,
+      playerId: shooter?.id ?? null,
+      secondaryPlayerId: null,
+      varDecision: "penalty_awarded",
+      description: `DECISÃO DO VAR: PÊNALTI MARCADO a favor do ${club.name}!`,
+    });
+    events.push({
+      minute: Math.min(89, reviewMin + 2),
+      type: "penalty_saved",
+      clubId: opp.id,
+      playerId: shooter?.id ?? null,
+      secondaryPlayerId: null,
+      description: `DEFENDEU! Goleiro do ${opp.name} pega o pênalti marcado pelo VAR!`,
+    });
+  }
+
+  // 3. VAR confirmation suspense on a real goal (~14% when there is a goal)
+  const confirmGoal = events.find(
+    (e) => e.type === "goal" && !e.varDecision && e.minute >= 4,
+  );
+  if (confirmGoal && varRng.chance(0.14)) {
+    const club = confirmGoal.clubId === homeClub.id ? homeClub : awayClub;
+    events.push({
+      minute: confirmGoal.minute - 1,
+      type: "var_review",
+      clubId: club.id,
+      playerId: confirmGoal.playerId,
+      secondaryPlayerId: null,
+      varDecision: "goal_confirmed",
+      description: `VAR CHECANDO... Lance do gol do ${club.name} sendo analisado pelo árbitro de vídeo!`,
+    });
+  }
+
+  // 4. VAR foul / card review (precede red cards or add a dangerous foul review)
+  const redEv = events.find((e) => e.type === "red_card" && e.minute >= 3);
+  if (redEv) {
+    const club = redEv.clubId === homeClub.id ? homeClub : awayClub;
+    events.push({
+      minute: redEv.minute - 1,
+      type: "var_review",
+      clubId: club.id,
+      playerId: redEv.playerId,
+      secondaryPlayerId: null,
+      varDecision: "foul_card",
+      description: `CHAMANDO O VAR! Árbitro vai ao monitor revisar entrada violenta de jogador do ${club.name}!`,
+    });
+  } else if (varRng.chance(0.16)) {
+    const { club, starters } = pickTeamAndStarters();
+    const offender = starters.length > 0 ? varRng.pick(starters) : null;
+    const reviewMin = varRng.int(14, 84);
+    events.push({
+      minute: reviewMin,
+      type: "var_review",
+      clubId: club.id,
+      playerId: offender?.id ?? null,
+      secondaryPlayerId: null,
+      varDecision: "foul_card",
+      description: `CHAMANDO O VAR! Possível falta grave cometida por ${offender?.name ?? "jogador"} (${club.name})!`,
+    });
+    events.push({
+      minute: Math.min(89, reviewMin + 1),
+      type: "var_foul_card",
+      clubId: club.id,
+      playerId: offender?.id ?? null,
+      secondaryPlayerId: null,
+      varDecision: "foul_card",
+      description: `DECISÃO DO VAR: Falta perigosa confirmada e advertência para ${offender?.name ?? "jogador"} (${club.name})!`,
+    });
+  }
+
+  const eventOrder = (type: MatchEvent["type"]): number => {
+    if (type === "weather_note") return 0;
+    if (type === "var_review") return 1;
+    if (type === "var_goal_disallowed" || type === "var_penalty_awarded" || type === "var_foul_card") return 2;
+    return 3;
+  };
+  events.sort((a, b) => a.minute - b.minute || eventOrder(a.type) - eventOrder(b.type));
 
   const homePossession = clamp(Math.round(50 + (homePower - awayPower) * 1.4 + rng.int(-5, 5)), 30, 70);
   const homeShots = Math.max(homeGoals + 2, Math.round(homeXg * 6 + rng.int(1, 5)));

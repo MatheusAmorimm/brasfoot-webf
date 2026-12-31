@@ -24,12 +24,22 @@ export type MatchEventType =
   | "yellow_card"
   | "red_card"
   | "offside"
+  | "var_review"
+  | "var_goal_disallowed"
+  | "var_penalty_awarded"
+  | "var_foul_card"
   | "injury"
   | "substitution"
   | "big_chance"
   | "penalty_saved"
   | "penalty_shootout"
   | "weather_note";
+
+export type VarDecisionType =
+  | "goal_disallowed"
+  | "goal_confirmed"
+  | "penalty_awarded"
+  | "foul_card";
 
 export interface MatchEvent {
   readonly minute: number;
@@ -39,6 +49,7 @@ export interface MatchEvent {
   readonly secondaryPlayerId: string | null;
   readonly description: string;
   readonly puskasScore?: number;
+  readonly varDecision?: VarDecisionType;
 }
 
 export interface MatchLog {
