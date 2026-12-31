@@ -4,6 +4,8 @@ import type {
   GameDerivedViewDto,
   LiveMatchSessionDto,
   LivePenaltyDecisionDto,
+  MarketSearchFiltersDto,
+  MarketSearchResponseDto,
   ResolveLivePenaltyResponseDto,
 } from "@/application/dtos/game-view.dto";
 import type { Achievement } from "@/domain/entities/award";
@@ -151,6 +153,17 @@ export async function prepareLiveMatchApi(
     throw new Error("Não foi possível preparar a rodada.");
   }
   return parseApiJson<PrepareMatchResponseDto>(res);
+}
+
+export async function searchTransferMarketApi(
+  save: GameSave,
+  filters: MarketSearchFiltersDto,
+): Promise<MarketSearchResponseDto> {
+  const res = await postJsonCompressed("/api/game/market/search", { save, filters });
+  if (!res.ok) {
+    throw new Error("Não foi possível consultar o mercado.");
+  }
+  return parseApiJson<MarketSearchResponseDto>(res);
 }
 
 export async function resolveLivePenaltyApi(params: {

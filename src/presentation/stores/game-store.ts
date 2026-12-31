@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import type {
   GameCommand,
+  GameCommandResponseDto,
   GameDerivedViewDto,
   LiveMatchSessionDto,
   LivePenaltyDecisionDto,
@@ -271,6 +272,11 @@ interface GameStoreState {
   refreshGameView: () => Promise<void>;
 
   dispatchCommand: (command: GameCommand) => Promise<boolean>;
+  dispatchCommandWithResult: (command: GameCommand) => Promise<{
+    readonly ok: boolean;
+    readonly error?: string;
+    readonly counterOffer?: GameCommandResponseDto["counterOffer"];
+  }>;
   prepareNextMatch: () => Promise<void>;
   closeLiveMatchWithoutCommit: () => void;
   commitLiveMatchday: (
@@ -708,8 +714,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   dispatchCommand: async (command) => {
+    const res = await get().dispatchCommandWithResult(command);
+    return res.ok;
+  },
+
+  dispatchCommandWithResult: async (command) => {
     const { activeSave, gameView, unlockedAchievements, authUser } = get();
-    if (!activeSave) return false;
+    if (!activeSave) return { ok: false, error: "Carreira não carregada." };
 
     // Optimistic read-state update so notification badges clear immediately
     if (command.type === "mark_email_read" || command.type === "mark_all_emails_read") {
@@ -738,8 +749,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         toUnlockedEntries(unlockedAchievements),
       );
       if (!res.ok) {
-        set({ error: res.error ?? "Não foi possível concluir a ação." });
-        return false;
+        if (!res.counterOffer) {
+          set({ error: res.error ?? "Não foi possível concluir a ação." });
+        }
+        return {
+          ok: false,
+          error: res.error ?? "Não foi possível concluir a ação.",
+          counterOffer: res.counterOffer,
+        };
       }
       await saveActiveSave(authUser, res.save);
       const saves = await listActiveSaveSummaries(authUser);
@@ -754,10 +771,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         unlockedAchievements: res.unlockedAchievements,
         toast: res.toast ?? null,
       });
-      return true;
+      return { ok: true };
     } catch {
       set({ error: GENERIC_APP_ERROR });
-      return false;
+      return { ok: false, error: GENERIC_APP_ERROR };
     }
   },
 

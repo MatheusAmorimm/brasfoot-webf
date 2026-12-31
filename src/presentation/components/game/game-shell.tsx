@@ -35,8 +35,10 @@ import { OtherLeaguesTab } from "@/presentation/components/game/other-leagues-ta
 import { ScoutingTab } from "@/presentation/components/game/scouting-tab";
 import { SquadTacticsTab } from "@/presentation/components/game/squad-tactics-tab";
 import { MatchLiveModal } from "@/presentation/components/match/match-live-modal";
+import { SoundtrackBar } from "@/presentation/components/soundtrack-bar";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
+import { soundtrackPlayer } from "@/presentation/lib/soundtrack-player";
 import { useGameStore, type GameTab } from "@/presentation/stores/game-store";
 
 interface NavItem {
@@ -77,6 +79,7 @@ export function GameShell() {
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const prepareNextMatch = useGameStore((s) => s.prepareNextMatch);
+  const liveMatch = useGameStore((s) => s.liveMatch);
   const isAdmin = Boolean(authUser?.isAdmin);
 
   useEffect(() => {
@@ -88,6 +91,10 @@ export function GameShell() {
       void refreshGameView();
     }
   }, [activeSave, gameView, refreshGameView]);
+
+  useEffect(() => {
+    soundtrackPlayer.setDucked(liveMatch !== null);
+  }, [liveMatch]);
 
   if (!initialized) {
     return (
@@ -161,7 +168,7 @@ export function GameShell() {
     <AuthGate>
       <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
         {/* Persistent Desktop PES/FIFA Command Sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] lg:flex">
+        <aside className="sticky top-0 z-20 hidden h-screen w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur lg:flex">
           {/* Club Identity Card */}
           <div
             className="relative overflow-hidden border-b border-[var(--border-subtle)]/70 p-4 pb-4"
@@ -325,14 +332,46 @@ export function GameShell() {
                 </Link>
               )}
             </div>
+            <SoundtrackBar compact />
             <ThemeSwitcher />
           </div>
         </aside>
 
-        {/* Main Content Column */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        {/* Main Content Column with Dynamic Football Atmosphere Backdrop */}
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {(() => {
+            const cap = userClub?.stadiumCapacity ?? 10_000;
+            const stadiumLvl =
+              cap >= 55_000 ? 5 : cap >= 35_000 ? 4 : cap >= 20_000 ? 3 : cap >= 10_000 ? 2 : 1;
+            const backdropUrl =
+              activeTab === "squad" || activeTab === "scouting"
+                ? "/assets/backgrounds/pitch-tactics.jpg"
+                : activeTab === "market" || activeTab === "inbox"
+                  ? "/assets/backgrounds/transfer-room.jpg"
+                  : activeTab === "finances"
+                    ? `/assets/stadiums/level-${stadiumLvl}.jpg`
+                    : activeTab === "club_youth"
+                      ? "/assets/stadiums/level-2.jpg"
+                      : activeTab === "awards" || activeTab === "analytics"
+                        ? "/assets/backgrounds/trophy-tunnel.jpg"
+                        : "/assets/backgrounds/hero-stadium.jpg";
+
+            return (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 z-0 transition-opacity duration-500"
+              >
+                <div
+                  className="absolute inset-0 bg-cover bg-center bg-no-repeat opacity-25"
+                  style={{ backgroundImage: `url('${backdropUrl}')` }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-[var(--bg-canvas)]/78 via-[var(--bg-canvas)]/88 to-[var(--bg-canvas)]/95" />
+              </div>
+            );
+          })()}
+
           {/* Top Broadcast Ribbon */}
-          <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
+          <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 backdrop-blur">
             <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="lg:hidden">
@@ -428,7 +467,7 @@ export function GameShell() {
             </nav>
           </header>
 
-          <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 lg:px-6 lg:py-6 lg:pb-8">
+          <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 lg:px-6 lg:py-6 lg:pb-8">
             {activeTab === "overview" && (
               <LeagueOverviewTab save={activeSave} onPlayNextMatch={prepareNextMatch} />
             )}

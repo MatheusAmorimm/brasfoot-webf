@@ -247,6 +247,63 @@ export type GameCommand =
       readonly decision: "accept" | "decline";
     };
 
+import type {
+  MarketListingStatus,
+  TransferCounterOffer,
+  WillingnessLevel,
+} from "@/domain/services/transfer-market-service";
+
+export interface MarketSearchFiltersDto {
+  readonly query?: string;
+  readonly position?: string; // "ALL" or Position
+  readonly listingStatus?: "all" | MarketListingStatus | "expiring";
+  readonly willingness?: "all" | "interested";
+  readonly nationality?: string; // "ALL" or country code
+  readonly ageBracket?: "all" | "u21" | "prime" | "veteran";
+  readonly minOvr?: number;
+  readonly maxPrice?: number;
+  readonly sortBy?: "ovr" | "potential" | "price_asc" | "age_asc" | "willingness";
+  readonly limit?: number;
+}
+
+export interface MarketPlayerListingDto {
+  readonly playerId: string;
+  readonly clubId: string | null;
+  readonly clubName: string;
+  readonly clubAssetKey?: string;
+  readonly clubPrimaryColor: string;
+  readonly clubSecondaryColor: string;
+  readonly name: string;
+  readonly age: number;
+  readonly nationalityCode: string;
+  readonly primaryPosition: Position;
+  readonly overall: number;
+  readonly potential: number;
+  readonly known: boolean;
+  readonly ovrLabel: string;
+  readonly potLabel: string;
+  readonly marketValue: number;
+  readonly wage: number;
+  readonly morale: number;
+  readonly contractEndDate: string;
+  readonly contractMonthsRemaining: number;
+  readonly listingStatus: MarketListingStatus;
+  readonly willingnessScore: number;
+  readonly willingnessLevel: WillingnessLevel;
+  readonly willingnessReasons: readonly string[];
+  readonly askingFeeMin: number;
+  readonly askingFeeFair: number;
+  readonly loanFeeFair: number;
+  readonly demandedWage: number;
+  readonly demandedSigningBonus: number;
+}
+
+export interface MarketSearchResponseDto {
+  readonly totalMatches: number;
+  readonly countries: readonly string[];
+  readonly listings: readonly MarketPlayerListingDto[];
+}
+
 export interface GameCommandResponseDto {
   readonly ok: boolean;
   readonly save: GameSave;
@@ -255,5 +312,6 @@ export interface GameCommandResponseDto {
   readonly newlyUnlocked: readonly Achievement[];
   readonly toast?: string;
   readonly error?: string;
+  readonly counterOffer?: TransferCounterOffer;
   readonly soundEffect?: "deal_signed";
 }

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Binoculars, Send } from "lucide-react";
+import type { MarketPlayerListingDto } from "@/application/dtos/game-view.dto";
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { ALL_POSITIONS, type Position } from "@/domain/types/enums";
@@ -9,6 +10,7 @@ import { PlayerProfileModal } from "@/presentation/components/game/player-profil
 import { TransferNegotiationModal } from "@/presentation/components/game/transfer-negotiation-modal";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
+import { searchTransferMarketApi } from "@/presentation/lib/game-api-client";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 export function ScoutingTab({ save }: { readonly save: GameSave }) {
@@ -26,8 +28,22 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
   const [countryCode, setCountryCode] = useState(sortedRegions[0]?.countryCode ?? "BRA");
   const [targetPosition, setTargetPosition] = useState<Position | "ALL">("ALL");
   const [durationDays, setDurationDays] = useState<14 | 30 | 60>(30);
-  const [negotiatingPlayer, setNegotiatingPlayer] = useState<Player | null>(null);
+  const [negotiatingListing, setNegotiatingListing] = useState<MarketPlayerListingDto | null>(null);
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
+
+  const openNegotiation = async (player: Player) => {
+    try {
+      const res = await searchTransferMarketApi(save, {
+        query: player.name,
+        position: player.primaryPosition,
+        limit: 20,
+      });
+      const match = res.listings.find((l) => l.playerId === player.id);
+      if (match) setNegotiatingListing(match);
+    } catch {
+      // Ignore transient network errors; market tab remains available
+    }
+  };
 
   const clubById = useMemo(
     () => new Map(save.world.clubs.map((c) => [c.id, c])),
@@ -209,7 +225,7 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
                     <td className="py-2 text-right">
                       <button
                         type="button"
-                        onClick={() => setNegotiatingPlayer(p)}
+                        onClick={() => void openNegotiation(p)}
                         className="rounded-md bg-[var(--accent-primary)] px-2.5 py-1 text-[10px] font-bold text-slate-950"
                       >
                         Negociar
@@ -223,11 +239,11 @@ export function ScoutingTab({ save }: { readonly save: GameSave }) {
         )}
       </div>
 
-      {negotiatingPlayer && (
+      {negotiatingListing && (
         <TransferNegotiationModal
           save={save}
-          player={negotiatingPlayer}
-          onClose={() => setNegotiatingPlayer(null)}
+          listing={negotiatingListing}
+          onClose={() => setNegotiatingListing(null)}
         />
       )}
 

@@ -5,7 +5,12 @@ import type {
 } from "@/domain/entities/economy";
 import type { NewsHeadline } from "@/domain/entities/award";
 import type { GameSave } from "@/domain/entities/save";
-import { createSeededRng } from "@/domain/services/seeded-rng";
+import { createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
+import {
+  evaluateTransferNegotiation,
+  type SquadRolePromise,
+  type TransferCounterOffer,
+} from "@/domain/services/transfer-market-service";
 
 export interface NegotiateTransferInput {
   readonly playerId: string;
@@ -21,6 +26,11 @@ export interface NegotiateTransferInput {
   readonly goalBonus?: number;
   readonly assistBonus?: number;
   readonly autoRenewMinAppearances?: number | null;
+  readonly offeredWage?: number;
+  readonly signingBonus?: number;
+  readonly contractYears?: number;
+  readonly squadRole?: SquadRolePromise;
+  readonly enforceNegotiation?: boolean;
   readonly performanceBonus?: Omit<TransferPerformanceBonus, "paid"> | null;
   readonly mandatoryBuyTrigger?: Omit<
     MandatoryBuyTrigger,
@@ -31,6 +41,7 @@ export interface NegotiateTransferInput {
 export interface NegotiateTransferResult {
   readonly ok: boolean;
   readonly error?: string;
+  readonly counterOffer?: TransferCounterOffer;
   readonly save: GameSave;
   readonly contract?: TransferContract;
 }
@@ -60,11 +71,48 @@ export function negotiateTransfer(
   }
 
   const installments = gameSave.gameMode === "realistic" ? Math.max(1, input.installments ?? 1) : 1;
+  const signingBonus = Math.max(0, Math.round(input.signingBonus ?? 0));
+  const fromClubId = player.clubId;
+  const sellerClub = fromClubId
+    ? gameSave.world.clubs.find((c) => c.id === fromClubId) ?? null
+    : null;
+
+  if (input.enforceNegotiation) {
+    const verdict = evaluateTransferNegotiation({
+      player,
+      sellerClub,
+      buyerClub: buyer,
+      currentDate: gameSave.currentDate,
+      contractType: input.contractType,
+      fee: input.fee,
+      installments,
+      sellOnPercentage: input.sellOnPercentage ?? 0,
+      wageSplitPercentage: input.wageSplitPercentage ?? 100,
+      buyOptionFee: input.buyOptionFee ?? null,
+      hasMandatoryTrigger: Boolean(input.mandatoryBuyTrigger),
+      performanceBonusFee: input.performanceBonus?.bonusFee ?? 0,
+      offeredWage: input.offeredWage ?? player.wage,
+      signingBonus,
+      contractYears: Math.max(1, Math.min(5, input.contractYears ?? 3)),
+      squadRole: input.squadRole ?? "starter",
+    });
+
+    if (!verdict.accepted) {
+      return {
+        ok: false,
+        error: verdict.message,
+        counterOffer: verdict.counterOffer,
+        save: gameSave,
+      };
+    }
+  }
+
   const upfront = installments > 1 ? Math.round(input.fee * 0.4) : input.fee;
-  if (buyer.finances.balance < upfront) {
+  const totalImmediateOutflow = upfront + signingBonus;
+  if (buyer.finances.balance < totalImmediateOutflow) {
     return {
       ok: false,
-      error: `Saldo insuficiente em ${buyer.name} para a entrada de ${upfront}.`,
+      error: `Saldo insuficiente em ${buyer.name} para entrada + luvas (${totalImmediateOutflow.toLocaleString("pt-BR")}).`,
       save: gameSave,
     };
   }
@@ -72,8 +120,6 @@ export function negotiateTransfer(
   const remainingInstallments = installments > 1 ? installments - 1 : 0;
   const installmentAmount =
     remainingInstallments > 0 ? Math.round((input.fee - upfront) / remainingInstallments) : 0;
-
-  const fromClubId = player.clubId;
   const contract: TransferContract = {
     id: rng.uuid(),
     playerId: player.id,
@@ -137,7 +183,7 @@ export function negotiateTransfer(
     if (c.id === buyer.id) {
       return {
         ...c,
-        finances: { ...c.finances, balance: c.finances.balance - upfront },
+        finances: { ...c.finances, balance: c.finances.balance - totalImmediateOutflow },
       };
     }
     if (fromClubId && c.id === fromClubId) {
@@ -155,6 +201,11 @@ export function negotiateTransfer(
     return c;
   });
 
+  const nextContractEndYear =
+    input.contractYears !== undefined
+      ? parseIsoDate(gameSave.currentDate).year + Math.max(1, Math.min(5, input.contractYears))
+      : null;
+
   const players = gameSave.world.players.map((p) => {
     if (p.id !== player.id) return p;
     return {
@@ -162,6 +213,10 @@ export function negotiateTransfer(
       clubId: buyer.id,
       loanFromClubId: input.contractType === "loan" ? fromClubId : null,
       seasonsAtClub: 0,
+      wage: input.offeredWage !== undefined ? Math.max(1_000, Math.round(input.offeredWage)) : p.wage,
+      contractEndDate:
+        nextContractEndYear !== null ? `${nextContractEndYear}-12-31` : p.contractEndDate,
+      morale: input.enforceNegotiation ? Math.min(100, Math.max(70, p.morale + 10)) : p.morale,
       releaseClauseDomestic:
         input.releaseClauseDomestic !== undefined
           ? input.releaseClauseDomestic

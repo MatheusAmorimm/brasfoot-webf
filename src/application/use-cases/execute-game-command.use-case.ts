@@ -77,6 +77,7 @@ function failResult(
   currentSave: GameSave,
   existingUnlockedMap: ReadonlyMap<string, string>,
   error: string,
+  counterOffer?: GameCommandResponseDto["counterOffer"],
 ): GameCommandResponseDto {
   return {
     ok: false,
@@ -85,6 +86,7 @@ function failResult(
     unlockedAchievements: buildAchievementList(existingUnlockedMap),
     newlyUnlocked: [],
     error,
+    counterOffer,
   };
 }
 
@@ -230,7 +232,14 @@ export function executeGameCommand(
 
     case "negotiate_transfer": {
       const res = negotiateTransfer(save, command.input);
-      if (!res.ok) return failResult(save, unlockedAchievementsMap, res.error ?? "Transferência recusada.");
+      if (!res.ok) {
+        return failResult(
+          save,
+          unlockedAchievementsMap,
+          res.error ?? "Transferência recusada.",
+          res.counterOffer,
+        );
+      }
       return finalizeResult(
         res.save,
         unlockedAchievementsMap,

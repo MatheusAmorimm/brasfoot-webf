@@ -30,6 +30,7 @@ import { AppToast } from "@/presentation/components/app-toast";
 import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { NewGameWizard } from "@/presentation/components/new-game-wizard";
+import { SoundtrackBar } from "@/presentation/components/soundtrack-bar";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
@@ -186,6 +187,7 @@ export function SaveHub() {
           </div>
 
           <div className="space-y-3 border-t border-[var(--border-subtle)] pt-4">
+            <SoundtrackBar compact />
             <ThemeSwitcher />
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-3 text-xs">
               <div className="flex items-center gap-2">
