@@ -75,6 +75,25 @@ describe("getRefAssetUrl", () => {
       ),
     ).toBe("https://abc.supabase.co/storage/v1/object/public/game-assets/escudos/juventus.png");
   });
+
+  it("strips diacritics for remote Storage URLs while keeping local paths untouched", () => {
+    const remoteBase = "https://abc.supabase.co/storage/v1/object/public/game-assets";
+    expect(getRefAssetUrl("escudos/puskás_hun.png", remoteBase)).toBe(
+      `${remoteBase}/escudos/puskas_hun.png`,
+    );
+    expect(getRefAssetUrl("camisas/ProgrèsNiederkorn_lux.png", remoteBase)).toBe(
+      `${remoteBase}/camisas/ProgresNiederkorn_lux.png`,
+    );
+    expect(getRefAssetUrl("escudos/clubdeportivoguabirá_bol.png", remoteBase)).toBe(
+      `${remoteBase}/escudos/clubdeportivoguabira_bol.png`,
+    );
+    expect(getRefAssetUrl("camisas/cracóvia_pl.png", remoteBase)).toBe(
+      `${remoteBase}/camisas/cracovia_pl.png`,
+    );
+    expect(getRefAssetUrl("escudos/puskás_hun.png", "")).toBe(
+      "/assets/ref/escudos/puskás_hun.png",
+    );
+  });
 });
 
 describe("ensureCatalogLoaded", () => {

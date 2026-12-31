@@ -56,6 +56,10 @@ function getContentType(filePath) {
   }
 }
 
+function sanitizeStorageKey(key) {
+  return key.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
 function collectFiles(rootDir, remotePrefix) {
   const results = [];
   if (!fs.existsSync(rootDir)) {
@@ -71,9 +75,12 @@ function collectFiles(rootDir, remotePrefix) {
         walk(fullPath);
       } else {
         const rel = path.relative(rootDir, fullPath).replace(/\\/g, "/");
+        const rawRemotePath = `${remotePrefix}/${rel}`;
+        const remotePath = sanitizeStorageKey(rawRemotePath);
         results.push({
           localPath: fullPath,
-          remotePath: `${remotePrefix}/${rel}`,
+          remotePath,
+          hadNonAscii: rawRemotePath !== remotePath,
           contentType: getContentType(fullPath),
         });
       }
@@ -207,20 +214,31 @@ async function main() {
 
   await ensurePublicBucket(supabase);
 
+  const accentedOnly = process.argv.includes("--accented-only");
   const items = [];
-  const gzPath = buildCatalogGzip();
-  if (gzPath) {
-    items.push({
-      localPath: gzPath,
-      remotePath: "catalog.json.gz",
-      contentType: "application/gzip",
-    });
+  if (!accentedOnly) {
+    const gzPath = buildCatalogGzip();
+    if (gzPath) {
+      items.push({
+        localPath: gzPath,
+        remotePath: "catalog.json.gz",
+        hadNonAscii: false,
+        contentType: "application/gzip",
+      });
+    }
   }
 
   const refBaseDir = path.join(process.cwd(), "public", "assets", "ref");
   for (const dirName of REF_DIRS) {
-    const dirItems = collectFiles(path.join(refBaseDir, dirName), dirName);
-    console.log(`Encontrados ${dirItems.length} arquivo(s) em public/assets/ref/${dirName}`);
+    const allDirItems = collectFiles(path.join(refBaseDir, dirName), dirName);
+    const dirItems = accentedOnly
+      ? allDirItems.filter((item) => item.hadNonAscii)
+      : allDirItems;
+    if (!accentedOnly || dirItems.length > 0) {
+      console.log(
+        `Encontrados ${dirItems.length} arquivo(s)${accentedOnly ? " com acento" : ""} em public/assets/ref/${dirName}`,
+      );
+    }
     items.push(...dirItems);
   }
 

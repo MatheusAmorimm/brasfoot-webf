@@ -9,7 +9,8 @@ export function getRefAssetUrl(
       : process.env.NEXT_PUBLIC_ASSETS_BASE_URL;
   const trimmedBase = rawBase?.trim().replace(/\/+$/, "");
   if (trimmedBase) {
-    return `${trimmedBase}/${cleanPath}`;
+    const asciiPath = cleanPath.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return `${trimmedBase}/${asciiPath}`;
   }
   return `/assets/ref/${cleanPath}`;
 }
