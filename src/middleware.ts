@@ -33,6 +33,19 @@ function applySecurityHeaders(res: NextResponse): NextResponse {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
+  const isQaRoute =
+    pathname === "/qa-lab" ||
+    pathname.startsWith("/qa-lab/") ||
+    pathname.startsWith("/api/qa/");
+  if (
+    isQaRoute &&
+    (process.env.NODE_ENV !== "development" ||
+      Boolean(process.env.VERCEL) ||
+      Boolean(process.env.VERCEL_ENV))
+  ) {
+    return applySecurityHeaders(new NextResponse(null, { status: 404 }));
+  }
+
   if (pathname.startsWith("/api/")) {
     // 1. CSRF / Same-Origin check on mutating API endpoints
     if (MUTATING_METHODS.has(req.method) && !isSameOriginRequest(req)) {

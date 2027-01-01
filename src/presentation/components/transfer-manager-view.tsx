@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowLeftRight, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, FlaskConical, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import type {
   CatalogClubSummary,
   CatalogPlayerSummary,
@@ -178,6 +178,15 @@ export function TransferManagerView() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
+            {process.env.NODE_ENV === "development" && (
+              <Link
+                href="/qa-lab"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--accent-primary)]/15 px-3 py-2 text-xs font-bold text-[var(--accent-primary)] transition hover:bg-[var(--accent-primary)]/25"
+              >
+                <FlaskConical className="h-3.5 w-3.5" />
+                Laboratório QA
+              </Link>
+            )}
             <ThemeSwitcher />
             <AuthBar />
           </div>

@@ -3,8 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
+    "dev:webpack": "next dev",
     "build": "node -e \"require('fs').rmSync('.next/cache',{recursive:true,force:true})\" && next build",
+    "build:turbo": "node -e \"require('fs').rmSync('.next/cache',{recursive:true,force:true})\" && next build --turbopack",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

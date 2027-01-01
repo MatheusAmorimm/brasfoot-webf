@@ -9,6 +9,7 @@ import {
   Calendar,
   Cloud,
   Download,
+  FlaskConical,
   FolderKanban,
   Lock,
   LogOut,
@@ -125,6 +126,7 @@ export function SaveHub() {
   const unlockedCount = unlockedAchievements.filter((a) => a.unlockedAt !== null).length;
   const latestSave = saves[0];
   const isAdmin = Boolean(authUser?.isAdmin);
+  const showQaLab = isAdmin && process.env.NODE_ENV === "development";
 
   async function handleOpen(saveId: string) {
     const ok = await openSave(saveId);
@@ -171,13 +173,24 @@ export function SaveHub() {
                 Nova Carreira
               </button>
               {isAdmin && (
-                <Link
-                  href="/transfer-manager"
-                  className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                >
-                  <ShieldCheck className="h-4 w-4 text-[var(--accent-secondary)]" />
-                  Painel Admin ({transferOverrides.length})
-                </Link>
+                <>
+                  <Link
+                    href="/transfer-manager"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-[var(--accent-secondary)]" />
+                    Painel Admin ({transferOverrides.length})
+                  </Link>
+                  {showQaLab && (
+                    <Link
+                      href="/qa-lab"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[var(--text-secondary)] transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                    >
+                      <FlaskConical className="h-4 w-4 text-[var(--accent-primary)]" />
+                      Laboratório QA (10 Telas)
+                    </Link>
+                  )}
+                </>
               )}
               <button
                 type="button"
@@ -242,13 +255,24 @@ export function SaveHub() {
             <div className="flex items-center gap-2">
               <ThemeSwitcher />
               {isAdmin && (
-                <Link
-                  href="/transfer-manager"
-                  title="Painel Administrativo"
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2"
-                >
-                  <ShieldCheck className="h-4 w-4 text-[var(--accent-secondary)]" />
-                </Link>
+                <>
+                  <Link
+                    href="/transfer-manager"
+                    title="Painel Administrativo"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2"
+                  >
+                    <ShieldCheck className="h-4 w-4 text-[var(--accent-secondary)]" />
+                  </Link>
+                  {showQaLab && (
+                    <Link
+                      href="/qa-lab"
+                      title="Laboratório QA"
+                      className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2"
+                    >
+                      <FlaskConical className="h-4 w-4 text-[var(--accent-primary)]" />
+                    </Link>
+                  )}
+                </>
               )}
             </div>
           </div>
