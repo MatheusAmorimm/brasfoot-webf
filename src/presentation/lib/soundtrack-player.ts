@@ -27,12 +27,14 @@ class SoundtrackController {
   private tracks: SoundtrackTrack[] = [];
   private currentIndex = 0;
   private playing = false;
+  private userPaused = false;
   private muted = false;
   private shuffle = true;
   private volume = 0.35;
   private ducked = false;
   private loaded = false;
   private loadPromise: Promise<void> | null = null;
+  private unlockHandler: (() => void) | null = null;
   private listeners = new Set<Listener>();
 
   constructor() {
@@ -119,6 +121,27 @@ class SoundtrackController {
     return this.loadPromise;
   }
 
+  private clearUnlockListener(): void {
+    if (typeof window === "undefined" || !this.unlockHandler) return;
+    window.removeEventListener("pointerdown", this.unlockHandler);
+    window.removeEventListener("keydown", this.unlockHandler);
+    this.unlockHandler = null;
+  }
+
+  private armUnlockOnGesture(): void {
+    if (typeof window === "undefined" || this.unlockHandler || this.userPaused || this.muted) {
+      return;
+    }
+    this.unlockHandler = () => {
+      this.clearUnlockListener();
+      if (!this.userPaused && !this.muted && !this.playing && this.tracks.length > 0) {
+        this.loadAndPlayCurrent();
+      }
+    };
+    window.addEventListener("pointerdown", this.unlockHandler, { once: true });
+    window.addEventListener("keydown", this.unlockHandler, { once: true });
+  }
+
   private loadAndPlayCurrent(): void {
     const track = this.tracks[this.currentIndex];
     const audio = this.ensureAudio();
@@ -131,13 +154,34 @@ class SoundtrackController {
     void audio
       .play()
       .then(() => {
+        this.clearUnlockListener();
         this.playing = true;
         this.emit();
       })
       .catch(() => {
         this.playing = false;
+        if (!this.userPaused && !this.muted) {
+          this.armUnlockOnGesture();
+        }
         this.emit();
       });
+  }
+
+  public async startAutoPlay(): Promise<void> {
+    if (this.userPaused || this.playing || this.muted) return;
+    await this.loadTracks();
+    if (this.tracks.length === 0 || this.userPaused || this.playing || this.muted) return;
+    this.loadAndPlayCurrent();
+  }
+
+  public stop(): void {
+    this.clearUnlockListener();
+    if (this.audio) {
+      this.audio.pause();
+    }
+    this.playing = false;
+    this.userPaused = false;
+    this.emit();
   }
 
   public togglePlay(): void {
@@ -145,10 +189,14 @@ class SoundtrackController {
     const audio = this.ensureAudio();
     if (!audio) return;
     if (this.playing) {
+      this.userPaused = true;
+      this.clearUnlockListener();
       audio.pause();
       this.playing = false;
       this.emit();
     } else {
+      this.userPaused = false;
+      this.clearUnlockListener();
       this.loadAndPlayCurrent();
     }
   }

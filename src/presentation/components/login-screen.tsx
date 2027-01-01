@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Cloud, Eye, EyeOff, KeyRound, Lock, Shield, Trophy, User } from "lucide-react";
 import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 import { AppToast } from "@/presentation/components/app-toast";
@@ -8,6 +8,7 @@ import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
 import { runAuthPreflight } from "@/presentation/lib/auth-preflight";
+import { soundtrackPlayer } from "@/presentation/lib/soundtrack-player";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 type AuthMode = "login" | "signup" | "forgot";
@@ -28,6 +29,10 @@ export function LoginScreen() {
   const [trap, setTrap] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const mountedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    void soundtrackPlayer.loadTracks();
+  }, []);
 
   const policyOk = mode !== "signup" || isPasswordHintValid(password);
   const matches = mode !== "signup" || (confirm.length > 0 && password === confirm);
