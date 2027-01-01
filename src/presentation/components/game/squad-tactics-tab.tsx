@@ -2,10 +2,13 @@
 
 import { useMemo, useState } from "react";
 import {
+  BookmarkPlus,
+  Dumbbell,
   LayoutGrid,
   List,
   Sparkles,
   Target,
+  Trash2,
 } from "lucide-react";
 import type { SquadPitchSlotDto } from "@/application/dtos/game-view.dto";
 import type { Club } from "@/domain/entities/club";
@@ -190,6 +193,8 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const [selectedReserveId, setSelectedReserveId] = useState<string | null>(null);
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
   const [renewPlayer, setRenewPlayer] = useState<Player | null>(null);
+  const [showSavedTactics, setShowSavedTactics] = useState(false);
+  const [presetName, setPresetName] = useState("");
 
   const isRealistic = save.gameMode === "realistic";
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
@@ -254,14 +259,17 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     starterIds?: readonly string[];
     markingStyle?: MarkingStyle;
     attackFocus?: AttackFocus;
+    clearCustomSlots?: boolean;
   }) => {
-    void updateTactics(
-      next.formation ?? userClub.tactics.formation,
-      next.mentality ?? userClub.tactics.mentality,
-      next.starterIds ?? orderedStarterIds,
-      next.markingStyle ?? activeMarking,
-      next.attackFocus ?? activeFocus,
-    );
+    void dispatchCommand({
+      type: "update_tactics",
+      formation: next.formation ?? userClub.tactics.formation,
+      mentality: next.mentality ?? userClub.tactics.mentality,
+      starterIds: next.starterIds ?? orderedStarterIds,
+      markingStyle: next.markingStyle ?? activeMarking,
+      attackFocus: next.attackFocus ?? activeFocus,
+      clearCustomSlots: next.clearCustomSlots,
+    });
   };
 
   const applySwapOrReplace = (targetSlotIndex: number, sourcePlayerId: string) => {
@@ -353,6 +361,11 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     });
   };
 
+  const _unusedUpdateTactics = updateTactics;
+  void _unusedUpdateTactics;
+  const savedTactics = userClub.tactics.savedTactics ?? [];
+  const trainingFocus = userClub.trainingFocus ?? "assistant";
+
   return (
     <div className="space-y-3">
       {/* Header matching Image 1: ESCALAÇÃO E TÁTICAS */}
@@ -427,6 +440,14 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
               onSlotClick={handleSlotClick}
               onSlotDoubleClick={(p) => setProfilePlayer(p)}
               onDropIntoSlot={applySwapOrReplace}
+              onMoveSlotToZone={(slotIndex, zoneId) => {
+                clearSelection();
+                void dispatchCommand({ type: "move_slot_zone", slotIndex, zoneId });
+              }}
+              useDefaultLineup={userClub.tactics.useDefaultLineup ?? true}
+              onToggleDefaultLineup={(enabled) =>
+                void dispatchCommand({ type: "toggle_default_lineup", enabled })
+              }
               onClearSelection={clearSelection}
             />
 
@@ -580,9 +601,16 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
 
             {/* Right: Vertical Formação Sidebar (exact Image 1!) */}
             <div className="flex flex-col gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow">
-              <p className="text-center text-xs font-black uppercase tracking-wider text-[var(--text-primary)]">
-                Formação
-              </p>
+              <div className="text-center">
+                <p className="text-xs font-black uppercase tracking-wider text-[var(--text-primary)]">
+                  Formação
+                </p>
+                {lineup.isCustomFormation && (
+                  <p className="mt-0.5 text-[10px] font-bold text-cyan-300">
+                    {lineup.formationLabel ?? "Personalizada"}
+                  </p>
+                )}
+              </div>
               <div className="flex flex-col gap-1.5">
                 {FORMATIONS.map((f) => (
                   <button
@@ -590,10 +618,10 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                     type="button"
                     onClick={() => {
                       clearSelection();
-                      saveTactics({ formation: f });
+                      saveTactics({ formation: f, clearCustomSlots: true });
                     }}
                     className={`w-full rounded-md border py-2 text-center font-mono text-xs font-black transition ${
-                      userClub.tactics.formation === f
+                      !lineup.isCustomFormation && userClub.tactics.formation === f
                         ? "border-sky-400 bg-sky-500 text-slate-950 shadow"
                         : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-sky-400/60"
                     }`}
@@ -601,6 +629,106 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                     {f}
                   </button>
                 ))}
+              </div>
+
+              {/* Táticas Salvas (Brasfoot Manual) */}
+              <button
+                type="button"
+                onClick={() => setShowSavedTactics((v) => !v)}
+                className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-emerald-500/50 bg-emerald-500/15 py-1.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+              >
+                <BookmarkPlus className="h-3.5 w-3.5" />
+                Táticas salvas ({savedTactics.length})
+              </button>
+              {showSavedTactics && (
+                <div className="space-y-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 text-[10px]">
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      placeholder="Nome..."
+                      value={presetName}
+                      onChange={(e) => setPresetName(e.target.value)}
+                      className="min-w-0 flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1 text-[10px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void dispatchCommand({
+                          type: "save_tactic_preset",
+                          name: presetName || lineup.formationLabel || userClub.tactics.formation,
+                        });
+                        setPresetName("");
+                      }}
+                      className="rounded bg-[var(--accent-primary)] px-2 py-1 font-black text-slate-950"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                  {savedTactics.length === 0 ? (
+                    <p className="text-center text-[9px] text-[var(--text-secondary)]">
+                      Nenhuma salva ainda.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1">
+                      {savedTactics.map((pr) => (
+                        <li key={pr.id} className="flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearSelection();
+                              void dispatchCommand({ type: "load_tactic_preset", presetId: pr.id });
+                            }}
+                            className="truncate text-left font-bold text-sky-300 hover:underline"
+                          >
+                            {pr.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void dispatchCommand({ type: "delete_tactic_preset", presetId: pr.id })
+                            }
+                            aria-label="Remover tática"
+                            className="text-rose-400 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {/* Treino Semanal (Brasfoot Manual p. 4) */}
+              <div className="space-y-1 border-t border-[var(--border-subtle)] pt-2">
+                <p className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-[var(--text-secondary)]">
+                  <Dumbbell className="h-3 w-3" />
+                  Treino Semanal
+                </p>
+                <div className="grid grid-cols-1 gap-1">
+                  {(
+                    [
+                      { id: "primary", label: "Principais" },
+                      { id: "secondary", label: "Secundárias" },
+                      { id: "assistant", label: "Auxiliar" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        void dispatchCommand({ type: "update_training_focus", focus: opt.id })
+                      }
+                      className={`rounded border px-1.5 py-1 text-[10px] font-bold transition ${
+                        trainingFocus === opt.id
+                          ? "border-emerald-400 bg-emerald-500/20 text-emerald-300"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="mt-auto grid grid-cols-2 gap-1 border-t border-[var(--border-subtle)] pt-2 text-center">
@@ -835,20 +963,71 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       {formatDatePtBr(p.contractEndDate)}
                     </td>
                     <td className="py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isRealistic
-                            ? setRenewPlayer(p)
-                            : void dispatchCommand({
-                                type: "renew_contract_classic",
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void dispatchCommand({
+                              type: "set_player_transfer_status",
+                              playerId: p.id,
+                              listing: p.transferListing === "sale" ? "none" : "sale",
+                            })
+                          }
+                          className={`rounded-md border px-1.5 py-1 text-[10px] font-bold ${
+                            p.transferListing === "sale"
+                              ? "border-amber-400 bg-amber-500/20 text-amber-300"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
+                          }`}
+                        >
+                          Venda
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void dispatchCommand({
+                              type: "set_player_transfer_status",
+                              playerId: p.id,
+                              listing: p.transferListing === "loan" ? "none" : "loan",
+                            })
+                          }
+                          className={`rounded-md border px-1.5 py-1 text-[10px] font-bold ${
+                            p.transferListing === "loan"
+                              ? "border-sky-400 bg-sky-500/20 text-sky-300"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
+                          }`}
+                        >
+                          Emp.
+                        </button>
+                        {p.age >= 32 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void dispatchCommand({
+                                type: "retire_and_promote",
                                 playerId: p.id,
                               })
-                        }
-                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
-                      >
-                        {isRealistic ? "Renovar" : "Renovar +3a"}
-                      </button>
+                            }
+                            title="Aposentar veterano e promover jovem da base na mesma posição"
+                            className="rounded-md border border-rose-500/50 bg-rose-500/15 px-1.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25"
+                          >
+                            Aposentar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isRealistic
+                              ? setRenewPlayer(p)
+                              : void dispatchCommand({
+                                  type: "renew_contract_classic",
+                                  playerId: p.id,
+                                })
+                          }
+                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
+                        >
+                          {isRealistic ? "Renovar" : "Renovar +3a"}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

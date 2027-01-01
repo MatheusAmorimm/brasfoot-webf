@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FileText } from "lucide-react";
+import { CalendarPlus, FileText } from "lucide-react";
 import type { Fixture } from "@/domain/entities/fixture";
 import { WEATHER_LABELS_PT } from "@/domain/types/enums";
 import type { GameSave } from "@/domain/entities/save";
@@ -9,10 +9,20 @@ import { CupBracketView } from "@/presentation/components/game/cup-bracket-view"
 import { MatchLogModal } from "@/presentation/components/game/match-log-modal";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { COMPETITION_LABELS_PT, formatDatePtBr } from "@/presentation/lib/format";
+import { useGameStore } from "@/presentation/stores/game-store";
+
+function addIsoDays(iso: string, days: number): string {
+  const dt = new Date(`${iso}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
 
 export function CalendarTab({ save }: { readonly save: GameSave }) {
+  const dispatchCommand = useGameStore((s) => s.dispatchCommand);
   const [compFilter, setCompFilter] = useState("ALL");
   const [selectedFixture, setSelectedFixture] = useState<Fixture | null>(null);
+  const [friendlyOpponentId, setFriendlyOpponentId] = useState("");
+  const [friendlyDate, setFriendlyDate] = useState(() => addIsoDays(save.currentDate, 5));
   const clubById = useMemo(
     () => new Map(save.world.clubs.map((c) => [c.id, c])),
     [save.world.clubs],
@@ -47,8 +57,62 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
     ? save.world.fixtures.filter((f) => f.leagueId === selectedLeague.id)
     : [];
 
+  const friendlyOptions = useMemo(
+    () =>
+      save.world.clubs
+        .filter((c) => c.id !== save.userClubId)
+        .sort((a, b) => b.reputation - a.reputation || a.name.localeCompare(b.name, "pt-BR"))
+        .slice(0, 80)
+        .map((c) => ({ value: c.id, label: c.name, hint: `Rep ${c.reputation}` })),
+    [save.world.clubs, save.userClubId],
+  );
+
   return (
     <div className="space-y-4">
+      {/* Marcar Amistoso (Brasfoot F9) */}
+      <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
+        <div>
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold">
+            <CalendarPlus className="h-4 w-4 text-[var(--accent-primary)]" />
+            Marcar Amistoso (F9)
+          </h3>
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            Agende jogos preparatórios em datas livres para ganhar renda e testar o elenco.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <CustomSelect
+            value={friendlyOpponentId}
+            onChange={setFriendlyOpponentId}
+            searchable
+            placeholder="Escolha o adversário..."
+            className="w-56"
+            options={friendlyOptions}
+          />
+          <input
+            type="date"
+            value={friendlyDate}
+            min={addIsoDays(save.currentDate, 1)}
+            onChange={(e) => setFriendlyDate(e.target.value)}
+            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-xs"
+          />
+          <button
+            type="button"
+            disabled={!friendlyOpponentId || !friendlyDate}
+            onClick={() =>
+              void dispatchCommand({
+                type: "schedule_friendly",
+                opponentClubId: friendlyOpponentId,
+                matchDate: friendlyDate,
+              })
+            }
+            className="rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-bold text-slate-950 hover:opacity-90 disabled:opacity-40"
+          >
+            Agendar
+          </button>
+        </div>
+      </div>
+
       {selectedLeague && (
         <CupBracketView
           fixtures={selectedLeagueFixtures}

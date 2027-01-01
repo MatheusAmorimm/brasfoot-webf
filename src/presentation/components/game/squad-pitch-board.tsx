@@ -14,6 +14,7 @@ import {
   PlayerJerseyToken,
   type LivePlayerPitchStatus,
 } from "@/presentation/components/game/player-jersey-token";
+import { VISUAL_PITCH_ZONES } from "@/presentation/lib/tactical-zones";
 
 const MENTALITY_LABELS_PT: Readonly<Record<TacticalMentality, string>> = {
   defensive: "Contra-ataque",
@@ -38,6 +39,9 @@ interface SquadPitchBoardProps {
   readonly onSlotClick: (slot: SquadPitchSlotDto) => void;
   readonly onSlotDoubleClick: (player: Player) => void;
   readonly onDropIntoSlot: (targetSlotIndex: number, sourcePlayerId: string) => void;
+  readonly onMoveSlotToZone?: (slotIndex: number, zoneId: string) => void;
+  readonly useDefaultLineup?: boolean;
+  readonly onToggleDefaultLineup?: (enabled: boolean) => void;
   readonly onClearSelection: () => void;
 }
 
@@ -58,9 +62,14 @@ export function SquadPitchBoard({
   onSlotClick,
   onSlotDoubleClick,
   onDropIntoSlot,
+  onMoveSlotToZone,
+  useDefaultLineup,
+  onToggleDefaultLineup,
   onClearSelection,
 }: SquadPitchBoardProps) {
   const [dragTargetSlot, setDragTargetSlot] = useState<number | null>(null);
+  const [draggingSlotIndex, setDraggingSlotIndex] = useState<number | null>(null);
+  const [hoverZoneId, setHoverZoneId] = useState<string | null>(null);
 
   const selectedSlotPlayer =
     selectedSlotIndex !== null
@@ -140,10 +149,20 @@ export function SquadPitchBoard({
           if (readOnly) return;
           const target = (e.target as HTMLElement | null)?.closest("[data-player-id]");
           const pid = target?.getAttribute("data-player-id");
+          const sIdxRaw = target?.getAttribute("data-slot-index");
           if (pid) {
             e.dataTransfer.setData("text/plain", pid);
             e.dataTransfer.effectAllowed = "move";
           }
+          if (sIdxRaw !== null && sIdxRaw !== undefined && sIdxRaw !== "") {
+            const parsed = Number.parseInt(sIdxRaw, 10);
+            if (!Number.isNaN(parsed)) setDraggingSlotIndex(parsed);
+          }
+        }}
+        onDragEndCapture={() => {
+          setDraggingSlotIndex(null);
+          setHoverZoneId(null);
+          setDragTargetSlot(null);
         }}
       >
         {/* Crisp SVG Pitch Markings */}
@@ -179,11 +198,93 @@ export function SquadPitchBoard({
           <path d="M 93 129 A 3 3 0 0 1 96 126" fill="none" stroke="rgba(255,255,255,0.65)" strokeWidth="0.5" />
         </svg>
 
+        {/* Free-Positioning Ghost Zone Grid (matches Brasfoot custom tactics reference!) */}
+        {!readOnly &&
+          onMoveSlotToZone &&
+          (draggingSlotIndex !== null || (selectedSlotIndex !== null && selectedSlotIndex > 0)) &&
+          VISUAL_PITCH_ZONES.map((zone) => {
+            if (zone.sector === "GK") return null;
+            const occupied = lineup.slots.some(
+              (s) => Math.hypot(s.xPercent - zone.xPercent, s.yPercent - zone.yPercent) < 8,
+            );
+            if (occupied) return null;
+            const isHovered = hoverZoneId === zone.zoneId;
+            const activeSlotIdx = draggingSlotIndex ?? selectedSlotIndex;
+            if (activeSlotIdx === null || activeSlotIdx <= 0) return null;
+
+            return (
+              <button
+                key={zone.zoneId}
+                type="button"
+                onClick={() => {
+                  onMoveSlotToZone(activeSlotIdx, zone.zoneId);
+                  setHoverZoneId(null);
+                  setDraggingSlotIndex(null);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (hoverZoneId !== zone.zoneId) setHoverZoneId(zone.zoneId);
+                }}
+                onDragLeave={() => {
+                  if (hoverZoneId === zone.zoneId) setHoverZoneId(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setHoverZoneId(null);
+                  setDraggingSlotIndex(null);
+                  onMoveSlotToZone(activeSlotIdx, zone.zoneId);
+                }}
+                title={`Mover jogador para ${zone.label}`}
+                style={{
+                  position: "absolute",
+                  left: `${zone.xPercent}%`,
+                  top: `${zone.yPercent}%`,
+                  transform: "translate(-50%, -50%)",
+                }}
+                className={`z-10 flex flex-col items-center justify-center transition ${
+                  isHovered ? "scale-115 opacity-100" : "opacity-75 hover:scale-110 hover:opacity-100"
+                }`}
+              >
+                <svg
+                  width={compact ? 30 : 38}
+                  height={compact ? 30 : 38}
+                  viewBox="0 0 64 64"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M21 7 L43 7 L51 11 L59 22 L51 31 L46 25 L46 55 Q32 58 18 55 L18 25 L13 31 L5 22 L13 11 Z"
+                    fill={isHovered ? "rgba(56, 189, 248, 0.35)" : "rgba(15, 23, 42, 0.55)"}
+                    stroke={isHovered ? "#38bdf8" : "#67e8f9"}
+                    strokeWidth="2.8"
+                    strokeDasharray={isHovered ? undefined : "4 2"}
+                  />
+                </svg>
+                <span
+                  className="pointer-events-none font-mono text-[9px] font-black leading-none text-cyan-200"
+                  style={{
+                    position: "absolute",
+                    left: "50%",
+                    top: "52%",
+                    transform: "translate(-50%, -50%)",
+                    textShadow: "0 1px 2px rgba(0,0,0,0.95)",
+                  }}
+                >
+                  {zone.label}
+                </span>
+              </button>
+            );
+          })}
+
         {/* Positioned 11 Brasfoot Jersey Tokens */}
         {lineup.slots.map((slot) => {
           const player = slot.playerId ? playerById.get(slot.playerId) ?? null : null;
           return (
-            <div key={`${lineup.formation}-${slot.index}`} data-player-id={player?.id ?? ""}>
+            <div
+              key={`${lineup.formation}-${slot.index}`}
+              data-player-id={player?.id ?? ""}
+              data-slot-index={slot.index}
+            >
               <PlayerJerseyToken
                 club={club}
                 slot={slot}
@@ -290,8 +391,19 @@ export function SquadPitchBoard({
           ) : (
             <p className="text-white/70">
               {helperHint ??
-                "Arraste ou clique nas camisas para trocar posições · Duplo clique abre o perfil."}
+                "Arraste ou clique em um titular para trocar ou mover livremente para qualquer zona."}
             </p>
+          )}
+          {!readOnly && onToggleDefaultLineup && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-white/90">
+              <input
+                type="checkbox"
+                checked={useDefaultLineup ?? true}
+                onChange={(e) => onToggleDefaultLineup(e.target.checked)}
+                className="h-3.5 w-3.5 accent-emerald-400"
+              />
+              escalação padrão
+            </label>
           )}
         </div>
       )}

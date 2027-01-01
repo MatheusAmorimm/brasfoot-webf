@@ -75,6 +75,7 @@ export interface Player {
   readonly seasonsAtClub: number;
   readonly seasonStats: PlayerSeasonStats;
   readonly loanFromClubId: string | null;
+  readonly transferListing?: "none" | "sale" | "loan";
 }
 
 export function createEmptySeasonStats(): PlayerSeasonStats {

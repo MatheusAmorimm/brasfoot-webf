@@ -36,6 +36,8 @@ const GLOBAL_TYPES = new Set([
 
 export function AwardsPressTab({ save }: { readonly save: GameSave }) {
   const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
+  const gameView = useGameStore((s) => s.gameView);
+  const rankings = gameView?.brasfootRankings ?? null;
   const [newsFilter, setNewsFilter] = useState("ALL");
 
   const globalAwards = useMemo(
@@ -124,6 +126,89 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
           </div>
         )}
       </section>
+
+      {/* Rankings Clássicos do Brasfoot (Manual p. 7–8) */}
+      {rankings && (
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold">Ranking de Técnicos</h2>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Sua posição: #{rankings.managerRanking.rankingPosition} ·{" "}
+                  <strong>{rankings.managerRanking.points} pts</strong> ({rankings.managerRanking.titles} título(s))
+                </p>
+              </div>
+              <span className="rounded-lg bg-[var(--accent-primary)]/15 px-2.5 py-1 text-[10px] font-black text-[var(--accent-primary)]">
+                {rankings.managerRanking.matchesWon}V · {rankings.managerRanking.matchesDrawn}E · {rankings.managerRanking.matchesLost}D
+              </span>
+            </div>
+            <div className="max-h-56 overflow-y-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="py-1.5">#</th>
+                    <th className="py-1.5">Técnico</th>
+                    <th className="py-1.5">Clube</th>
+                    <th className="py-1.5 text-center">Títulos</th>
+                    <th className="py-1.5 text-right">Pts</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]/40">
+                  {rankings.managerRanking.topManagers.map((m, idx) => (
+                    <tr
+                      key={`${m.name}-${m.clubName}-${idx}`}
+                      className={m.isUser ? "bg-[var(--accent-primary)]/12 font-bold text-[var(--accent-primary)]" : ""}
+                    >
+                      <td className="py-1.5 font-mono">{idx + 1}</td>
+                      <td className="py-1.5">{m.name}</td>
+                      <td className="py-1.5 truncate text-[var(--text-secondary)]">{m.clubName}</td>
+                      <td className="py-1.5 text-center">{m.titles}</td>
+                      <td className="py-1.5 text-right font-mono font-bold">{m.points}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+            <div>
+              <h2 className="text-sm font-bold">Ranking de Clubes (Pontos &amp; Títulos)</h2>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Pontos acumulados em todas as competições e peso de títulos.
+              </p>
+            </div>
+            <div className="max-h-56 overflow-y-auto text-xs">
+              <table className="w-full text-left">
+                <thead className="border-b border-[var(--border-subtle)] text-[10px] text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="py-1.5">#</th>
+                    <th className="py-1.5">Clube</th>
+                    <th className="py-1.5 text-center">J</th>
+                    <th className="py-1.5 text-center">SG</th>
+                    <th className="py-1.5 text-right">Pts</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]/40">
+                  {rankings.clubRankings.byPoints.map((c, idx) => (
+                    <tr
+                      key={c.clubId}
+                      className={c.clubId === save.userClubId ? "bg-[var(--accent-primary)]/12 font-bold text-[var(--accent-primary)]" : ""}
+                    >
+                      <td className="py-1.5 font-mono">{idx + 1}</td>
+                      <td className="py-1.5">{c.clubName}</td>
+                      <td className="py-1.5 text-center">{c.played}</td>
+                      <td className="py-1.5 text-center">{c.goalDifference}</td>
+                      <td className="py-1.5 text-right font-mono font-bold">{c.points}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Global Awards */}

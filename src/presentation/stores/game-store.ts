@@ -318,6 +318,7 @@ interface GameStoreState {
 
   createNewSave: (input: {
     name: string;
+    managerName?: string;
     gameMode: GameMode;
     userClubId: string;
     selectedCountryCodes: string[];
@@ -807,7 +808,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (
       command.type === "update_tactics" ||
       command.type === "update_roles" ||
-      command.type === "auto_pick_lineup"
+      command.type === "auto_pick_lineup" ||
+      command.type === "move_slot_zone" ||
+      command.type === "save_tactic_preset" ||
+      command.type === "load_tactic_preset" ||
+      command.type === "delete_tactic_preset" ||
+      command.type === "toggle_default_lineup" ||
+      command.type === "update_training_focus"
     ) {
       const userClub = activeSave.world.clubs.find((c) => c.id === activeSave.userClubId);
       if (!userClub) return { ok: false, error: "Clube não encontrado." };
@@ -824,7 +831,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const latestSave = get().activeSave ?? activeSave;
         const latestView = get().gameView ?? gameView;
         const nextClubs = latestSave.world.clubs.map((c) =>
-          c.id === userClub.id ? { ...c, tactics: res.tactics } : c,
+          c.id === userClub.id
+            ? {
+                ...c,
+                tactics: res.tactics,
+                trainingFocus: res.trainingFocus ?? c.trainingFocus,
+              }
+            : c,
         );
         const nextSave: GameSave = {
           ...latestSave,

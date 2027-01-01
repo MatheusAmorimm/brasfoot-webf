@@ -13,7 +13,9 @@ import {
   generateGroupedRoundRobinFixtures,
   generateKnockoutOpeningFixtures,
   generateRoundRobinFixtures,
+  getCompetitionDateRange,
   getSeasonDateRange,
+  resolveFixtureDateConflicts,
   sortStandings,
 } from "@/domain/services/calendar-scheduler";
 import {
@@ -415,13 +417,21 @@ export function transitionRegionSeason(
           ? clubsInStateTier.map((c) => c.id)
           : [...clubMap.values()].filter((c) => c.regionId === region.id).slice(0, 32).map((c) => c.id);
 
+    const compRange = getCompetitionDateRange({
+      countryCode: region.countryCode,
+      competitionType: league.competitionType,
+      division: league.division,
+      calendarType: region.calendarType,
+      baseYear: nextYear,
+    });
+
     updatedSeasons.push({
       id: seasonId,
       leagueId: league.id,
       seasonNumber: nextNumber,
-      label: range.label,
-      startDate: range.startDate,
-      endDate: range.endDate,
+      label: compRange.label,
+      startDate: compRange.startDate,
+      endDate: compRange.endDate,
       status: "active",
       championClubId: null,
       standings: createInitialStandings(participantIds),
@@ -435,19 +445,21 @@ export function transitionRegionSeason(
               seasonId,
               participantIds,
               league.groupCount ?? 1,
-              isStructuredState ? `${nextYear}-01-14` : range.startDate,
-              isStructuredState ? `${nextYear}-04-12` : range.endDate,
+              compRange.startDate,
+              compRange.endDate,
               rng,
+              compRange.blockedRanges,
             )
           : generateRoundRobinFixtures(
               league,
               seasonId,
               participantIds,
-              isStructuredState ? `${nextYear}-01-14` : range.startDate,
-              isStructuredState ? `${nextYear}-04-12` : range.endDate,
+              compRange.startDate,
+              compRange.endDate,
               rng,
+              compRange.blockedRanges,
             )
-        : generateKnockoutOpeningFixtures(league, seasonId, participantIds, range.startDate, rng);
+        : generateKnockoutOpeningFixtures(league, seasonId, participantIds, compRange.startDate, rng);
     nextFixtures.push(...newFixtures);
   }
 
@@ -572,6 +584,9 @@ export function transitionRegionSeason(
     clubMap.set(club.id, { ...club, pitchCondition: clamp(club.pitchCondition + 35, 0, 100) });
   }
 
+  const leagueById = new Map(world.leagues.map((l) => [l.id, l]));
+  const deconflictedFixtures = resolveFixtureDateConflicts(nextFixtures, leagueById);
+
   const nextWorld: SaveWorldState = {
     ...world,
     seasons: updatedSeasons,
@@ -579,7 +594,7 @@ export function transitionRegionSeason(
     players: nextPlayers,
     playerHistory: nextHistory,
     contracts: finalizedContracts,
-    fixtures: nextFixtures,
+    fixtures: deconflictedFixtures,
   };
 
   const sanity = runSeasonSanityCheck(nextWorld, region.id);

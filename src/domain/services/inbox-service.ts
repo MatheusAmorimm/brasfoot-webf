@@ -70,6 +70,7 @@ export function createInitialInboxEmails(save: GameSave): readonly ManagerEmail[
       club.leagueId === null ||
       (natLeague !== null && natLeague !== undefined && natLeague.division >= 3);
 
+    const managerLabel = save.managerName ?? club.coachName;
     if (isSmallOrLower) {
       emails.push({
         id: rng.uuid(),
@@ -78,7 +79,7 @@ export function createInitialInboxEmails(save: GameSave): readonly ManagerEmail[
         senderRole: `Presidente · ${club.name}`,
         subject: `Boas-vindas ao comando do ${club.name}`,
         body:
-          `Professor, é uma honra tê-lo à frente do ${club.name}. ` +
+          `Prezado Técnico ${managerLabel}, é uma honra tê-lo à frente do ${club.name}. ` +
           `Estamos começando sem patrocínios comerciais ativos e sem propostas de eventos no estádio — ` +
           `nossa visibilidade ainda é regional. Nos bancos, nosso perfil é "${credit.tier.label}" (score ${credit.score}/1000). ` +
           `Conquiste vitórias, suba de divisão e construa nome para que marcas, produtoras e bancos maiores procurem o clube pela Caixa de Entrada.`,
@@ -94,7 +95,7 @@ export function createInitialInboxEmails(save: GameSave): readonly ManagerEmail[
         senderRole: `Presidente · ${club.name}`,
         subject: `Bem-vindo ao ${club.name} — Diretrizes da Temporada`,
         body:
-          `Professor, nossa torcida espera grandes conquistas nesta temporada. ` +
+          `Prezado Técnico ${managerLabel}, nossa torcida espera grandes conquistas nesta temporada. ` +
           `O departamento comercial já recebeu propostas iniciais na sua Caixa de Entrada. ` +
           `Nosso relacionamento bancário começa em "${credit.tier.label}" (score ${credit.score}/1000). Bom trabalho!`,
         category: "welcome",
@@ -292,6 +293,42 @@ export function generatePeriodicInboxOffers(
         actionStatus: "pending",
         expiresOnDate: addDays(currentDate, 20),
         eventOffer,
+      });
+    }
+  }
+
+  // 4. Incoming interest for players listed for sale or loan
+  const listedPlayers = save.world.players.filter(
+    (p) =>
+      p.clubId === club.id &&
+      !p.isYouth &&
+      (p.transferListing === "sale" || p.transferListing === "loan"),
+  );
+  if (listedPlayers.length > 0 && rng.next() < (monthChanged ? 0.65 : 0.2)) {
+    const target = listedPlayers[Math.floor(rng.next() * listedPlayers.length)]!;
+    const interestedClub = save.world.clubs.find(
+      (c) => c.id !== club.id && c.regionId === club.regionId,
+    );
+    if (interestedClub) {
+      const isLoan = target.transferListing === "loan";
+      const approxValue = Math.round(target.marketValue * (isLoan ? 0.14 : 0.92));
+      updated.push({
+        id: rng.uuid(),
+        date: currentDate,
+        senderName: interestedClub.name,
+        senderRole: "Diretoria de Futebol",
+        subject: isLoan
+          ? `Interesse por empréstimo: ${target.name}`
+          : `Sondagem por compra: ${target.name}`,
+        body:
+          `Prezado Técnico ${save.managerName ?? club.coachName}, o ${interestedClub.name} tem interesse em ${
+            isLoan ? "receber por empréstimo" : "adquirir"
+          } ${target.name} (${target.primaryPosition}, OVR ${target.overall}). ` +
+          `Valor estimado de mercado na negociação: ${formatCurrencyCompact(approxValue)}.`,
+        category: "press",
+        read: false,
+        actionStatus: "none",
+        expiresOnDate: addDays(currentDate, 15),
       });
     }
   }

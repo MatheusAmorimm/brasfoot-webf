@@ -330,6 +330,35 @@ export function simulateMatchday(
       awards.push(...calculatePotm(league.id, monthLabel, upToDate, clubIds, players, rng));
     }
     if (gameSave.userClubId) {
+      const userClub = clubs.find((c) => c.id === gameSave.userClubId);
+      const focus = userClub?.trainingFocus ?? "assistant";
+      // Classic Brasfoot Training Focus monthly evolution bump
+      if (userClub) {
+        players = players.map((p) => {
+          if (p.clubId !== userClub.id || p.isYouth || p.age > 29 || p.overall >= p.potential) {
+            return p;
+          }
+          if (!rng.chance(p.age <= 22 ? 0.38 : 0.2)) return p;
+          if (p.attributes.kind === "goalkeeper") {
+            const nextAttrs = {
+              ...p.attributes,
+              reflexes: clamp(p.attributes.reflexes + 1, 30, 99),
+              diving: clamp(p.attributes.diving + (focus === "primary" ? 1 : 0), 30, 99),
+              speed: clamp(p.attributes.speed + (focus === "secondary" ? 1 : 0), 30, 99),
+            };
+            return { ...p, attributes: nextAttrs, overall: clamp(p.overall + (rng.chance(0.45) ? 1 : 0), 30, p.potential) };
+          }
+          const nextAttrs = {
+            ...p.attributes,
+            shooting: clamp(p.attributes.shooting + (focus === "primary" ? 1 : 0), 30, 99),
+            defending: clamp(p.attributes.defending + (focus === "primary" ? 1 : 0), 30, 99),
+            pace: clamp(p.attributes.pace + (focus === "secondary" ? 1 : 0), 30, 99),
+            dribbling: clamp(p.attributes.dribbling + (focus === "secondary" ? 1 : 0), 30, 99),
+            passing: clamp(p.attributes.passing + (focus === "assistant" ? 1 : 0), 30, 99),
+          };
+          return { ...p, attributes: nextAttrs, overall: clamp(p.overall + (rng.chance(0.4) ? 1 : 0), 30, p.potential) };
+        });
+      }
       for (const p of players) {
         if (p.clubId !== gameSave.userClubId) continue;
         playerHistory.push({

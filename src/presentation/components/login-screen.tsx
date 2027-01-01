@@ -89,7 +89,7 @@ export function LoginScreen() {
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--accent-primary)]">
-                Temporada 2026
+                Temporada 2027
               </p>
               <h1 className="mt-1 text-4xl font-black tracking-tight text-white">
                 Entre em campo.

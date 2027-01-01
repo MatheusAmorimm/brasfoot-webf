@@ -39,7 +39,8 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const createNewSave = useGameStore((s) => s.createNewSave);
   const loading = useGameStore((s) => s.loading);
 
-  const [saveName, setSaveName] = useState("Minha Carreira 2026");
+  const [saveName, setSaveName] = useState("Minha Carreira 2027");
+  const [managerName, setManagerName] = useState("Treinador");
   const [gameMode, setGameMode] = useState<GameMode>("classic");
   const [regions, setRegions] = useState<readonly CatalogRegionSummary[]>([]);
   const [selectedCodes, setSelectedCodes] = useState<string[]>(["BRA", "ING", "ESP"]);
@@ -149,8 +150,10 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
       setFormError("Informe um nome válido para a carreira.");
       return;
     }
+    const cleanManager = trimPlainText(managerName, 60) || "Treinador";
     const ok = await createNewSave({
       name: cleanName,
+      managerName: cleanManager,
       gameMode,
       userClubId: selectedClub.id,
       selectedCountryCodes:
@@ -192,14 +195,24 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-          {/* Name & Game Mode */}
-          <div className="grid gap-4 md:grid-cols-3">
+          {/* Name, Manager & Game Mode */}
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="text-xs font-semibold text-[var(--text-secondary)]">Nome do Save</label>
               <input
                 type="text"
                 value={saveName}
                 onChange={(e) => setSaveName(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-[var(--text-secondary)]">Nome do Treinador</label>
+              <input
+                type="text"
+                placeholder="Ex: Matheus Amorim"
+                value={managerName}
+                onChange={(e) => setManagerName(e.target.value)}
                 className="mt-1.5 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 text-sm outline-none focus:border-[var(--accent-primary)]"
               />
             </div>

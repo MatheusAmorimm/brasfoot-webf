@@ -25,10 +25,11 @@ export const maxDuration = 60;
 
 const bootstrapBodySchema = z.object({
   name: safeEntityNameSchema,
+  managerName: safeEntityNameSchema.optional(),
   gameMode: z.enum(["classic", "realistic"]),
   userClubId: z.string().uuid(),
   selectedCountryCodes: z.array(z.string().regex(/^[A-Za-z]{2,5}$/)).default([]),
-  baseYear: z.number().int().min(2024).max(2035).optional(),
+  baseYear: z.number().int().min(2024).max(2040).optional(),
   seed: z.number().int().optional(),
   overrides: z.array(transferOverrideSchema).default([]),
   unlockedEntries: z.array(z.tuple([z.string(), z.string()])).default([]),

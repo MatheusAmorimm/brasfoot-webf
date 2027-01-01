@@ -1,9 +1,33 @@
 import type {
   AttackFocus,
   MarkingStyle,
+  Position,
   TacticalFormation,
   TacticalMentality,
 } from "@/domain/types/enums";
+
+export type TrainingFocus = "primary" | "secondary" | "assistant";
+export type TicketPriceTier = "low" | "normal" | "high" | "final";
+
+export interface CustomPitchSlot {
+  readonly index: number;
+  readonly zoneId: string;
+  readonly roleLabel: Position;
+  readonly sector: "GK" | "DEF" | "MID" | "ATT";
+  readonly xPercent: number;
+  readonly yPercent: number;
+  readonly defaultNumber: number;
+}
+
+export interface SavedTacticPreset {
+  readonly id: string;
+  readonly name: string;
+  readonly formation: TacticalFormation;
+  readonly mentality: TacticalMentality;
+  readonly markingStyle?: MarkingStyle;
+  readonly attackFocus?: AttackFocus;
+  readonly customSlots?: readonly CustomPitchSlot[];
+}
 
 export interface ClubTactics {
   readonly formation: TacticalFormation;
@@ -15,6 +39,9 @@ export interface ClubTactics {
   readonly freeKickTakerId?: string | null;
   readonly cornerTakerId?: string | null;
   readonly slotOrdered?: boolean;
+  readonly customSlots?: readonly CustomPitchSlot[];
+  readonly savedTactics?: readonly SavedTacticPreset[];
+  readonly useDefaultLineup?: boolean;
 }
 
 export interface ClubCreditHistory {
@@ -55,5 +82,7 @@ export interface Club {
   readonly cohesion: number; // 0-100
   readonly finances: ClubFinances;
   readonly tactics: ClubTactics;
+  readonly trainingFocus?: TrainingFocus;
+  readonly ticketPriceTier?: TicketPriceTier;
 }
 

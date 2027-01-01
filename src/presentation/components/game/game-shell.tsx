@@ -96,6 +96,32 @@ export function GameShell() {
     soundtrackPlayer.setDucked(liveMatch !== null);
   }, [liveMatch]);
 
+  // Classic Brasfoot hub keyboard shortcuts (F4-F9)
+  useEffect(() => {
+    if (!activeSave || liveMatch) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "F4" || e.key === "F9") {
+        e.preventDefault();
+        setActiveTab("calendar");
+      } else if (e.key === "F5") {
+        e.preventDefault();
+        setActiveTab("overview");
+      } else if (e.key === "F6" && activeSave.gameMode === "realistic") {
+        e.preventDefault();
+        setActiveTab("finances");
+      } else if (e.key === "F7") {
+        e.preventDefault();
+        setActiveTab("awards");
+      } else if (e.key === "F8") {
+        e.preventDefault();
+        setActiveTab("other_leagues");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeSave, liveMatch, setActiveTab]);
+
   if (!initialized) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]">
@@ -188,6 +214,9 @@ export function GameShell() {
                 <h1 className="truncate text-sm font-black leading-tight">
                   {userClub?.name ?? activeSave.name}
                 </h1>
+                <p className="truncate text-[10px] font-semibold text-[var(--accent-primary)]">
+                  Téc. {activeSave.managerName ?? userClub?.coachName ?? "Treinador"}
+                </p>
                 <p className="truncate text-[10px] text-[var(--text-secondary)]">
                   {leagueBadgeLabel}
                 </p>

@@ -66,6 +66,7 @@ export interface SaveWorldState {
 export interface GameSave {
   readonly id: string;
   readonly name: string;
+  readonly managerName?: string;
   readonly gameMode: GameMode;
   readonly currentDate: string; // YYYY-MM-DD
   readonly userClubId: string | null;

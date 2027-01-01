@@ -17,6 +17,7 @@ import type { StandingRow } from "@/domain/entities/competition";
 import type { GameSave } from "@/domain/entities/save";
 import { evaluateBankCreditProfile } from "@/domain/services/bank-credit-service";
 import { evaluateBoardStatus } from "@/domain/services/board-service";
+import { calculateBrasfootRankings } from "@/domain/services/brasfoot-rankings-service";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
@@ -59,6 +60,8 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
     const resolved = resolveSquadLineup(userClub, userSquad);
     squadLineup = {
       formation: resolved.formation,
+      formationLabel: resolved.formationLabel,
+      isCustomFormation: resolved.isCustomFormation,
       slots: resolved.slots.map((rs) => ({
         index: rs.slot.index,
         roleLabel: rs.slot.roleLabel,
@@ -156,6 +159,7 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
     scoutedPlayers,
     finances,
     squadLineup,
+    brasfootRankings: calculateBrasfootRankings(save),
   };
 }
 

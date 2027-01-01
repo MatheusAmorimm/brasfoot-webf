@@ -41,11 +41,17 @@ import {
   arrangeStartersForFormation,
   autoPickBestLineup,
 } from "@/domain/services/lineup-service";
+import { createEmptySeasonStats, type Player } from "@/domain/entities/player";
 import {
   buildAchievementList,
   evaluateAchievements,
 } from "@/domain/services/achievement-service";
-import { parseIsoDate } from "@/domain/services/seeded-rng";
+import {
+  calculateMarketValue,
+  calculateMonthlyWage,
+  calculateOverall,
+} from "@/domain/services/overall-calculator";
+import { createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
 
 function finalizeResult(
   nextSave: GameSave,
@@ -395,6 +401,249 @@ export function executeGameCommand(
       const res = respondToInboxOffer(save, command.emailId, command.decision);
       if (!res.ok) return failResult(res.save, unlockedAchievementsMap, res.error ?? "Não foi possível responder à proposta.");
       return finalizeResult(res.save, unlockedAchievementsMap, res.toast, res.soundEffect);
+    }
+
+    case "set_ticket_price": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const clubs = save.world.clubs.map((c) =>
+        c.id === userClubId ? { ...c, ticketPriceTier: command.tier } : c,
+      );
+      const tierLabels = {
+        low: "Baixo (+16% público)",
+        normal: "Normal (sugerido)",
+        high: "Alto (+28% ingresso)",
+        final: "Decisão (+45% ingresso)",
+      };
+      return finalizeResult(
+        { ...save, world: { ...save.world, clubs } },
+        unlockedAchievementsMap,
+        `Preço dos ingressos definido: ${tierLabels[command.tier]}.`,
+      );
+    }
+
+    case "schedule_friendly": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const userClub = save.world.clubs.find((c) => c.id === userClubId);
+      const opponent = save.world.clubs.find((c) => c.id === command.opponentClubId);
+      if (!userClub || !opponent || opponent.id === userClub.id) {
+        return failResult(save, unlockedAchievementsMap, "Adversário inválido para amistoso.");
+      }
+      if (command.matchDate <= save.currentDate) {
+        return failResult(save, unlockedAchievementsMap, "Escolha uma data futura para o amistoso.");
+      }
+      const clash = save.world.fixtures.some(
+        (f) =>
+          (f.homeClubId === userClubId ||
+            f.awayClubId === userClubId ||
+            f.homeClubId === opponent.id ||
+            f.awayClubId === opponent.id) &&
+          Math.abs(
+            Date.parse(`${f.matchDate}T00:00:00Z`) -
+              Date.parse(`${command.matchDate}T00:00:00Z`),
+          ) <
+            2 * 86_400_000,
+      );
+      if (clash) {
+        return failResult(
+          save,
+          unlockedAchievementsMap,
+          "Data indisponível: um dos clubes já joga em menos de 48h.",
+        );
+      }
+      const targetLeague =
+        save.world.leagues.find((l) => l.id === (userClub.leagueId ?? userClub.stateLeagueId)) ??
+        save.world.leagues[0];
+      const targetSeason = targetLeague
+        ? save.world.seasons.find((s) => s.leagueId === targetLeague.id && s.status === "active")
+        : undefined;
+      if (!targetLeague || !targetSeason) {
+        return failResult(save, unlockedAchievementsMap, "Nenhuma temporada ativa encontrada.");
+      }
+      const rng = createSeededRng((save.rngState ^ Date.now()) >>> 0);
+      const friendlyFix = {
+        id: rng.uuid(),
+        leagueId: targetLeague.id,
+        seasonId: targetSeason.id,
+        round: 0,
+        stage: "friendly",
+        matchDate: command.matchDate,
+        homeClubId: userClubId,
+        awayClubId: opponent.id,
+        homeGoals: null,
+        awayGoals: null,
+        weather: null,
+        status: "scheduled" as const,
+      };
+      return finalizeResult(
+        {
+          ...save,
+          rngState: rng.state,
+          world: {
+            ...save.world,
+            fixtures: [...save.world.fixtures, friendlyFix].sort((a, b) =>
+              a.matchDate.localeCompare(b.matchDate),
+            ),
+            news: [
+              ...save.world.news,
+              {
+                id: rng.uuid(),
+                publishedDate: save.currentDate,
+                category: "transfer" as const,
+                title: `Amistoso confirmado: ${userClub.name} x ${opponent.name}`,
+                body: `Partida marcada para ${command.matchDate.split("-").reverse().join("/")}.`,
+                relatedClubId: userClubId,
+              },
+            ],
+          },
+        },
+        unlockedAchievementsMap,
+        `Amistoso agendado contra ${opponent.name}!`,
+      );
+    }
+
+    case "retire_and_promote": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const veteran = save.world.players.find(
+        (p) => p.id === command.playerId && p.clubId === userClubId && !p.isYouth,
+      );
+      if (!veteran) return failResult(save, unlockedAchievementsMap, "Jogador não encontrado.");
+      if (veteran.age < 32) {
+        return failResult(
+          save,
+          unlockedAchievementsMap,
+          "Apenas jogadores com 32 anos ou mais podem ser aposentados.",
+        );
+      }
+      const userClub = save.world.clubs.find((c) => c.id === userClubId);
+      const rng = createSeededRng((save.rngState ^ 0x9e3779b9) >>> 0);
+      const isGk = veteran.primaryPosition === "GOL";
+      const baseAttr = rng.int(44, 62);
+      const attrs = isGk
+        ? {
+            kind: "goalkeeper" as const,
+            diving: baseAttr + rng.int(-3, 5),
+            handling: baseAttr + rng.int(-3, 5),
+            kicking: baseAttr + rng.int(-4, 4),
+            reflexes: baseAttr + rng.int(-2, 6),
+            speed: rng.int(42, 60),
+            positioning: baseAttr + rng.int(-3, 5),
+          }
+        : {
+            kind: "outfield" as const,
+            pace: baseAttr + rng.int(-2, 8),
+            shooting: baseAttr + rng.int(-4, 6),
+            passing: baseAttr + rng.int(-4, 6),
+            dribbling: baseAttr + rng.int(-3, 7),
+            defending: baseAttr + rng.int(-4, 5),
+            physical: baseAttr + rng.int(-4, 6),
+          };
+      const ovr = calculateOverall(veteran.primaryPosition, attrs);
+      const age = rng.int(17, 20);
+      const potential = Math.min(94, ovr + rng.int(12, 26));
+      const newName = command.youthName?.trim() || `${veteran.name.split(" ")[0]} Jr.`;
+      const year = parseIsoDate(save.currentDate).year;
+      const regen: Player = {
+        id: rng.uuid(),
+        clubId: userClubId,
+        name: newName,
+        age,
+        nationalityCode: veteran.nationalityCode,
+        primaryPosition: veteran.primaryPosition,
+        secondaryPositions: veteran.secondaryPositions,
+        preferredFoot: veteran.preferredFoot,
+        attributes: attrs,
+        overall: ovr,
+        potential,
+        playStyles: rng.chance(0.25) ? ["speedster"] : [],
+        marketValue: calculateMarketValue(ovr, age, potential, userClub?.reputation ?? 50),
+        wage: calculateMonthlyWage(ovr, userClub?.reputation ?? 50),
+        contractEndDate: `${year + 4}-12-31`,
+        releaseClauseDomestic: null,
+        releaseClauseInternational: null,
+        morale: 82,
+        stamina: 100,
+        injuredUntil: null,
+        suspendedMatches: 0,
+        isYouth: false,
+        isStarter: false,
+        seasonsAtClub: 0,
+        seasonStats: createEmptySeasonStats(),
+        loanFromClubId: null,
+      };
+      const nextPlayers = save.world.players
+        .filter((p) => p.id !== veteran.id)
+        .concat(regen);
+      const nextClubs = save.world.clubs.map((c) =>
+        c.id === userClubId
+          ? {
+              ...c,
+              tactics: {
+                ...c.tactics,
+                starterIds: c.tactics.starterIds.filter((id) => id !== veteran.id),
+                captainId: c.tactics.captainId === veteran.id ? null : c.tactics.captainId,
+              },
+            }
+          : c,
+      );
+      return finalizeResult(
+        {
+          ...save,
+          rngState: rng.state,
+          world: {
+            ...save.world,
+            clubs: nextClubs,
+            players: nextPlayers,
+            news: [
+              ...save.world.news,
+              {
+                id: rng.uuid(),
+                publishedDate: save.currentDate,
+                category: "transfer" as const,
+                title: `${veteran.name} se aposenta e promove ${regen.name}!`,
+                body: `Promessa de ${age} anos (${regen.primaryPosition}, OVR ${ovr}, POT ${potential}) sobe da base.`,
+                relatedClubId: userClubId,
+              },
+            ],
+          },
+        },
+        unlockedAchievementsMap,
+        `${veteran.name} aposentado! ${regen.name} (${age}a, OVR ${ovr}) promovido da base.`,
+      );
+    }
+
+    case "set_player_transfer_status": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const target = save.world.players.find(
+        (p) => p.id === command.playerId && p.clubId === userClubId,
+      );
+      if (!target) return failResult(save, unlockedAchievementsMap, "Jogador não encontrado.");
+      const nextPlayers = save.world.players.map((p) =>
+        p.id === target.id ? { ...p, transferListing: command.listing } : p,
+      );
+      const msg =
+        command.listing === "sale"
+          ? `${target.name} listado para venda.`
+          : command.listing === "loan"
+            ? `${target.name} disponível para empréstimo.`
+            : `${target.name} retirado da lista de transferências.`;
+      return finalizeResult(
+        { ...save, world: { ...save.world, players: nextPlayers } },
+        unlockedAchievementsMap,
+        msg,
+      );
+    }
+
+    case "move_slot_zone":
+    case "save_tactic_preset":
+    case "load_tactic_preset":
+    case "delete_tactic_preset":
+    case "toggle_default_lineup":
+    case "update_training_focus": {
+      return failResult(
+        save,
+        unlockedAchievementsMap,
+        "Use a rota dedicada de táticas para esta operação.",
+      );
     }
   }
 }

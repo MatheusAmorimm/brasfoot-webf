@@ -45,6 +45,10 @@ const missingUrls = new Set<string>();
 const activeAmbients = new Map<AmbientSoundKind, HTMLAudioElement>();
 
 let audioCtx: AudioContext | null = null;
+let activeWhistleSource: AudioBufferSourceNode | null = null;
+let lastWhistleAtMs = 0;
+let lastRawSfxAtMs = 0;
+let lastRawSfxKey = "";
 let whistleBufferPromise: Promise<{
   buffer: AudioBuffer;
   segments: {
@@ -89,15 +93,19 @@ async function loadWhistleTrack() {
 
 function playWhistleSlot(
   slot: "first" | "second" | "longestFifth",
-  volume = 0.5,
+  volume = 0.42,
+  enforceCooldown = false,
 ): void {
+  const nowMs = Date.now();
+  if (enforceCooldown && nowMs - lastWhistleAtMs < 380) return;
+  lastWhistleAtMs = nowMs;
+
   if (!whistleBufferPromise) {
     whistleBufferPromise = loadWhistleTrack();
   }
   void whistleBufferPromise.then((loaded) => {
     const ctx = getAudioContext();
     if (!loaded || !ctx) {
-      // Fallback: play via HTMLAudioElement with estimated offset if Web Audio fails.
       const seg = selectWhistleSegments([])[slot];
       const fallback = new Audio(WHISTLE_TRACK_URL);
       fallback.volume = volume;
@@ -110,14 +118,27 @@ function playWhistleSlot(
       return;
     }
 
+    if (activeWhistleSource) {
+      try {
+        activeWhistleSource.stop();
+      } catch {
+        // Ignore already-stopped node
+      }
+      activeWhistleSource = null;
+    }
+
     const seg = loaded.segments[slot];
     const duration = Math.max(0.15, seg.endSec - seg.startSec);
     const source = ctx.createBufferSource();
     source.buffer = loaded.buffer;
+    activeWhistleSource = source;
+    source.onended = () => {
+      if (activeWhistleSource === source) activeWhistleSource = null;
+    };
 
     const gain = ctx.createGain();
     const now = ctx.currentTime;
-    const fade = Math.min(0.015, duration * 0.15);
+    const fade = Math.min(0.02, duration * 0.16);
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(volume, now + fade);
     gain.gain.setValueAtTime(volume, Math.max(now + fade, now + duration - fade));
@@ -131,6 +152,10 @@ function playWhistleSlot(
 
 function playRawAudio(src: string, volume: number): void {
   if (missingUrls.has(src)) return;
+  const nowMs = Date.now();
+  if (src === lastRawSfxKey && nowMs - lastRawSfxAtMs < 250) return;
+  lastRawSfxKey = src;
+  lastRawSfxAtMs = nowMs;
   try {
     const audio = new Audio(src);
     audio.volume = volume;
@@ -164,26 +189,30 @@ export function playMatchSound(effect: MatchSoundEffect, muted?: boolean): void 
   // 5th (longest) whistle -> fulltime
   switch (effect) {
     case "kickoff":
+    case "penalty":
+      playWhistleSlot("first", 0.42, false);
+      return;
     case "foul":
     case "yellow_card":
-    case "penalty":
-      playWhistleSlot("first", 0.45);
+      playWhistleSlot("first", 0.36, true);
       return;
     case "halftime":
+      playWhistleSlot("second", 0.4, false);
+      return;
     case "offside":
-      playWhistleSlot("second", 0.45);
+      playWhistleSlot("second", 0.36, true);
       return;
     case "substitution":
-      playWhistleSlot("second", 0.35);
-      playRawAudio(SOUND_PATHS.substitution ?? "/audio/substitution.wav", 0.3);
+      playWhistleSlot("second", 0.32, false);
+      playRawAudio(SOUND_PATHS.substitution ?? "/audio/substitution.wav", 0.28);
       return;
     case "fulltime":
-      playWhistleSlot("longestFifth", 0.52);
+      playWhistleSlot("longestFifth", 0.46, false);
       return;
     default: {
       const path = SOUND_PATHS[effect];
       if (!path) return;
-      const vol = effect === "deal_signed" ? 0.32 : effect === "trophy" ? 0.42 : 0.45;
+      const vol = effect === "deal_signed" ? 0.3 : effect === "trophy" ? 0.38 : 0.42;
       playRawAudio(path, vol);
     }
   }
@@ -200,7 +229,7 @@ export function startAmbientSound(kind: AmbientSoundKind, muted?: boolean): void
   try {
     const audio = new Audio(src);
     audio.loop = true;
-    audio.volume = kind === "rain" ? 0.16 : 0.14;
+    audio.volume = kind === "rain" ? 0.12 : 0.11;
     audio.addEventListener(
       "error",
       () => {

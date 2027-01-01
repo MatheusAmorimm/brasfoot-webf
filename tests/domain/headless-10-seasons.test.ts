@@ -299,7 +299,12 @@ describe("10 Consecutive Seasons Headless Simulation", () => {
 
     // Schedule a loan with mandatory buy trigger and a stadium event in Season 1
     const samplePlayer = save.world.players.find((p) => p.nationalityCode === "BRA");
-    const targetClub = save.world.clubs.find((c) => c.regionId === braRegion?.id && c.id !== samplePlayer?.clubId);
+    const braDiv2 = save.world.leagues.find(
+      (l) => l.regionId === braRegion?.id && l.competitionType === "league" && l.division === 2,
+    );
+    const targetClub = save.world.clubs.find(
+      (c) => c.regionId === braRegion?.id && c.leagueId === braDiv2?.id && c.id !== samplePlayer?.clubId,
+    );
     if (samplePlayer && targetClub) {
       const loanRes = negotiateTransfer(save, {
         playerId: samplePlayer.id,

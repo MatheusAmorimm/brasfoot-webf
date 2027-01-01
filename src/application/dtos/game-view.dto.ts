@@ -4,13 +4,14 @@ import type { RealisticRenewalInput } from "@/application/use-cases/manage-contr
 import type { NegotiateTransferInput } from "@/application/use-cases/negotiate-transfer.use-case";
 import type { ScheduleStadiumEventInput } from "@/application/use-cases/schedule-stadium-event.use-case";
 import type { Achievement } from "@/domain/entities/award";
-import type { Club } from "@/domain/entities/club";
+import type { Club, TicketPriceTier, TrainingFocus } from "@/domain/entities/club";
 import type { StandingRow } from "@/domain/entities/competition";
 import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { ManagerEmail } from "@/domain/entities/inbox";
 import type { GameSave } from "@/domain/entities/save";
 import type { BankCreditProfile } from "@/domain/services/bank-credit-service";
 import type { BoardEvaluation } from "@/domain/services/board-service";
+import type { BrasfootRankingsSummary } from "@/domain/services/brasfoot-rankings-service";
 import type { ClubMomentumProfile } from "@/domain/services/club-progression-service";
 import type {
   BankLoanOffer,
@@ -66,6 +67,8 @@ export interface SquadRolesDto {
 
 export interface SquadLineupViewDto {
   readonly formation: TacticalFormation;
+  readonly formationLabel?: string;
+  readonly isCustomFormation?: boolean;
   readonly slots: readonly SquadPitchSlotDto[];
   readonly orderedStarterIds: readonly string[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
@@ -138,6 +141,7 @@ export interface GameDerivedViewDto {
   readonly scoutedPlayers: Readonly<Record<string, ScoutedPlayerView>>;
   readonly finances: GameFinancesViewDto | null;
   readonly squadLineup: SquadLineupViewDto | null;
+  readonly brasfootRankings?: BrasfootRankingsSummary;
 }
 
 export interface LiveRoundGoalEventDto {
@@ -204,6 +208,7 @@ export type GameCommand =
       readonly starterIds: readonly string[];
       readonly markingStyle?: MarkingStyle;
       readonly attackFocus?: AttackFocus;
+      readonly clearCustomSlots?: boolean;
     }
   | {
       readonly type: "update_roles";
@@ -214,6 +219,50 @@ export type GameCommand =
   | {
       readonly type: "auto_pick_lineup";
       readonly formation?: TacticalFormation;
+    }
+  | {
+      readonly type: "move_slot_zone";
+      readonly slotIndex: number;
+      readonly zoneId: string;
+    }
+  | {
+      readonly type: "save_tactic_preset";
+      readonly name: string;
+    }
+  | {
+      readonly type: "load_tactic_preset";
+      readonly presetId: string;
+    }
+  | {
+      readonly type: "delete_tactic_preset";
+      readonly presetId: string;
+    }
+  | {
+      readonly type: "toggle_default_lineup";
+      readonly enabled: boolean;
+    }
+  | {
+      readonly type: "update_training_focus";
+      readonly focus: TrainingFocus;
+    }
+  | {
+      readonly type: "set_ticket_price";
+      readonly tier: TicketPriceTier;
+    }
+  | {
+      readonly type: "schedule_friendly";
+      readonly opponentClubId: string;
+      readonly matchDate: string;
+    }
+  | {
+      readonly type: "retire_and_promote";
+      readonly playerId: string;
+      readonly youthName?: string;
+    }
+  | {
+      readonly type: "set_player_transfer_status";
+      readonly playerId: string;
+      readonly listing: "none" | "sale" | "loan";
     }
   | { readonly type: "renew_contract_classic"; readonly playerId: string }
   | { readonly type: "renew_contract_realistic"; readonly input: RealisticRenewalInput }
@@ -306,12 +355,24 @@ export interface MarketSearchResponseDto {
 
 export type ClubTacticsCommand = Extract<
   GameCommand,
-  { type: "update_tactics" | "update_roles" | "auto_pick_lineup" }
+  {
+    type:
+      | "update_tactics"
+      | "update_roles"
+      | "auto_pick_lineup"
+      | "move_slot_zone"
+      | "save_tactic_preset"
+      | "load_tactic_preset"
+      | "delete_tactic_preset"
+      | "toggle_default_lineup"
+      | "update_training_focus";
+  }
 >;
 
 export interface ClubTacticsResultDto {
   readonly ok: true;
   readonly tactics: Club["tactics"];
+  readonly trainingFocus?: TrainingFocus;
   readonly squadLineup: SquadLineupViewDto;
   readonly chemistry: number;
   readonly toast: string;

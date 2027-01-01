@@ -673,9 +673,16 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const homeShots = Math.max(homeGoals + 2, Math.round(homeXg * 6 + rng.int(1, 5)));
   const awayShots = Math.max(awayGoals + 2, Math.round(awayXg * 6 + rng.int(1, 5)));
 
-  const occupancy = clamp(0.42 + homeClub.reputation / 210 + (weather.type === "heavy_rain" ? -0.14 : 0), 0.2, 0.98);
+  const tier = homeClub.ticketPriceTier ?? "normal";
+  const attMult = tier === "low" ? 1.16 : tier === "high" ? 0.86 : tier === "final" ? 0.94 : 1;
+  const priceMult = tier === "low" ? 0.78 : tier === "high" ? 1.28 : tier === "final" ? 1.45 : 1;
+  const occupancy = clamp(
+    (0.42 + homeClub.reputation / 210 + (weather.type === "heavy_rain" ? -0.14 : 0)) * attMult,
+    0.16,
+    0.99,
+  );
   const attendance = Math.round(homeClub.stadiumCapacity * occupancy);
-  const ticketPrice = Math.max(25, Math.round(25 + homeClub.reputation * 0.95));
+  const ticketPrice = Math.max(20, Math.round((25 + homeClub.reputation * 0.95) * priceMult));
   const gateRevenue = attendance * ticketPrice;
 
   const ratings: Record<string, number> = {};

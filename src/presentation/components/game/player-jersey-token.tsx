@@ -1,9 +1,10 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { SquadPitchSlotDto } from "@/application/dtos/game-view.dto";
 import type { Club } from "@/domain/entities/club";
 import type { Player } from "@/domain/entities/player";
+import { getRefAssetUrl } from "@/presentation/lib/assets-url";
 
 function getFitDotClass(fit: SquadPitchSlotDto["fit"]): {
   color: string;
@@ -184,6 +185,24 @@ export function ClubJerseyGraphic({
   readonly size?: number;
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const [kitImgFailed, setKitImgFailed] = useState(false);
+
+  if (!isGoalkeeper && club.assetKey && !kitImgFailed) {
+    return (
+      /* eslint-disable-next-line @next/next/no-img-element */
+      <img
+        src={getRefAssetUrl(`camisas/${club.assetKey}.png`)}
+        alt={`Camisa ${club.name}`}
+        width={size}
+        height={size}
+        draggable={false}
+        onError={() => setKitImgFailed(true)}
+        className="pointer-events-none select-none object-contain drop-shadow-[0_4px_6px_rgba(0,0,0,0.65)]"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+
   const gradBody = `j-body-${uid}`;
   const gradShade = `j-shade-${uid}`;
   const clipTorso = `j-clip-${uid}`;
@@ -355,7 +374,6 @@ export function PlayerJerseyToken({
     stamina >= 68 ? "bg-emerald-400" : stamina >= 45 ? "bg-amber-400" : "bg-rose-400";
 
   const jerseySize = compact ? 48 : 54;
-  const numberInk = getJerseyNumberColor(club, isGoalkeeper);
 
   return (
     <button
@@ -406,8 +424,8 @@ export function PlayerJerseyToken({
             top: "56%",
             transform: "translate(-50%, -50%)",
             fontSize: compact ? 13 : 15,
-            color: numberInk.color,
-            textShadow: numberInk.textShadow,
+            color: "#ffffff",
+            textShadow: "0 1px 3px rgba(0,0,0,0.96), 0 0 2px rgba(0,0,0,0.95)",
           }}
         >
           {slot.shirtNumber}

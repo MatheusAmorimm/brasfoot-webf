@@ -256,20 +256,61 @@ export function MatchLiveModal() {
     }
   }, [liveMatch, activeSave?.userClubId, minute, speed, activeVarCeremony, activePenaltyPrompt]);
 
-  // Ambient stadium crowd (+ rain layer on rainy matches) during active playback
+  // Ambient stadium crowd (+ rain layer on rainy matches) — stable deps so audio never restarts each tick
+  const isAmbientActive = Boolean(liveMatch) && !muted && minute < 90 && speed > 0;
+  const ambientWeather = liveMatch?.weather.type ?? "clear";
   useEffect(() => {
-    if (!liveMatch || muted || minute >= 90 || speed === 0) {
+    if (!isAmbientActive) {
       stopAmbientSounds();
       return;
     }
     startAmbientSound("crowd", muted);
-    const isRain =
-      liveMatch.weather.type === "rain" || liveMatch.weather.type === "heavy_rain";
-    if (isRain) {
+    if (ambientWeather === "rain" || ambientWeather === "heavy_rain") {
       startAmbientSound("rain", muted);
     }
     return () => stopAmbientSounds();
-  }, [liveMatch, muted, minute, speed]);
+  }, [isAmbientActive, ambientWeather, muted]);
+
+  // Classic Brasfoot match keyboard shortcuts: Space/Enter (tactics), F1-F4 (speed)
+  useEffect(() => {
+    if (!liveMatch) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (activeVarCeremony || activePenaltyPrompt) return;
+      if (e.key === " " || e.key === "Enter") {
+        if (minute >= 90) return;
+        e.preventDefault();
+        setShowTacticsPanel((prev) => {
+          const next = !prev;
+          if (next) {
+            setSpeed(0);
+          } else if (minute < 90) {
+            setHalftimePaused(false);
+            setMinute((m) => (m === 45 ? 46 : m));
+            setSpeed(lastActiveSpeedRef.current);
+          }
+          return next;
+        });
+      } else if (e.key === "F1") {
+        e.preventDefault();
+        setSpeed(0);
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        lastActiveSpeedRef.current = 1;
+        setSpeed(1);
+      } else if (e.key === "F3") {
+        e.preventDefault();
+        lastActiveSpeedRef.current = 2;
+        setSpeed(2);
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        lastActiveSpeedRef.current = 4;
+        setSpeed(4);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [liveMatch, minute, activeVarCeremony, activePenaltyPrompt]);
 
   // Classic & metal whistle audio triggers
   useEffect(() => {

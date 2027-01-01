@@ -23,6 +23,7 @@ describe("Exact Reference Rules (_referencias-2) & Juventus-SP", () => {
       gameMode: "realistic",
       userClubId: juv.id,
       selectedCountryCodes: ["BRA"],
+      baseYear: 2026,
       seed: 2026,
     });
 

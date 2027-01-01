@@ -116,6 +116,49 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
 
   return (
     <div className="space-y-5">
+      {/* Preço do Ingresso (Brasfoot Manual p. 2) */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Preço do Ingresso nos Jogos em Casa
+            </p>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Ajuste o valor entre lotar o estádio ou maximizar a renda em decisões.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "low", label: "Baixo", hint: "+16% público" },
+                { id: "normal", label: "Normal", hint: "Sugerido" },
+                { id: "high", label: "Alto", hint: "+28% valor" },
+                { id: "final", label: "Decisão", hint: "+45% valor" },
+              ] as const
+            ).map((opt) => {
+              const active = (userClub.ticketPriceTier ?? "normal") === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    void dispatchCommand({ type: "set_ticket_price", tier: opt.id })
+                  }
+                  className={`rounded-xl border px-3 py-1.5 text-left text-[11px] font-bold transition ${
+                    active
+                      ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
+                  }`}
+                >
+                  <span className="block">{opt.label}</span>
+                  <span className="block text-[9px] font-normal opacity-80">{opt.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
       {/* Organic Club Momentum & Stadium Growth Panel */}
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">

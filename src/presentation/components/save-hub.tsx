@@ -144,7 +144,7 @@ export function SaveHub() {
               <div>
                 <h1 className="text-base font-black leading-tight">Brasfoot Web</h1>
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-primary)]">
-                  Edição 2026
+                  Edição 2027
                 </p>
               </div>
             </div>

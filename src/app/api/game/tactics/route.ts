@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  updateClubTactics,
-  type ClubTacticsCommand,
-} from "@/application/use-cases/update-club-tactics.use-case";
+import type { ClubTacticsCommand } from "@/application/dtos/game-view.dto";
+import { updateClubTactics } from "@/application/use-cases/update-club-tactics.use-case";
 import type { Club } from "@/domain/entities/club";
 import type { Player } from "@/domain/entities/player";
 
@@ -29,6 +27,7 @@ const commandSchema = z.discriminatedUnion("type", [
     starterIds: z.array(z.string().min(1)).max(11),
     markingStyle: z.enum(["light", "heavy", "very_heavy"]).optional(),
     attackFocus: z.enum(["center", "wings"]).optional(),
+    clearCustomSlots: z.boolean().optional(),
   }),
   z.object({
     type: z.literal("update_roles"),
@@ -39,6 +38,31 @@ const commandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("auto_pick_lineup"),
     formation: formationSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("move_slot_zone"),
+    slotIndex: z.number().int().min(0).max(10),
+    zoneId: z.string().min(1).max(20),
+  }),
+  z.object({
+    type: z.literal("save_tactic_preset"),
+    name: z.string().min(1).max(40),
+  }),
+  z.object({
+    type: z.literal("load_tactic_preset"),
+    presetId: z.string().min(1).max(80),
+  }),
+  z.object({
+    type: z.literal("delete_tactic_preset"),
+    presetId: z.string().min(1).max(80),
+  }),
+  z.object({
+    type: z.literal("toggle_default_lineup"),
+    enabled: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("update_training_focus"),
+    focus: z.enum(["primary", "secondary", "assistant"]),
   }),
 ]);
 
@@ -75,4 +99,3 @@ export async function POST(req: NextRequest) {
     );
   }
 }
-

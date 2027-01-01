@@ -35,8 +35,69 @@ export interface SetPieceRoles {
   readonly cornerTakerId: string | null;
 }
 
+export interface TacticalPitchZone {
+  readonly zoneId: string;
+  readonly label: string;
+  readonly roleLabel: Position;
+  readonly preferredPositions: readonly Position[];
+  readonly sector: PitchSector;
+  readonly xPercent: number;
+  readonly yPercent: number;
+}
+
+export const TACTICAL_PITCH_ZONES: readonly TacticalPitchZone[] = [
+  // Attack line
+  { zoneId: "pe", label: "PE", roleLabel: "PE", preferredPositions: ["PE", "ME", "SA"], sector: "ATT", xPercent: 12, yPercent: 18 },
+  { zoneId: "ata_l", label: "ATA", roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 33, yPercent: 16 },
+  { zoneId: "ca", label: "CA", roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 50, yPercent: 13 },
+  { zoneId: "ata_r", label: "ATA", roleLabel: "ATA", preferredPositions: ["ATA", "SA"], sector: "ATT", xPercent: 67, yPercent: 16 },
+  { zoneId: "pd", label: "PD", roleLabel: "PD", preferredPositions: ["PD", "MD", "SA"], sector: "ATT", xPercent: 88, yPercent: 18 },
+  // Second striker line
+  { zoneId: "sa_l", label: "SA", roleLabel: "SA", preferredPositions: ["SA", "ATA", "MEI", "PE"], sector: "ATT", xPercent: 26, yPercent: 28 },
+  { zoneId: "sa_c", label: "SA", roleLabel: "SA", preferredPositions: ["SA", "ATA", "MEI"], sector: "ATT", xPercent: 50, yPercent: 28 },
+  { zoneId: "sa_r", label: "SA", roleLabel: "SA", preferredPositions: ["SA", "ATA", "MEI", "PD"], sector: "ATT", xPercent: 74, yPercent: 28 },
+  // Attacking / Wide midfield
+  { zoneId: "me", label: "ME", roleLabel: "ME", preferredPositions: ["ME", "PE", "ALA", "MEI"], sector: "MID", xPercent: 12, yPercent: 42 },
+  { zoneId: "mei_l", label: "MEI", roleLabel: "MEI", preferredPositions: ["MEI", "MC", "SA"], sector: "MID", xPercent: 32, yPercent: 39 },
+  { zoneId: "mei_c", label: "MEI", roleLabel: "MEI", preferredPositions: ["MEI", "MC", "SA"], sector: "MID", xPercent: 50, yPercent: 38 },
+  { zoneId: "mei_r", label: "MEI", roleLabel: "MEI", preferredPositions: ["MEI", "MC", "SA"], sector: "MID", xPercent: 68, yPercent: 39 },
+  { zoneId: "md", label: "MD", roleLabel: "MD", preferredPositions: ["MD", "PD", "ALA", "MEI"], sector: "MID", xPercent: 88, yPercent: 42 },
+  // Central / Defensive midfield
+  { zoneId: "mc_l", label: "MC", roleLabel: "MC", preferredPositions: ["MC", "VOL", "MEI"], sector: "MID", xPercent: 28, yPercent: 52 },
+  { zoneId: "vol_c", label: "VOL", roleLabel: "VOL", preferredPositions: ["VOL", "MC"], sector: "MID", xPercent: 50, yPercent: 52 },
+  { zoneId: "mc_r", label: "MC", roleLabel: "MC", preferredPositions: ["MC", "VOL", "MEI"], sector: "MID", xPercent: 72, yPercent: 52 },
+  { zoneId: "ala_l", label: "ALA", roleLabel: "ALA", preferredPositions: ["ALA", "LE", "ME"], sector: "MID", xPercent: 12, yPercent: 58 },
+  { zoneId: "ala_r", label: "ALA", roleLabel: "ALA", preferredPositions: ["ALA", "LD", "MD"], sector: "MID", xPercent: 88, yPercent: 58 },
+  // Defense line
+  { zoneId: "le", label: "LE", roleLabel: "LE", preferredPositions: ["LE", "ALA"], sector: "DEF", xPercent: 13, yPercent: 72 },
+  { zoneId: "zag_l", label: "ZAG", roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 30, yPercent: 68 },
+  { zoneId: "zag_c", label: "ZAG", roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 50, yPercent: 68 },
+  { zoneId: "zag_r", label: "ZAG", roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 70, yPercent: 68 },
+  { zoneId: "ld", label: "LD", roleLabel: "LD", preferredPositions: ["LD", "ALA"], sector: "DEF", xPercent: 87, yPercent: 72 },
+  // Deep defense line
+  { zoneId: "zag_dl", label: "ZAG", roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 34, yPercent: 77 },
+  { zoneId: "zag_dc", label: "ZAG", roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 50, yPercent: 78 },
+  { zoneId: "zag_dr", label: "ZAG", roleLabel: "ZAG", preferredPositions: ["ZAG"], sector: "DEF", xPercent: 66, yPercent: 77 },
+  // Goalkeeper
+  { zoneId: "gol", label: "GOL", roleLabel: "GOL", preferredPositions: ["GOL"], sector: "GK", xPercent: 50, yPercent: 88 },
+];
+
+export function deriveCustomFormationLabel(slots: readonly FormationSlot[]): string {
+  let def = 0;
+  let mid = 0;
+  let att = 0;
+  for (const s of slots) {
+    if (s.sector === "DEF") def += 1;
+    else if (s.sector === "MID") mid += 1;
+    else if (s.sector === "ATT") att += 1;
+  }
+  return `${def}-${mid}-${att}`;
+}
+
 export interface ResolvedSquadLineup {
   readonly formation: TacticalFormation;
+  readonly formationLabel?: string;
+  readonly isCustomFormation?: boolean;
   readonly slots: readonly ResolvedPitchSlot[];
   readonly orderedStarterIds: readonly string[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
@@ -447,11 +508,23 @@ export function resolveSquadLineup(
   squad: readonly Player[],
 ): ResolvedSquadLineup {
   const formation = club.tactics.formation;
-  const formationSlots = FORMATION_SLOTS[formation];
+  const hasCustomSlots = Boolean(club.tactics.customSlots && club.tactics.customSlots.length === 11);
+  const formationSlots: readonly FormationSlot[] = hasCustomSlots
+    ? club.tactics.customSlots!.map((cs) => ({
+        index: cs.index,
+        roleLabel: cs.roleLabel,
+        preferredPositions:
+          TACTICAL_PITCH_ZONES.find((z) => z.zoneId === cs.zoneId)?.preferredPositions ?? [cs.roleLabel],
+        sector: cs.sector,
+        xPercent: cs.xPercent,
+        yPercent: cs.yPercent,
+        defaultNumber: cs.defaultNumber,
+      }))
+    : FORMATION_SLOTS[formation];
   const playerById = new Map(squad.map((p) => [p.id, p]));
 
   const hasValidSlotOrder =
-    club.tactics.slotOrdered === true &&
+    (hasCustomSlots || club.tactics.slotOrdered === true) &&
     club.tactics.starterIds.length === 11 &&
     new Set(club.tactics.starterIds).size === 11 &&
     club.tactics.starterIds.every((id) => playerById.has(id));
@@ -503,6 +576,10 @@ export function resolveSquadLineup(
 
   return {
     formation,
+    formationLabel: hasCustomSlots
+      ? `${deriveCustomFormationLabel(formationSlots)} (Custom)`
+      : formation,
+    isCustomFormation: hasCustomSlots,
     slots,
     orderedStarterIds: orderedPlayers.map((p) => p.id),
     shirtNumbersByPlayerId,

@@ -13,7 +13,9 @@ import {
   generateGroupedRoundRobinFixtures,
   generateKnockoutOpeningFixtures,
   generateRoundRobinFixtures,
+  getCompetitionDateRange,
   getSeasonDateRange,
+  resolveFixtureDateConflicts,
 } from "@/domain/services/calendar-scheduler";
 import { selectBestStarters } from "@/domain/services/chemistry-calculator";
 import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
@@ -32,6 +34,7 @@ import type { ImportedCatalog } from "@/infrastructure/parsers/brasfoot-referenc
 
 export interface CreateSaveInput {
   readonly name: string;
+  readonly managerName?: string;
   readonly gameMode: GameMode;
   readonly userClubId: string;
   readonly selectedCountryCodes: readonly string[];
@@ -88,11 +91,12 @@ function buildClubAndPlayers(
   startDate: string,
   rng: ReturnType<typeof createSeededRng>,
 ): { club: Club; clubPlayers: Player[] } {
+  const ageDelta = Math.max(0, baseYear - 2026);
   const clubPlayers: Player[] = rc.players.map((rp) => ({
     id: rp.id,
     clubId: rc.id,
     name: rp.name,
-    age: rp.age,
+    age: Math.min(41, rp.age + ageDelta),
     nationalityCode: rp.nationalityCode,
     primaryPosition: rp.primaryPosition as Position,
     secondaryPositions: rp.secondaryPositions as Position[],
@@ -170,7 +174,8 @@ export function createSaveFromCatalog(
   input: CreateSaveInput,
   overrides: readonly TransferOverride[] = [],
 ): GameSave {
-  const baseYear = input.baseYear ?? 2026;
+  const baseYear = input.baseYear ?? 2027;
+  const cleanManagerName = input.managerName?.trim() || "Treinador";
   const rng = createSeededRng(input.seed ?? Date.now());
   const userCatalogClub = catalog.clubs.find((c) => c.id === input.userClubId);
   if (!userCatalogClub) {
@@ -296,14 +301,22 @@ export function createSaveFromCatalog(
         players.push(...built.clubPlayers);
       }
 
+      const leagueRange = getCompetitionDateRange({
+        countryCode: region.countryCode,
+        competitionType: "league",
+        division: cfg.division,
+        calendarType: region.calendarType,
+        baseYear,
+      });
+
       const seasonId = rng.uuid();
       seasons.push({
         id: seasonId,
         leagueId: league.id,
         seasonNumber: 1,
-        label: range.label,
-        startDate: range.startDate,
-        endDate: range.endDate,
+        label: leagueRange.label,
+        startDate: leagueRange.startDate,
+        endDate: leagueRange.endDate,
         status: "active",
         championClubId: null,
         standings: createInitialStandings(divClubIds),
@@ -311,8 +324,25 @@ export function createSaveFromCatalog(
 
       const leagueFixtures =
         groupCount > 1
-          ? generateGroupedRoundRobinFixtures(league, seasonId, divClubIds, groupCount, range.startDate, range.endDate, rng)
-          : generateRoundRobinFixtures(league, seasonId, divClubIds, range.startDate, range.endDate, rng);
+          ? generateGroupedRoundRobinFixtures(
+              league,
+              seasonId,
+              divClubIds,
+              groupCount,
+              leagueRange.startDate,
+              leagueRange.endDate,
+              rng,
+              leagueRange.blockedRanges,
+            )
+          : generateRoundRobinFixtures(
+              league,
+              seasonId,
+              divClubIds,
+              leagueRange.startDate,
+              leagueRange.endDate,
+              rng,
+              leagueRange.blockedRanges,
+            );
       fixtures.push(...leagueFixtures);
     }
 
@@ -371,14 +401,22 @@ export function createSaveFromCatalog(
           }
         }
 
+        const stateRange = getCompetitionDateRange({
+          countryCode: region.countryCode,
+          competitionType: "state_cup",
+          division: st.tier,
+          calendarType: "annual",
+          baseYear,
+        });
+
         const stSeasonId = rng.uuid();
         seasons.push({
           id: stSeasonId,
           leagueId: stateLeague.id,
           seasonNumber: 1,
-          label: `${baseYear}`,
-          startDate: `${baseYear}-01-14`,
-          endDate: `${baseYear}-04-12`,
+          label: stateRange.label,
+          startDate: stateRange.startDate,
+          endDate: stateRange.endDate,
           status: "active",
           championClubId: null,
           standings: createInitialStandings(stateMemberIds),
@@ -386,8 +424,25 @@ export function createSaveFromCatalog(
 
         const stFixtures =
           st.groups > 1 && validMembers.length / st.groups >= 4
-            ? generateGroupedRoundRobinFixtures(stateLeague, stSeasonId, stateMemberIds, st.groups, `${baseYear}-01-14`, `${baseYear}-04-12`, rng)
-            : generateRoundRobinFixtures(stateLeague, stSeasonId, stateMemberIds, `${baseYear}-01-14`, `${baseYear}-04-12`, rng);
+            ? generateGroupedRoundRobinFixtures(
+                stateLeague,
+                stSeasonId,
+                stateMemberIds,
+                st.groups,
+                stateRange.startDate,
+                stateRange.endDate,
+                rng,
+                stateRange.blockedRanges,
+              )
+            : generateRoundRobinFixtures(
+                stateLeague,
+                stSeasonId,
+                stateMemberIds,
+                stateRange.startDate,
+                stateRange.endDate,
+                rng,
+                stateRange.blockedRanges,
+              );
         fixtures.push(...stFixtures);
       }
     }
@@ -417,20 +472,27 @@ export function createSaveFromCatalog(
         seasonStartMonth: region.calendarType === "annual" ? 2 : 9,
         seasonEndMonth: region.calendarType === "annual" ? 11 : 5,
       };
+      const cupRange = getCompetitionDateRange({
+        countryCode: region.countryCode,
+        competitionType: "national_cup",
+        division: 1,
+        calendarType: region.calendarType,
+        baseYear,
+      });
       const cupSeasonId = rng.uuid();
       leagues.push(cupLeague);
       seasons.push({
         id: cupSeasonId,
         leagueId: cupLeague.id,
         seasonNumber: 1,
-        label: range.label,
-        startDate: range.startDate,
-        endDate: range.endDate,
+        label: cupRange.label,
+        startDate: cupRange.startDate,
+        endDate: cupRange.endDate,
         status: "active",
         championClubId: null,
         standings: createInitialStandings(cupPool),
       });
-      fixtures.push(...generateKnockoutOpeningFixtures(cupLeague, cupSeasonId, cupPool, range.startDate, rng));
+      fixtures.push(...generateKnockoutOpeningFixtures(cupLeague, cupSeasonId, cupPool, cupRange.startDate, rng));
     }
   }
 
@@ -438,7 +500,13 @@ export function createSaveFromCatalog(
   const addContinental = (name: string, pool: readonly string[], anchorRegion: Region | undefined): void => {
     const participants = evenSlice(pool, 16);
     if (participants.length < 4 || !anchorRegion) return;
-    const range = getSeasonDateRange(anchorRegion.calendarType, baseYear);
+    const contRange = getCompetitionDateRange({
+      countryCode: anchorRegion.countryCode,
+      competitionType: "continental_cup",
+      division: 1,
+      calendarType: anchorRegion.calendarType,
+      baseYear,
+    });
     const league: League = {
       id: rng.uuid(),
       regionId: anchorRegion.id,
@@ -450,7 +518,7 @@ export function createSaveFromCatalog(
       relegatedCount: 0,
       doubleRoundRobin: false,
       stateCode: null,
-      seasonStartMonth: anchorRegion.calendarType === "annual" ? 3 : 9,
+      seasonStartMonth: anchorRegion.calendarType === "annual" ? 4 : 9,
       seasonEndMonth: anchorRegion.calendarType === "annual" ? 11 : 5,
     };
     const seasonId = rng.uuid();
@@ -459,14 +527,14 @@ export function createSaveFromCatalog(
       id: seasonId,
       leagueId: league.id,
       seasonNumber: 1,
-      label: range.label,
-      startDate: range.startDate,
-      endDate: range.endDate,
+      label: contRange.label,
+      startDate: contRange.startDate,
+      endDate: contRange.endDate,
       status: "active",
       championClubId: null,
       standings: createInitialStandings(participants),
     });
-    fixtures.push(...generateKnockoutOpeningFixtures(league, seasonId, participants, range.startDate, rng));
+    fixtures.push(...generateKnockoutOpeningFixtures(league, seasonId, participants, contRange.startDate, rng));
   };
 
   const conmebolAnchor = regionByCode.get("BRA") ?? regions.find((r) => r.confederation === "CONMEBOL");
@@ -484,6 +552,12 @@ export function createSaveFromCatalog(
     uefaAnchor,
   );
 
+  // Apply user's manager name directly to the coached club
+  const existingUserClub = clubMap.get(userCatalogClub.id);
+  if (existingUserClub) {
+    clubMap.set(userCatalogClub.id, { ...existingUserClub, coachName: cleanManagerName });
+  }
+
   const clubs = [...clubMap.values()];
   const validClubIds = new Set(clubs.map((c) => c.id));
   const safeOverrides = overrides.filter((o) => o.toClubId === null || validClubIds.has(o.toClubId));
@@ -494,6 +568,10 @@ export function createSaveFromCatalog(
     baseYear,
     rng,
   );
+
+  // Guarantee ZERO same-day or back-to-back clashes across estadual / national / cups!
+  const leagueById = new Map(leagues.map((l) => [l.id, l]));
+  const deconflictedFixtures = resolveFixtureDateConflicts(fixtures, leagueById);
 
   const userClubFinal = clubMap.get(userCatalogClub.id);
   const userStateName = userClubFinal?.stateLeagueId
@@ -514,17 +592,17 @@ export function createSaveFromCatalog(
     sponsorships: [],
     loans: [],
     stadiumEvents: [],
-    fixtures,
+    fixtures: deconflictedFixtures,
     matchLogs: [],
     awards: [],
     news: [
       {
         id: rng.uuid(),
-        publishedDate: `${baseYear}-01-10`,
+        publishedDate: `${baseYear}-01-08`,
         category: "season_transition",
-        title: `Carreira iniciada no ${userCatalogClub.name}!`,
+        title: `${cleanManagerName} assume o comando do ${userCatalogClub.name}!`,
         body: userNatName
-          ? `Disputando ${userNatName}${userStateName ? ` e ${userStateName}` : ""}.`
+          ? `Disputando ${userNatName}${userStateName ? ` e ${userStateName}` : ""} na temporada ${baseYear}.`
           : `Disputando ${userStateName ?? "competição estadual"} (Sem Divisão Nacional — busque vaga na Série D!).`,
         relatedClubId: userCatalogClub.id,
       },
@@ -542,11 +620,12 @@ export function createSaveFromCatalog(
   }
 
   const userRegion = regionByCode.get(userCatalogClub.countryCode);
-  const startDate = userRegion?.calendarType === "european" ? `${baseYear}-08-01` : `${baseYear}-01-10`;
+  const startDate = userRegion?.calendarType === "european" ? `${baseYear}-08-01` : `${baseYear}-01-08`;
 
   const initialSave: GameSave = {
     id: rng.uuid(),
     name: input.name.trim() || `Carreira — ${userCatalogClub.name}`,
+    managerName: cleanManagerName,
     gameMode: input.gameMode,
     currentDate: startDate,
     userClubId: userCatalogClub.id,
