@@ -169,3 +169,14 @@ export const WEATHER_LABELS_PT: Record<WeatherType, string> = {
   extreme_heat: "Calor Intenso",
 };
 
+export type PenaltyTargetZone =
+  | "top_left"
+  | "bottom_left"
+  | "center"
+  | "top_right"
+  | "bottom_right";
+
+export type PenaltySide = "for" | "against";
+
+export type PenaltyMissVariant = "over_bar" | "hit_post_left" | "hit_post_right";
+

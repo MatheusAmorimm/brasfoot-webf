@@ -17,6 +17,8 @@ import type { GameSave } from "@/domain/entities/save";
 import type {
   AttackFocus,
   MarkingStyle,
+  PenaltySide,
+  PenaltyTargetZone,
   Position,
   TacticalFormation,
   TacticalMentality,
@@ -193,6 +195,8 @@ export async function resolveLivePenaltyApi(params: {
   readonly opponentName: string;
   readonly minute: number;
   readonly seed: number;
+  readonly side?: PenaltySide;
+  readonly chosenZone?: PenaltyTargetZone;
 }): Promise<ResolveLivePenaltyResponseDto> {
   const res = await fetch("/api/game/match/penalty", {
     method: "POST",

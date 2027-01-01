@@ -25,6 +25,9 @@ import type {
 import type {
   AttackFocus,
   MarkingStyle,
+  PenaltyMissVariant,
+  PenaltySide,
+  PenaltyTargetZone,
   Position,
   SponsorshipSlot,
   TacticalFormation,
@@ -78,6 +81,7 @@ export interface SquadLineupViewDto {
 
 export interface LivePenaltyDecisionDto {
   readonly penaltyMinute: number;
+  readonly side?: PenaltySide;
   readonly kickerId: string;
   readonly kickerName: string;
   readonly scored: boolean;
@@ -91,6 +95,9 @@ export interface LivePenaltyDecisionDto {
 export interface ResolveLivePenaltyResponseDto {
   readonly scored: boolean;
   readonly outcome: "goal" | "saved" | "missed";
+  readonly kickerZone: PenaltyTargetZone;
+  readonly keeperZone: PenaltyTargetZone;
+  readonly missVariant: PenaltyMissVariant | null;
   readonly conversionChance: number;
   readonly description: string;
 }

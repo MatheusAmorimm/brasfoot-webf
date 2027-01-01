@@ -19,6 +19,7 @@ import {
   WEATHER_LABELS_PT,
   type AttackFocus,
   type MarkingStyle,
+  type PenaltySide,
   type TacticalFormation,
   type TacticalMentality,
 } from "@/domain/types/enums";
@@ -208,11 +209,15 @@ export function MatchLiveModal() {
       const ev = liveMatch.events[i];
       if (!ev) continue;
       if (ev.type !== "penalty_awarded" && ev.type !== "var_penalty_awarded") continue;
-      if (ev.clubId !== userClubId || ev.minute !== minute) continue;
+      if ((ev.clubId !== userClubId && ev.clubId !== oppClubId) || ev.minute !== minute) continue;
 
       const key = `${ev.minute}:${ev.type}:${i}`;
       if (triggeredPenaltyKeysRef.current.has(key)) continue;
       triggeredPenaltyKeysRef.current.add(key);
+
+      const side: PenaltySide = ev.clubId === userClubId ? "for" : "against";
+      const kickingClubId = side === "for" ? userClubId : oppClubId;
+      const defendingClubId = side === "for" ? oppClubId : userClubId;
 
       let originallyScored = false;
       let originalOutcomeMinute = Math.min(89, ev.minute + 1);
@@ -223,14 +228,14 @@ export function MatchLiveModal() {
         const cand = liveMatch.events[j];
         if (!cand) continue;
         if (cand.minute > ev.minute + 2) break;
-        if (cand.type === "goal" && cand.clubId === userClubId) {
+        if (cand.type === "goal" && cand.clubId === kickingClubId) {
           originallyScored = true;
           originalOutcomeMinute = cand.minute;
           originalOutcomeIndex = j;
           originalScorerId = cand.playerId;
           break;
         }
-        if (cand.type === "penalty_saved" && cand.clubId === oppClubId) {
+        if (cand.type === "penalty_saved" && cand.clubId === defendingClubId) {
           originallyScored = false;
           originalOutcomeMinute = cand.minute;
           originalOutcomeIndex = j;
@@ -245,6 +250,7 @@ export function MatchLiveModal() {
       setSpeed(0);
       setActivePenaltyPrompt({
         key,
+        side,
         penaltyMinute: ev.minute,
         isVar: ev.type === "var_penalty_awarded",
         originallyScored,
@@ -379,14 +385,19 @@ export function MatchLiveModal() {
     const baseEvents = liveMatch.events.filter((_, idx) => !suppressedEventIndices.has(idx));
     const userClubIdVal = activeSave?.userClubId ?? null;
     const oppClubIdVal = liveMatch.isUserHome ? liveMatch.awayClub.id : liveMatch.homeClub.id;
-    const penEvents: MatchEvent[] = resolvedPenalties.map((p) => ({
-      minute: Math.min(90, Math.max(p.penaltyMinute, p.originalOutcomeMinute)),
-      type: p.scored ? ("goal" as const) : ("penalty_saved" as const),
-      clubId: p.scored ? userClubIdVal : oppClubIdVal,
-      playerId: p.kickerId,
-      secondaryPlayerId: null,
-      description: p.description,
-    }));
+    const penEvents: MatchEvent[] = resolvedPenalties.map((p) => {
+      const isForUser = (p.side ?? "for") === "for";
+      const kickingId = isForUser ? userClubIdVal : oppClubIdVal;
+      const defendingId = isForUser ? oppClubIdVal : userClubIdVal;
+      return {
+        minute: Math.min(90, Math.max(p.penaltyMinute, p.originalOutcomeMinute)),
+        type: p.scored ? ("goal" as const) : ("penalty_saved" as const),
+        clubId: p.scored ? kickingId : defendingId,
+        playerId: p.kickerId,
+        secondaryPlayerId: null,
+        description: p.description,
+      };
+    });
     const subEvents: MatchEvent[] = subsUsed.map((s) => ({
       minute: s.minute,
       type: "substitution" as const,
@@ -412,10 +423,15 @@ export function MatchLiveModal() {
     if (!liveMatch) {
       return { currentHomeGoals: 0, currentAwayGoals: 0 };
     }
-    const netUserPenaltyDelta = resolvedPenalties.reduce(
-      (sum, p) => sum + (p.scored ? 1 : 0) - (p.originallyScored ? 1 : 0),
-      0,
-    );
+    let netHomePenaltyDelta = 0;
+    let netAwayPenaltyDelta = 0;
+    for (const p of resolvedPenalties) {
+      const isForUser = (p.side ?? "for") === "for";
+      const isHomeKick = isForUser ? liveMatch.isUserHome : !liveMatch.isUserHome;
+      const delta = (p.scored ? 1 : 0) - (p.originallyScored ? 1 : 0);
+      if (isHomeKick) netHomePenaltyDelta += delta;
+      else netAwayPenaltyDelta += delta;
+    }
     let h = 0;
     let a = 0;
     for (let i = 0; i < liveMatch.events.length; i++) {
@@ -428,12 +444,14 @@ export function MatchLiveModal() {
     for (const p of resolvedPenalties) {
       const outcomeMin = Math.min(90, Math.max(p.penaltyMinute, p.originalOutcomeMinute));
       if (outcomeMin > minute || !p.scored) continue;
-      if (liveMatch.isUserHome) h += 1;
+      const isForUser = (p.side ?? "for") === "for";
+      const isHomeKick = isForUser ? liveMatch.isUserHome : !liveMatch.isUserHome;
+      if (isHomeKick) h += 1;
       else a += 1;
     }
     if (minute >= 90) {
-      h = Math.max(0, liveMatch.finalHomeGoals + (liveMatch.isUserHome ? netUserPenaltyDelta : 0));
-      a = Math.max(0, liveMatch.finalAwayGoals + (!liveMatch.isUserHome ? netUserPenaltyDelta : 0));
+      h = Math.max(0, liveMatch.finalHomeGoals + netHomePenaltyDelta);
+      a = Math.max(0, liveMatch.finalAwayGoals + netAwayPenaltyDelta);
     }
     return { currentHomeGoals: h, currentAwayGoals: a };
   }, [liveMatch, minute, resolvedPenalties, suppressedEventIndices]);
@@ -1088,18 +1106,39 @@ export function MatchLiveModal() {
             .filter((e) => e.type === "red_card" && e.minute <= activePenaltyPrompt.penaltyMinute && e.playerId)
             .map((e) => e.playerId as string),
         );
-        const eligiblePlayers = liveUserStarters.filter((p) => !sentOffIds.has(p.id));
+        const eligibleUserPlayers = liveUserStarters.filter((p) => !sentOffIds.has(p.id));
+        const eligibleOppPlayers = oppStarters.filter((p) => !sentOffIds.has(p.id));
+        const isAttack = activePenaltyPrompt.side === "for";
+
+        const oppKicker =
+          eligibleOppPlayers.find((p) => p.id === activePenaltyPrompt.originalScorerId) ??
+          [...eligibleOppPlayers]
+            .filter((p) => p.primaryPosition !== "GOL")
+            .sort((a, b) => b.overall - a.overall)[0] ??
+          eligibleOppPlayers[0] ??
+          oppStarters[0];
+
         const oppGk =
           oppStarters.find((p) => p.primaryPosition === "GOL") ?? oppStarters[0] ?? null;
+        const userGk =
+          liveUserStarters.find((p) => p.primaryPosition === "GOL") ?? liveUserStarters[0] ?? null;
 
         return (
           <LivePenaltyModal
             prompt={activePenaltyPrompt}
             userClub={userClubObj}
             opponentClub={oppClubObj}
-            eligiblePlayers={eligiblePlayers.length > 0 ? eligiblePlayers : liveUserStarters}
-            opposingGoalkeeper={oppGk}
-            captainId={userClubObj.tactics.captainId}
+            eligibleKickers={
+              isAttack
+                ? eligibleUserPlayers.length > 0
+                  ? eligibleUserPlayers
+                  : liveUserStarters
+                : oppKicker
+                  ? [oppKicker]
+                  : []
+            }
+            goalkeeper={isAttack ? oppGk : userGk}
+            captainId={isAttack ? userClubObj.tactics.captainId : oppClubObj.tactics.captainId}
             muted={muted}
             seedBase={activeSave.rngState + activePenaltyPrompt.penaltyMinute * 97}
             onComplete={handlePenaltyComplete}

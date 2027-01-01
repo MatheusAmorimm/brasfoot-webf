@@ -188,25 +188,40 @@ export function commitLiveMatch(
       const oppClubId = isUserHome ? targetFixture.awayClubId : targetFixture.homeClubId;
       const oldHomeGoals = targetFixture.homeGoals ?? liveMatch.finalHomeGoals;
       const oldAwayGoals = targetFixture.awayGoals ?? liveMatch.finalAwayGoals;
-      const netGoalDelta = livePenalties.reduce(
-        (sum, p) => sum + (p.scored ? 1 : 0) - (p.originallyScored ? 1 : 0),
-        0,
-      );
-      const newHomeGoals = isUserHome ? Math.max(0, oldHomeGoals + netGoalDelta) : oldHomeGoals;
-      const newAwayGoals = !isUserHome ? Math.max(0, oldAwayGoals + netGoalDelta) : oldAwayGoals;
+
+      let homeGoalDelta = 0;
+      let awayGoalDelta = 0;
+      for (const p of livePenalties) {
+        const isForUser = (p.side ?? "for") === "for";
+        const kickingClubId = isForUser ? userClubId : oppClubId;
+        const delta = (p.scored ? 1 : 0) - (p.originallyScored ? 1 : 0);
+        if (kickingClubId === targetFixture.homeClubId) homeGoalDelta += delta;
+        else awayGoalDelta += delta;
+      }
+
+      const newHomeGoals = Math.max(0, oldHomeGoals + homeGoalDelta);
+      const newAwayGoals = Math.max(0, oldAwayGoals + awayGoalDelta);
       const oldUserGoals = isUserHome ? oldHomeGoals : oldAwayGoals;
       const newUserGoals = isUserHome ? newHomeGoals : newAwayGoals;
+      const oldOppGoals = isUserHome ? oldAwayGoals : oldHomeGoals;
+      const newOppGoals = isUserHome ? newAwayGoals : newHomeGoals;
+      const userGoalDelta = newUserGoals - oldUserGoals;
+      const oppGoalDelta = newOppGoals - oldOppGoals;
+      const scoreChanged = homeGoalDelta !== 0 || awayGoalDelta !== 0;
 
       // Reconcile matchLog events for the fixture
       const matchLogs = nextSave.world.matchLogs.map((log) => {
         if (log.fixtureId !== targetFixture.id) return log;
         let nextEvents = [...log.events];
         for (const pen of livePenalties) {
+          const isForUser = (pen.side ?? "for") === "for";
+          const kickingClubId = isForUser ? userClubId : oppClubId;
+          const defendingClubId = isForUser ? oppClubId : userClubId;
           const replaceIdx = nextEvents.findIndex(
             (ev) =>
               ev.minute === pen.originalOutcomeMinute &&
-              ((pen.originallyScored && ev.type === "goal" && ev.clubId === userClubId) ||
-                (!pen.originallyScored && ev.type === "penalty_saved" && ev.clubId === oppClubId)),
+              ((pen.originallyScored && ev.type === "goal" && ev.clubId === kickingClubId) ||
+                (!pen.originallyScored && ev.type === "penalty_saved" && ev.clubId === defendingClubId)),
           );
           if (replaceIdx !== -1) {
             nextEvents.splice(replaceIdx, 1);
@@ -214,7 +229,7 @@ export function commitLiveMatch(
           nextEvents.push({
             minute: Math.min(90, Math.max(pen.penaltyMinute, pen.originalOutcomeMinute)),
             type: pen.scored ? "goal" : "penalty_saved",
-            clubId: pen.scored ? userClubId : oppClubId,
+            clubId: pen.scored ? kickingClubId : defendingClubId,
             playerId: pen.kickerId,
             secondaryPlayerId: null,
             description: pen.description,
@@ -224,7 +239,7 @@ export function commitLiveMatch(
         return { ...log, events: nextEvents };
       });
 
-      // Reconcile player goals and opposing GK conceded / cleanSheet stats
+      // Reconcile player goals and both GKs conceded / cleanSheet stats
       const goalDeltaByPlayer = new Map<string, number>();
       for (const pen of livePenalties) {
         if (pen.originallyScored && pen.originalScorerId) {
@@ -242,30 +257,41 @@ export function commitLiveMatch(
       }
 
       const oppLog = matchLogs.find((l) => l.fixtureId === targetFixture.id);
-      const oppGkId =
+      const findClubGkId = (clubId: string): string | null =>
         nextSave.world.players.find(
           (p) =>
-            p.clubId === oppClubId &&
+            p.clubId === clubId &&
             p.primaryPosition === "GOL" &&
             oppLog &&
             p.id in oppLog.playerRatings,
         )?.id ??
         nextSave.world.players.find(
-          (p) => p.clubId === oppClubId && p.primaryPosition === "GOL",
+          (p) => p.clubId === clubId && p.primaryPosition === "GOL",
         )?.id ??
         null;
 
+      const oppGkId = findClubGkId(oppClubId);
+      const userGkId = findClubGkId(userClubId);
+
       const players = nextSave.world.players.map((p) => {
         const gDelta = goalDeltaByPlayer.get(p.id) ?? 0;
-        const isOppGk = p.id === oppGkId && netGoalDelta !== 0;
-        if (gDelta === 0 && !isOppGk) return p;
+        const isOppGk = p.id === oppGkId && userGoalDelta !== 0;
+        const isUserGk = p.id === userGkId && oppGoalDelta !== 0;
+        if (gDelta === 0 && !isOppGk && !isUserGk) return p;
 
         let goalsConceded = p.seasonStats.goalsConceded;
         let cleanSheets = p.seasonStats.cleanSheets;
         if (isOppGk) {
-          goalsConceded = Math.max(0, goalsConceded + netGoalDelta);
+          goalsConceded = Math.max(0, goalsConceded + userGoalDelta);
           const wasClean = oldUserGoals === 0;
           const isClean = newUserGoals === 0;
+          if (wasClean && !isClean) cleanSheets = Math.max(0, cleanSheets - 1);
+          if (!wasClean && isClean) cleanSheets += 1;
+        }
+        if (isUserGk) {
+          goalsConceded = Math.max(0, goalsConceded + oppGoalDelta);
+          const wasClean = oldOppGoals === 0;
+          const isClean = newOppGoals === 0;
           if (wasClean && !isClean) cleanSheets = Math.max(0, cleanSheets - 1);
           if (!wasClean && isClean) cleanSheets += 1;
         }
@@ -284,7 +310,7 @@ export function commitLiveMatch(
       // Update fixture score (and knockout shootout if needed)
       let penaltyHomeGoals = targetFixture.penaltyHomeGoals ?? null;
       let penaltyAwayGoals = targetFixture.penaltyAwayGoals ?? null;
-      if (isKnockoutStage(targetFixture.stage) && netGoalDelta !== 0) {
+      if (isKnockoutStage(targetFixture.stage) && scoreChanged) {
         if (newHomeGoals === newAwayGoals) {
           const homeClub = nextSave.world.clubs.find((c) => c.id === targetFixture.homeClubId);
           const awayClub = nextSave.world.clubs.find((c) => c.id === targetFixture.awayClubId);
@@ -319,7 +345,7 @@ export function commitLiveMatch(
 
       // Reconcile standings if league or group stage match score changed
       const seasons =
-        netGoalDelta !== 0 &&
+        scoreChanged &&
         (targetFixture.stage === "regular" || targetFixture.stage.startsWith("group_"))
           ? nextSave.world.seasons.map((s) => {
               if (s.id !== targetFixture.seasonId) return s;

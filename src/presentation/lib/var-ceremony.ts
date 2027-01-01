@@ -1,6 +1,6 @@
 import type { MatchEvent, VarDecisionType } from "@/domain/entities/fixture";
 
-export type VarFocusKind = "offside_line" | "penalty_box" | "foul_replay";
+export type VarFocusKind = "offside_line" | "goal_line" | "penalty_box" | "foul_replay";
 
 export interface VarCeremonyData {
   readonly id: string;
@@ -25,7 +25,10 @@ function inferFocusKind(
   if (decision === "foul_card" || lower.includes("entrada violenta") || lower.includes("falta grave")) {
     return "foul_replay";
   }
-  return "offside_line";
+  if (lower.includes("impedimento") || decision === "goal_disallowed") {
+    return "offside_line";
+  }
+  return "goal_line";
 }
 
 /**

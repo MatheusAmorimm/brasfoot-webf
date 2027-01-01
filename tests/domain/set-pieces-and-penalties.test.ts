@@ -6,6 +6,7 @@ import { createEmptySeasonStats, type Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { resolveEffectiveRoles } from "@/domain/services/lineup-service";
 import {
+  PENALTY_TARGET_ZONES,
   calculatePenaltyConversionChance,
   resolvePenaltyKick,
 } from "@/domain/services/penalty-service";
@@ -516,6 +517,335 @@ describe("Set-Piece Roles & Live Penalties", () => {
     expect(flippedToSave.save.world.players.find((p) => p.id === orig.id)?.seasonStats.goals).toBe(0);
     expect(flippedToSave.save.world.players.find((p) => p.id === oppGk.id)?.seasonStats.goalsConceded).toBe(0);
     expect(flippedToSave.save.world.players.find((p) => p.id === oppGk.id)?.seasonStats.cleanSheets).toBe(1);
+  });
+
+  it("always saves when kicker and goalkeeper choose the same corner (for & against)", () => {
+    const kicker = makePlayer("pk", "c1", "Matador", "ATA", 90, {
+      playStyles: ["clinical_finisher", "dead_ball"],
+    });
+    const gk = makePlayer("pgk", "c2", "Goleiro", "GOL", 62);
+
+    for (const side of ["for", "against"] as const) {
+      for (const zone of PENALTY_TARGET_ZONES) {
+        const res = resolvePenaltyKick({
+          kicker,
+          goalkeeper: gk,
+          clubName: "Clube A",
+          opponentName: "Clube B",
+          minute: 72,
+          seed: 4242,
+          side,
+          explicitKickerZone: zone,
+          explicitKeeperZone: zone,
+        });
+        expect(res.scored).toBe(false);
+        expect(res.outcome).toBe("saved");
+        expect(res.kickerZone).toBe(zone);
+        expect(res.keeperZone).toBe(zone);
+        expect(res.missVariant).toBeNull();
+      }
+    }
+  });
+
+  it("respects chosenZone for both attack and defense and converts high rate on opposite corners", () => {
+    const kicker = makePlayer("pk2", "c1", "Batedor", "ATA", 86, {
+      playStyles: ["dead_ball"],
+      attributes: {
+        kind: "outfield",
+        pace: 82,
+        shooting: 88,
+        passing: 75,
+        dribbling: 82,
+        defending: 38,
+        physical: 76,
+      },
+    });
+    const gk = makePlayer("pgk2", "c2", "Paredão", "GOL", 76);
+
+    let goalsOpposite = 0;
+    for (let s = 1; s <= 40; s++) {
+      const atk = resolvePenaltyKick({
+        kicker,
+        goalkeeper: gk,
+        clubName: "A",
+        opponentName: "B",
+        minute: 30,
+        seed: s * 313,
+        side: "for",
+        chosenZone: "bottom_left",
+      });
+      expect(atk.kickerZone).toBe("bottom_left");
+      if (atk.keeperZone === "bottom_left") {
+        expect(atk.scored).toBe(false);
+        expect(atk.outcome).toBe("saved");
+      }
+
+      const def = resolvePenaltyKick({
+        kicker,
+        goalkeeper: gk,
+        clubName: "B",
+        opponentName: "A",
+        minute: 55,
+        seed: s * 719,
+        side: "against",
+        chosenZone: "top_right",
+      });
+      expect(def.keeperZone).toBe("top_right");
+      if (def.kickerZone === "top_right") {
+        expect(def.scored).toBe(false);
+        expect(def.outcome).toBe("saved");
+      }
+
+      const opp = resolvePenaltyKick({
+        kicker,
+        goalkeeper: gk,
+        clubName: "A",
+        opponentName: "B",
+        minute: 20,
+        seed: s * 997,
+        side: "for",
+        explicitKickerZone: "bottom_left",
+        explicitKeeperZone: "top_right",
+      });
+      if (opp.scored) goalsOpposite += 1;
+    }
+
+    expect(goalsOpposite).toBeGreaterThanOrEqual(32);
+  });
+
+  it("reconciles score, standings, opponent goals, and user GK clean sheet when an AGAINST penalty flips outcome", () => {
+    const home = makeClub("c1", "Juventus-SP", ["gk-user"]);
+    const away = makeClub("c2", "Rival FC", ["p-opp"]);
+    const userGk = makePlayer("gk-user", "c1", "Nosso Goleiro", "GOL", 78, {
+      seasonStats: { ...createEmptySeasonStats(), goalsConceded: 1, cleanSheets: 0 },
+    });
+    const oppKicker = makePlayer("p-opp", "c2", "Camisa 9", "ATA", 80, {
+      seasonStats: { ...createEmptySeasonStats(), goals: 1 },
+    });
+
+    const buildSave = (awayGoals: number, oppGoalsStat: number, userGkConceded: number, userGkClean: number): GameSave => ({
+      id: "s-against",
+      name: "Against Pen Test",
+      gameMode: "classic",
+      currentDate: "2026-02-01",
+      userClubId: home.id,
+      boardConfidence: 70,
+      activeCountryCodes: ["BRA"],
+      rngState: 55,
+      snapshotVersion: 1,
+      world: {
+        regions: [],
+        leagues: [],
+        seasons: [
+          {
+            id: "sea-a",
+            leagueId: "l1",
+            seasonNumber: 1,
+            label: "2026",
+            startDate: "2026-01-01",
+            endDate: "2026-12-31",
+            status: "active",
+            championClubId: null,
+            standings: [
+              {
+                clubId: home.id,
+                played: 1,
+                won: 1 > awayGoals ? 1 : 0,
+                drawn: 1 === awayGoals ? 1 : 0,
+                lost: 0,
+                goalsFor: 1,
+                goalsAgainst: awayGoals,
+                points: 1 > awayGoals ? 3 : 1,
+                pointDeduction: 0,
+              },
+              {
+                clubId: away.id,
+                played: 1,
+                won: 0,
+                drawn: 1 === awayGoals ? 1 : 0,
+                lost: 1 > awayGoals ? 1 : 0,
+                goalsFor: awayGoals,
+                goalsAgainst: 1,
+                points: 1 === awayGoals ? 1 : 0,
+                pointDeduction: 0,
+              },
+            ],
+          },
+        ],
+        clubs: [home, away],
+        players: [
+          {
+            ...userGk,
+            seasonStats: { ...createEmptySeasonStats(), goalsConceded: userGkConceded, cleanSheets: userGkClean },
+          },
+          {
+            ...oppKicker,
+            seasonStats: { ...createEmptySeasonStats(), goals: oppGoalsStat },
+          },
+        ],
+        playerHistory: [],
+        contracts: [],
+        sponsorships: [],
+        loans: [],
+        stadiumEvents: [],
+        fixtures: [
+          {
+            id: "fx-a",
+            leagueId: "l1",
+            seasonId: "sea-a",
+            round: 1,
+            stage: "regular",
+            matchDate: "2026-02-01",
+            homeClubId: home.id,
+            awayClubId: away.id,
+            homeGoals: 1,
+            awayGoals,
+            weather: null,
+            status: "played",
+          },
+        ],
+        matchLogs: [
+          {
+            id: "log-a",
+            fixtureId: "fx-a",
+            homeXg: 1.2,
+            awayXg: 1.1,
+            homePossession: 52,
+            homeShots: 10,
+            awayShots: 8,
+            events: [
+              {
+                minute: 60,
+                type: "penalty_awarded",
+                clubId: away.id,
+                playerId: oppKicker.id,
+                secondaryPlayerId: null,
+                description: "Pênalti contra!",
+              },
+              awayGoals > 0
+                ? {
+                    minute: 61,
+                    type: "goal",
+                    clubId: away.id,
+                    playerId: oppKicker.id,
+                    secondaryPlayerId: null,
+                    description: "GOL DE PÊNALTI do Rival!",
+                  }
+                : {
+                    minute: 61,
+                    type: "penalty_saved",
+                    clubId: home.id,
+                    playerId: oppKicker.id,
+                    secondaryPlayerId: null,
+                    description: "DEFENDEU!",
+                  },
+            ],
+            playerRatings: { "gk-user": 7.5 },
+            attendance: 8000,
+            gateRevenue: 240_000,
+          },
+        ],
+        awards: [],
+        news: [],
+      },
+    });
+
+    const makeSession = (save: GameSave, finalAway: number) => ({
+      fixture: save.world.fixtures[0]!,
+      homeClub: home,
+      awayClub: away,
+      targetDate: "2026-02-01",
+      finalHomeGoals: 1,
+      finalAwayGoals: finalAway,
+      penaltyHomeGoals: null,
+      penaltyAwayGoals: null,
+      homePossession: 52,
+      homeShots: 10,
+      awayShots: 8,
+      homeXg: 1.2,
+      awayXg: 1.1,
+      stage: "regular",
+      weather: {
+        type: "clear" as const,
+        temperatureC: 24,
+        windKmh: 8,
+        visibility: 100,
+        timeOfDay: "day" as const,
+        modifiers: {
+          ballSpeed: 1,
+          passAccuracyDelta: 0,
+          longShotBonus: 0,
+          gkErrorDelta: 0,
+          staminaDrainMultiplier: 1,
+          physicalWeightMultiplier: 1,
+          crossAccuracyDelta: 0,
+        },
+      },
+      events: save.world.matchLogs[0]!.events,
+      competitionName: "Paulistão A2",
+      isUserHome: true,
+      simulatedRoundSave: save,
+      roundSummary: [],
+    });
+
+    // Opponent goal flipped into user GK save (1-1 -> 1-0)
+    const goalSave = buildSave(1, 1, 1, 0);
+    const saved = commitLiveMatch(
+      makeSession(goalSave, 1),
+      undefined,
+      undefined,
+      new Map(),
+      undefined,
+      [
+        {
+          penaltyMinute: 60,
+          side: "against",
+          kickerId: oppKicker.id,
+          kickerName: oppKicker.name,
+          scored: false,
+          outcome: "saved",
+          originallyScored: true,
+          originalOutcomeMinute: 61,
+          originalScorerId: oppKicker.id,
+          description: "DEFENDEU! Nosso Goleiro voa no canto!",
+        },
+      ],
+    );
+    expect(saved.save.world.fixtures[0]?.homeGoals).toBe(1);
+    expect(saved.save.world.fixtures[0]?.awayGoals).toBe(0);
+    expect(saved.save.world.seasons[0]!.standings.find((r) => r.clubId === home.id)?.points).toBe(3);
+    expect(saved.save.world.players.find((p) => p.id === oppKicker.id)?.seasonStats.goals).toBe(0);
+    expect(saved.save.world.players.find((p) => p.id === userGk.id)?.seasonStats.goalsConceded).toBe(0);
+    expect(saved.save.world.players.find((p) => p.id === userGk.id)?.seasonStats.cleanSheets).toBe(1);
+
+    // Pre-simulated save flipped into opponent goal (1-0 -> 1-1)
+    const missSave = buildSave(0, 0, 0, 1);
+    const conceded = commitLiveMatch(
+      makeSession(missSave, 0),
+      undefined,
+      undefined,
+      new Map(),
+      undefined,
+      [
+        {
+          penaltyMinute: 60,
+          side: "against",
+          kickerId: oppKicker.id,
+          kickerName: oppKicker.name,
+          scored: true,
+          outcome: "goal",
+          originallyScored: false,
+          originalOutcomeMinute: 61,
+          originalScorerId: oppKicker.id,
+          description: "GOL DE PÊNALTI do Rival!",
+        },
+      ],
+    );
+    expect(conceded.save.world.fixtures[0]?.awayGoals).toBe(1);
+    expect(conceded.save.world.seasons[0]!.standings.find((r) => r.clubId === home.id)?.points).toBe(1);
+    expect(conceded.save.world.players.find((p) => p.id === oppKicker.id)?.seasonStats.goals).toBe(1);
+    expect(conceded.save.world.players.find((p) => p.id === userGk.id)?.seasonStats.goalsConceded).toBe(1);
+    expect(conceded.save.world.players.find((p) => p.id === userGk.id)?.seasonStats.cleanSheets).toBe(0);
   });
 });
 

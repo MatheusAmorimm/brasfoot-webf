@@ -111,7 +111,7 @@ describe("VAR Dramatic Ceremony pairing", () => {
 
     const ceremony = findVarCeremonyForEvent(events, 0);
     expect(ceremony?.decision).toBe("goal_confirmed");
-    expect(ceremony?.focusKind).toBe("offside_line");
+    expect(ceremony?.focusKind).toBe("goal_line");
   });
 });
 

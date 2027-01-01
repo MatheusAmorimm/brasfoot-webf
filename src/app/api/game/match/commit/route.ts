@@ -44,6 +44,7 @@ const bodySchema = z.object({
     .array(
       z.object({
         penaltyMinute: z.number().int().min(1).max(120),
+        side: z.enum(["for", "against"]).optional(),
         kickerId: z.string().min(1),
         kickerName: z.string().min(1),
         scored: z.boolean(),

@@ -132,17 +132,23 @@ export function VarDramaticOverlay({
           "Traçando linha milimétrica de impedimento...",
           "Árbitro confirmando decisão final no fone...",
         ]
-      : ceremony.focusKind === "penalty_box"
+      : ceremony.focusKind === "goal_line"
         ? [
-            "Isolando ângulo dentro da grande área...",
-            "Analisando contato e impacto na jogada...",
-            "Árbitro indo ao monitor para decisão final...",
+            "Ativando câmeras da tecnologia da linha do gol...",
+            "Verificando se a bola cruzou totalmente a linha e a origem da jogada...",
+            "Relógio do árbitro recebendo sinal oficial da cabine...",
           ]
-        : [
-            "Revisando lance em câmera lenta...",
-            "Avaliando intensidade e risco da entrada...",
-            "Árbitro preparando decisão disciplinar...",
-          ];
+        : ceremony.focusKind === "penalty_box"
+          ? [
+              "Isolando ângulo dentro da grande área...",
+              "Analisando contato e impacto na jogada...",
+              "Árbitro indo ao monitor para decisão final...",
+            ]
+          : [
+              "Revisando lance em câmera lenta...",
+              "Avaliando intensidade e risco da entrada...",
+              "Árbitro preparando decisão disciplinar...",
+            ];
 
   const isVerdict = stage === "verdict";
   const borderClass = isVerdict ? verdictTheme.border : "border-fuchsia-400/80";
@@ -254,6 +260,58 @@ export function VarDramaticOverlay({
                     <circle cx={248} cy={68} r={6} fill="#38bdf8" stroke="#0f172a" strokeWidth={1.5} />
                   </>
                 )}
+
+                {ceremony.focusKind === "goal_line" && (() => {
+                  const ballCx = 316 + Math.round(progress * 0.24);
+                  const crossed = progress >= 55;
+                  return (
+                    <>
+                      {/* Goal mouth & net area */}
+                      <rect
+                        x={330}
+                        y={32}
+                        width={26}
+                        height={56}
+                        fill="rgba(255,255,255,0.12)"
+                        stroke="rgba(255,255,255,0.65)"
+                        strokeWidth={1.5}
+                        strokeDasharray="3 2"
+                      />
+                      {/* Goal line & emerald laser sensor */}
+                      <line x1={330} y1={28} x2={330} y2={92} stroke="#ffffff" strokeWidth={3} />
+                      <line
+                        x1={330}
+                        y1={28}
+                        x2={330}
+                        y2={92}
+                        stroke="#34d399"
+                        strokeWidth={crossed ? 4 : 2}
+                        strokeDasharray="4 2"
+                        opacity={0.9}
+                      />
+                      {/* Confirmation ring once ball fully crosses */}
+                      {crossed && (
+                        <circle
+                          cx={ballCx}
+                          cy={60}
+                          r={14 + Math.round((progress - 55) * 0.2)}
+                          fill="none"
+                          stroke="#34d399"
+                          strokeWidth={2.5}
+                          opacity={0.85}
+                        />
+                      )}
+                      {/* Animated soccer ball crossing the line */}
+                      <circle cx={ballCx} cy={60} r={8} fill="#f8fafc" stroke="#0f172a" strokeWidth={1.5} />
+                      <circle cx={ballCx} cy={60} r={2.8} fill="#0f172a" />
+                      {/* Sensor readout label */}
+                      <rect x={14} y={88} width={88} height={20} rx={4} fill="rgba(2,6,23,0.82)" stroke="#34d399" strokeWidth={1} />
+                      <text x={58} y={102} textAnchor="middle" fill="#6ee7b7" fontSize={10} fontWeight="800" letterSpacing="1.2">
+                        GOAL-LINE
+                      </text>
+                    </>
+                  );
+                })()}
 
                 {ceremony.focusKind === "penalty_box" && (
                   <>

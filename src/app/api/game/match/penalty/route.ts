@@ -15,6 +15,10 @@ const bodySchema = z.object({
   opponentName: z.string().min(1).max(120),
   minute: z.number().int().min(1).max(120),
   seed: z.number().int().optional(),
+  side: z.enum(["for", "against"]).default("for"),
+  chosenZone: z
+    .enum(["top_left", "bottom_left", "center", "top_right", "bottom_right"])
+    .optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -33,6 +37,8 @@ export async function POST(req: NextRequest) {
       opponentName: parsed.data.opponentName,
       minute: parsed.data.minute,
       seed: liveSeed,
+      side: parsed.data.side,
+      chosenZone: parsed.data.chosenZone,
     });
     return NextResponse.json(result);
   } catch (err) {
