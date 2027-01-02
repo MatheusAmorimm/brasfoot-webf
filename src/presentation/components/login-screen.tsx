@@ -46,6 +46,7 @@ export function LoginScreen() {
         setLocalError("Não foi possível validar sua solicitação. Tente novamente.");
         return;
       }
+      soundtrackPlayer.unlockFromUserGesture();
       await signIn(email, password, {
         trap,
         elapsedMs: Math.max(0, Date.now() - mountedAtRef.current),
@@ -285,7 +286,10 @@ export function LoginScreen() {
 
           <button
             type="button"
-            onClick={enterAsGuest}
+            onClick={() => {
+              soundtrackPlayer.unlockFromUserGesture();
+              enterAsGuest();
+            }}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-2.5 text-xs font-bold text-[var(--text-primary)] transition hover:border-[var(--accent-secondary)]"
           >
             <User className="h-4 w-4 text-[var(--accent-secondary)]" />

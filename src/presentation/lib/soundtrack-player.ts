@@ -21,12 +21,16 @@ type Listener = (snapshot: SoundtrackSnapshot) => void;
 const STORAGE_VOL_KEY = "brasfoot-web:music-volume";
 const STORAGE_MUTE_KEY = "brasfoot-web:music-muted";
 const STORAGE_SHUFFLE_KEY = "brasfoot-web:music-shuffle";
+const SILENT_WAV_DATA_URI =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
 class SoundtrackController {
   private audio: HTMLAudioElement | null = null;
   private tracks: SoundtrackTrack[] = [];
   private currentIndex = 0;
   private playing = false;
+  private wantPlay = false;
+  private unlocked = false;
   private userPaused = false;
   private muted = false;
   private shuffle = true;
@@ -34,6 +38,8 @@ class SoundtrackController {
   private ducked = false;
   private loaded = false;
   private consecutiveErrors = 0;
+  private playSeq = 0;
+  private stallTimer: ReturnType<typeof setTimeout> | null = null;
   private loadPromise: Promise<void> | null = null;
   private unlockHandler: (() => void) | null = null;
   private listeners = new Set<Listener>();
@@ -50,18 +56,33 @@ class SoundtrackController {
     }
   }
 
+  private clearStallTimer(): void {
+    if (this.stallTimer) {
+      clearTimeout(this.stallTimer);
+      this.stallTimer = null;
+    }
+  }
+
   private ensureAudio(): HTMLAudioElement | null {
     if (typeof window === "undefined" || typeof Audio === "undefined") return null;
     if (!this.audio) {
       this.audio = new Audio();
-      this.audio.preload = "metadata";
-      this.audio.addEventListener("ended", () => this.next());
+      this.audio.preload = "auto";
+      this.audio.addEventListener("ended", () => this.next(true));
+      this.audio.addEventListener("playing", () => {
+        this.clearStallTimer();
+        this.consecutiveErrors = 0;
+        this.playing = true;
+        this.emit();
+      });
       this.audio.addEventListener("error", () => {
-        if (!this.playing && !this.tracks.length) return;
+        this.clearStallTimer();
+        if (!this.wantPlay && !this.playing) return;
+        if (!this.audio?.dataset.trackId) return;
         const maxRetries = Math.min(3, this.tracks.length);
         if (this.consecutiveErrors < maxRetries && this.tracks.length > 1) {
           this.consecutiveErrors += 1;
-          this.next();
+          this.next(true);
         } else {
           this.playing = false;
           this.emit();
@@ -133,6 +154,31 @@ class SoundtrackController {
     return this.loadPromise;
   }
 
+  /**
+   * Synchronously unlocks the shared HTMLAudioElement during a user click
+   * so delayed playback after async login is allowed by browser autoplay rules.
+   */
+  public unlockFromUserGesture(): void {
+    void this.loadTracks();
+    const audio = this.ensureAudio();
+    if (!audio || this.unlocked || this.playing) return;
+    audio.volume = 0;
+    audio.src = SILENT_WAV_DATA_URI;
+    delete audio.dataset.trackId;
+    void audio
+      .play()
+      .then(() => {
+        this.unlocked = true;
+        if (!this.wantPlay) {
+          audio.pause();
+        }
+        this.syncVolume();
+      })
+      .catch(() => {
+        this.syncVolume();
+      });
+  }
+
   private clearUnlockListener(): void {
     if (typeof window === "undefined" || !this.unlockHandler) return;
     window.removeEventListener("pointerdown", this.unlockHandler);
@@ -158,20 +204,49 @@ class SoundtrackController {
     const track = this.tracks[this.currentIndex];
     const audio = this.ensureAudio();
     if (!track || !audio) return;
-    if (audio.dataset.trackId !== track.id) {
+
+    this.clearStallTimer();
+    const seq = ++this.playSeq;
+    this.wantPlay = true;
+
+    const isSilentPlaceholder = audio.src.startsWith("data:audio/wav");
+    if (audio.dataset.trackId !== track.id || isSilentPlaceholder) {
       audio.src = track.url;
       audio.dataset.trackId = track.id;
+      audio.load();
     }
+
     this.syncVolume();
     void audio
       .play()
       .then(() => {
+        if (seq !== this.playSeq) return;
+        this.unlocked = true;
         this.consecutiveErrors = 0;
         this.clearUnlockListener();
         this.playing = true;
         this.emit();
+
+        // Watchdog for MP3s with oversized ID3v2 headers that stall at 0:00 until nudged
+        this.stallTimer = setTimeout(() => {
+          if (
+            seq === this.playSeq &&
+            this.wantPlay &&
+            !audio.paused &&
+            audio.currentTime < 0.05 &&
+            audio.readyState >= 2
+          ) {
+            try {
+              audio.currentTime = 0.25;
+              void audio.play();
+            } catch {
+              // ignore seek errors on non-seekable streams
+            }
+          }
+        }, 1800);
       })
       .catch(() => {
+        if (seq !== this.playSeq) return;
         this.playing = false;
         if (!this.userPaused && !this.muted) {
           this.armUnlockOnGesture();
@@ -188,7 +263,10 @@ class SoundtrackController {
   }
 
   public stop(): void {
+    this.clearStallTimer();
     this.clearUnlockListener();
+    this.playSeq += 1;
+    this.wantPlay = false;
     if (this.audio) {
       this.audio.pause();
     }
@@ -203,7 +281,10 @@ class SoundtrackController {
     if (!audio) return;
     if (this.playing) {
       this.userPaused = true;
+      this.wantPlay = false;
+      this.clearStallTimer();
       this.clearUnlockListener();
+      this.playSeq += 1;
       audio.pause();
       this.playing = false;
       this.emit();
@@ -214,7 +295,7 @@ class SoundtrackController {
     }
   }
 
-  public next(): void {
+  public next(forcePlay = false): void {
     if (this.tracks.length === 0) return;
     if (this.shuffle && this.tracks.length > 1) {
       let nextIdx = this.currentIndex;
@@ -225,17 +306,17 @@ class SoundtrackController {
     } else {
       this.currentIndex = (this.currentIndex + 1) % this.tracks.length;
     }
-    if (this.playing) {
+    if (forcePlay || this.playing || this.wantPlay || !this.userPaused) {
       this.loadAndPlayCurrent();
     } else {
       this.emit();
     }
   }
 
-  public prev(): void {
+  public prev(forcePlay = false): void {
     if (this.tracks.length === 0) return;
     this.currentIndex = (this.currentIndex - 1 + this.tracks.length) % this.tracks.length;
-    if (this.playing) {
+    if (forcePlay || this.playing || this.wantPlay || !this.userPaused) {
       this.loadAndPlayCurrent();
     } else {
       this.emit();
