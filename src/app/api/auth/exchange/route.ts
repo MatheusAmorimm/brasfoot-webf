@@ -4,10 +4,16 @@ import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({
-  accessToken: z.string().min(10).max(4096),
-  refreshToken: z.string().min(10).max(4096),
-});
+const bodySchema = z.union([
+  z.object({
+    accessToken: z.string().min(10).max(4096),
+    refreshToken: z.string().min(10).max(4096),
+  }),
+  z.object({
+    tokenHash: z.string().min(6).max(4096),
+    type: z.literal("recovery"),
+  }),
+]);
 
 export async function POST(req: NextRequest) {
   const client = await createServerSupabaseClient();
@@ -22,10 +28,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
 
-    const { error } = await client.auth.setSession({
-      access_token: parsed.data.accessToken,
-      refresh_token: parsed.data.refreshToken,
-    });
+    const { error } =
+      "tokenHash" in parsed.data
+        ? await client.auth.verifyOtp({
+            token_hash: parsed.data.tokenHash,
+            type: "recovery",
+          })
+        : await client.auth.setSession({
+            access_token: parsed.data.accessToken,
+            refresh_token: parsed.data.refreshToken,
+          });
     if (error) {
       return NextResponse.json({ ok: false }, { status: 401 });
     }

@@ -8,6 +8,9 @@ export interface PasswordHintRule {
   readonly met: boolean;
 }
 
+// Matches Supabase Auth / GoTrue ASCII symbol set (32 printable punctuation characters).
+const PASSWORD_SYMBOL_REGEX = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
+
 export function getPasswordVisualHints(password: string): {
   readonly rules: readonly PasswordHintRule[];
   readonly score: number;
@@ -19,7 +22,7 @@ export function getPasswordVisualHints(password: string): {
     { id: "upper", label: "Letra maiúscula (A–Z)", met: /[A-Z]/.test(password) },
     { id: "lower", label: "Letra minúscula (a–z)", met: /[a-z]/.test(password) },
     { id: "digit", label: "Número (0–9)", met: /\d/.test(password) },
-    { id: "symbol", label: "Símbolo especial (!@#$%...)", met: /[^A-Za-z0-9]/.test(password) },
+    { id: "symbol", label: "Símbolo especial (!@#$%...)", met: PASSWORD_SYMBOL_REGEX.test(password) },
   ];
   const score = rules.filter((r) => r.met).length;
   const strengthLabel =

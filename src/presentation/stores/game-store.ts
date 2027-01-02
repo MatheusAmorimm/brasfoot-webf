@@ -34,6 +34,7 @@ import { parseEncryptedSaveBackup } from "@/infrastructure/security/encrypted-ba
 import {
   addCloudOverrideApi,
   deleteCloudSaveApi,
+  exchangeRecoveryTokenHashApi,
   exchangeRecoveryTokensApi,
   getCloudSaveApi,
   getSessionApi,
@@ -48,7 +49,12 @@ import {
   signOutApi,
   signUpApi,
   updatePasswordApi,
+  type BotCheckPayload,
 } from "@/presentation/lib/backend-api-client";
+import {
+  parseBrowserAuthCallback,
+  purgeLegacySupabaseStorage,
+} from "@/presentation/lib/auth-callback";
 import {
   commitLiveMatchApi,
   fetchGameViewApi,
@@ -287,39 +293,66 @@ function persistUnlockedAchievements(
   }
 }
 
-async function tryExchangeHashTokens(): Promise<boolean> {
-  if (typeof window === "undefined") return false;
+type CallbackOutcome =
+  | { readonly kind: "none" }
+  | { readonly kind: "authenticated" }
+  | { readonly kind: "email_confirmed" }
+  | { readonly kind: "recovery_redirect" }
+  | { readonly kind: "recovery_error" };
 
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get("auth_verified") === "1") {
-    urlParams.delete("auth_verified");
-    const nextSearch = urlParams.toString();
-    window.history.replaceState(
-      null,
-      "",
-      `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`,
-    );
-    markTabAuthenticated();
-    return true;
+async function handleBrowserAuthCallback(): Promise<CallbackOutcome> {
+  if (typeof window === "undefined") return { kind: "none" };
+  const isResetPage = window.location.pathname === "/auth/reset-password";
+  if (isResetPage) return { kind: "none" };
+
+  const cb = parseBrowserAuthCallback(window.location.search, window.location.hash);
+  if (
+    !cb.confirmedEmail &&
+    !cb.authVerified &&
+    !cb.recoveryVerified &&
+    !cb.recoveryTokens &&
+    !cb.recoveryTokenHash &&
+    !cb.hasError
+  ) {
+    return { kind: "none" };
   }
 
-  if (!window.location.hash) return false;
-  const raw = window.location.hash.replace(/^#/, "");
-  const params = new URLSearchParams(raw);
-  const accessToken = params.get("access_token");
-  const refreshToken = params.get("refresh_token");
-  if (!accessToken || !refreshToken) return false;
-  const ok = await exchangeRecoveryTokensApi(accessToken, refreshToken);
-  window.history.replaceState(
-    null,
-    "",
-    `${window.location.pathname}${window.location.search}`,
-  );
-  if (ok) {
-    markTabAuthenticated();
-    return true;
+  const stripUrl = () => {
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+
+  if (cb.confirmedEmail) {
+    stripUrl();
+    return { kind: "email_confirmed" };
   }
-  return false;
+
+  if (cb.authVerified) {
+    stripUrl();
+    markTabAuthenticated();
+    return { kind: "authenticated" };
+  }
+
+  if (cb.recoveryTokens || cb.recoveryTokenHash) {
+    const ok = cb.recoveryTokens
+      ? await exchangeRecoveryTokensApi(
+          cb.recoveryTokens.accessToken,
+          cb.recoveryTokens.refreshToken,
+        )
+      : await exchangeRecoveryTokenHashApi(cb.recoveryTokenHash as string);
+    stripUrl();
+    if (ok) {
+      window.location.replace("/auth/reset-password?recovery_verified=1");
+      return { kind: "recovery_redirect" };
+    }
+    return { kind: "recovery_error" };
+  }
+
+  if (cb.hasError) {
+    stripUrl();
+    return { kind: "recovery_error" };
+  }
+
+  return { kind: "none" };
 }
 
 interface GameStoreState {
@@ -350,11 +383,25 @@ interface GameStoreState {
   signIn: (
     email: string,
     password: string,
-    botCheck?: { readonly trap: string; readonly elapsedMs: number },
+    botCheck?: BotCheckPayload,
   ) => Promise<boolean>;
-  signUp: (email: string, password: string) => Promise<boolean>;
-  requestPasswordReset: (email: string) => Promise<boolean>;
-  updatePassword: (newPassword: string) => Promise<boolean>;
+  signUp: (
+    email: string,
+    password: string,
+    botCheck?: BotCheckPayload,
+  ) => Promise<boolean>;
+  requestPasswordReset: (
+    email: string,
+    botCheck?: BotCheckPayload,
+  ) => Promise<boolean>;
+  updatePassword: (
+    newPassword: string,
+    botCheck?: BotCheckPayload,
+  ) => Promise<boolean>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<{ readonly ok: boolean; readonly error?: string }>;
   signOut: () => Promise<void>;
   enterAsGuest: () => void;
   syncLocalSavesToCloud: () => Promise<void>;
@@ -440,18 +487,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (get().initialized) return;
     let theme: ThemeId = "dark";
     if (typeof window !== "undefined") {
+      purgeLegacySupabaseStorage();
       const saved = window.localStorage.getItem(THEME_KEY);
       if (saved === "dark" || saved === "classic" || saved === "light") theme = saved;
       document.documentElement.dataset.theme = theme;
     }
 
-    // Fast synchronous check for fresh tabs with no callback tokens -> show Login immediately
-    const hasCallbackTokens =
-      typeof window !== "undefined" &&
-      (window.location.search.includes("auth_verified=1") ||
-        window.location.hash.includes("access_token="));
-
-    if (!hasCallbackTokens && !isTabAuthenticated()) {
+    const callbackOutcome = await handleBrowserAuthCallback();
+    if (callbackOutcome.kind === "recovery_redirect") {
+      return;
+    }
+    if (callbackOutcome.kind === "email_confirmed") {
+      clearTabAuthenticated();
       set({
         initialized: true,
         theme,
@@ -460,13 +507,28 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         saves: [],
         transferOverrides: [],
         unlockedAchievements: [],
+        toast: "E-mail confirmado! Faça login com sua senha para entrar.",
+      });
+      void signOutApi();
+      return;
+    }
+    if (callbackOutcome.kind === "recovery_error") {
+      clearTabAuthenticated();
+      set({
+        initialized: true,
+        theme,
+        supabaseEnabled: true,
+        authUser: null,
+        saves: [],
+        transferOverrides: [],
+        unlockedAchievements: [],
+        error: "Link de recuperação inválido ou expirado. Solicite um novo e-mail.",
       });
       void signOutApi();
       return;
     }
 
-    const callbackAuthenticated = hasCallbackTokens ? await tryExchangeHashTokens() : false;
-    if (!callbackAuthenticated && !isTabAuthenticated()) {
+    if (callbackOutcome.kind !== "authenticated" && !isTabAuthenticated()) {
       set({
         initialized: true,
         theme,
@@ -574,14 +636,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  signUp: async (email, password) => {
+  signUp: async (email, password, botCheck) => {
     if (!isPasswordHintValid(password)) {
       set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
       return false;
     }
     set({ loading: true, error: null });
     try {
-      const result = await signUpApi(email, password);
+      const result = await signUpApi(email, password, botCheck);
       if (!result.ok) {
         set({ loading: false, error: result.error });
         return false;
@@ -604,10 +666,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  requestPasswordReset: async (email) => {
+  requestPasswordReset: async (email, botCheck) => {
     set({ loading: true, error: null });
     try {
-      const result = await resetPasswordApi(email);
+      const result = await resetPasswordApi(email, botCheck);
       if (!result.ok) {
         set({ loading: false, error: result.error });
         return false;
@@ -620,23 +682,63 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  updatePassword: async (newPassword) => {
+  updatePassword: async (newPassword, botCheck) => {
     if (!isPasswordHintValid(newPassword)) {
       set({ error: "Sua senha ainda não atende a todos os requisitos de segurança." });
       return false;
     }
     set({ loading: true, error: null });
     try {
-      const result = await updatePasswordApi(newPassword);
+      const result = await updatePasswordApi({
+        mode: "recovery",
+        newPassword,
+        botCheck,
+      });
       if (!result.ok) {
         set({ loading: false, error: result.error });
         return false;
       }
-      set({ loading: false, toast: result.message });
+      clearTabAuthenticated();
+      set({ loading: false, authUser: null, toast: result.message });
       return true;
     } catch {
       set({ loading: false, error: GENERIC_APP_ERROR });
       return false;
+    }
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    if (!currentPassword) {
+      return { ok: false, error: "Informe sua senha atual." };
+    }
+    if (!isPasswordHintValid(newPassword)) {
+      return {
+        ok: false,
+        error: "Sua senha ainda não atende a todos os requisitos de segurança.",
+      };
+    }
+    if (currentPassword === newPassword) {
+      return {
+        ok: false,
+        error: "A nova senha precisa ser diferente da senha atual.",
+      };
+    }
+    set({ loading: true, error: null });
+    try {
+      const result = await updatePasswordApi({
+        mode: "change",
+        currentPassword,
+        newPassword,
+      });
+      if (!result.ok) {
+        set({ loading: false });
+        return { ok: false, error: result.error };
+      }
+      set({ loading: false, toast: result.message });
+      return { ok: true };
+    } catch {
+      set({ loading: false });
+      return { ok: false, error: GENERIC_APP_ERROR };
     }
   },
 

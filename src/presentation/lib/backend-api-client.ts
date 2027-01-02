@@ -31,10 +31,15 @@ export async function getSessionApi(): Promise<SessionResponseDto> {
   return (await res.json()) as SessionResponseDto;
 }
 
+export interface BotCheckPayload {
+  readonly trap: string;
+  readonly elapsedMs: number;
+}
+
 export async function signInApi(
   email: string,
   password: string,
-  botCheck?: { readonly trap: string; readonly elapsedMs: number },
+  botCheck?: BotCheckPayload,
 ): Promise<
   | {
       readonly ok: true;
@@ -78,6 +83,7 @@ export async function signInApi(
 export async function signUpApi(
   email: string,
   password: string,
+  botCheck?: BotCheckPayload,
 ): Promise<
   | {
       readonly ok: true;
@@ -90,7 +96,7 @@ export async function signUpApi(
   const res = await fetch("/api/auth/signup", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ email, password, botCheck }),
   });
   const json = (await res.json()) as {
     ok?: boolean;
@@ -116,11 +122,12 @@ export async function signOutApi(): Promise<void> {
 
 export async function resetPasswordApi(
   email: string,
+  botCheck?: BotCheckPayload,
 ): Promise<{ readonly ok: true; readonly message: string } | { readonly ok: false; readonly error: string }> {
   const res = await fetch("/api/auth/reset-password", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, botCheck }),
   });
   const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
   if (!res.ok || !json.ok) {
@@ -132,19 +139,44 @@ export async function resetPasswordApi(
   };
 }
 
+export type UpdatePasswordPayload =
+  | {
+      readonly mode: "recovery";
+      readonly newPassword: string;
+      readonly botCheck?: BotCheckPayload;
+    }
+  | {
+      readonly mode: "change";
+      readonly currentPassword: string;
+      readonly newPassword: string;
+      readonly botCheck?: BotCheckPayload;
+    };
+
 export async function updatePasswordApi(
-  newPassword: string,
-): Promise<{ readonly ok: true; readonly message: string } | { readonly ok: false; readonly error: string }> {
+  payload: UpdatePasswordPayload,
+): Promise<
+  | { readonly ok: true; readonly signedOut: boolean; readonly message: string }
+  | { readonly ok: false; readonly error: string }
+> {
   const res = await fetch("/api/auth/update-password", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ newPassword }),
+    body: JSON.stringify(payload),
   });
-  const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+  const json = (await res.json()) as {
+    ok?: boolean;
+    signedOut?: boolean;
+    message?: string;
+    error?: string;
+  };
   if (!res.ok || !json.ok) {
     return { ok: false, error: json.error ?? "Não foi possível atualizar a senha agora." };
   }
-  return { ok: true, message: json.message ?? "Senha atualizada com sucesso!" };
+  return {
+    ok: true,
+    signedOut: Boolean(json.signedOut),
+    message: json.message ?? "Senha atualizada com sucesso!",
+  };
 }
 
 export async function exchangeRecoveryTokensApi(
@@ -156,6 +188,19 @@ export async function exchangeRecoveryTokensApi(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ accessToken, refreshToken }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function exchangeRecoveryTokenHashApi(tokenHash: string): Promise<boolean> {
+  try {
+    const res = await fetch("/api/auth/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tokenHash, type: "recovery" }),
     });
     return res.ok;
   } catch {

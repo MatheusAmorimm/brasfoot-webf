@@ -18,6 +18,9 @@ export interface PasswordEvaluation {
   readonly rules: readonly PasswordRuleCheck[];
 }
 
+// Matches Supabase Auth / GoTrue ASCII symbol set (32 printable punctuation characters).
+export const PASSWORD_SYMBOL_REGEX = /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/;
+
 export function evaluatePasswordPolicy(password: string): PasswordEvaluation {
   const rules: PasswordRuleCheck[] = [
     {
@@ -43,7 +46,7 @@ export function evaluatePasswordPolicy(password: string): PasswordEvaluation {
     {
       id: "special",
       label: "Símbolo especial (!@#$%...)",
-      met: /[^A-Za-z0-9]/.test(password),
+      met: PASSWORD_SYMBOL_REGEX.test(password),
     },
   ];
 

@@ -7,11 +7,14 @@ import { AppToast } from "@/presentation/components/app-toast";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
+import { createClientSubmitCooldown } from "@/presentation/lib/auth-callback";
 import { runAuthPreflight } from "@/presentation/lib/auth-preflight";
 import { soundtrackPlayer } from "@/presentation/lib/soundtrack-player";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 type AuthMode = "login" | "signup" | "forgot";
+
+const submitGuard = createClientSubmitCooldown(500, 1200);
 
 export function LoginScreen() {
   const signIn = useGameStore((s) => s.signIn);
@@ -28,7 +31,15 @@ export function LoginScreen() {
   const [showPass, setShowPass] = useState(false);
   const [trap, setTrap] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localSuccess, setLocalSuccess] = useState<string | null>(null);
   const mountedAtRef = useRef<number>(Date.now());
+  const lastSubmitAtRef = useRef<number>(0);
+
+  function switchMode(next: AuthMode) {
+    setMode(next);
+    setLocalError(null);
+    setLocalSuccess(null);
+  }
 
   useEffect(() => {
     void soundtrackPlayer.loadTracks();
@@ -40,17 +51,24 @@ export function LoginScreen() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLocalError(null);
+    setLocalSuccess(null);
+
+    if (trap.trim().length > 0) {
+      setLocalError("Não foi possível validar sua solicitação. Tente novamente.");
+      return;
+    }
+    if (!submitGuard.canSubmit(mountedAtRef.current, lastSubmitAtRef.current)) {
+      setLocalError("Aguarde um instante antes de tentar novamente.");
+      return;
+    }
+
+    const elapsedMs = Math.max(0, Date.now() - mountedAtRef.current);
+    const botCheck = { trap, elapsedMs };
+    lastSubmitAtRef.current = Date.now();
 
     if (mode === "login") {
-      if (trap.trim().length > 0) {
-        setLocalError("Não foi possível validar sua solicitação. Tente novamente.");
-        return;
-      }
       soundtrackPlayer.unlockFromUserGesture();
-      await signIn(email, password, {
-        trap,
-        elapsedMs: Math.max(0, Date.now() - mountedAtRef.current),
-      });
+      await signIn(email, password, botCheck);
       return;
     }
 
@@ -64,13 +82,18 @@ export function LoginScreen() {
     }
     if (mode === "signup") {
       if (!policyOk || !matches) return;
-      const ok = await signUp(email, password);
+      const ok = await signUp(email, password, botCheck);
       if (ok) {
         setPassword("");
         setConfirm("");
       }
     } else {
-      await requestPasswordReset(email);
+      const ok = await requestPasswordReset(email, botCheck);
+      if (ok) {
+        setLocalSuccess(
+          "Se o e-mail estiver cadastrado, enviaremos um link para redefinir sua senha. Confira também a caixa de spam.",
+        );
+      }
     }
   }
 
@@ -145,7 +168,7 @@ export function LoginScreen() {
                 <div className="mb-4 grid grid-cols-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-1 text-xs">
                   <button
                     type="button"
-                    onClick={() => setMode("login")}
+                    onClick={() => switchMode("login")}
                     className={`rounded-lg py-1.5 font-bold transition ${
                       mode === "login"
                         ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
@@ -156,7 +179,7 @@ export function LoginScreen() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMode("signup")}
+                    onClick={() => switchMode("signup")}
                     className={`rounded-lg py-1.5 font-bold transition ${
                       mode === "signup"
                         ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
@@ -175,11 +198,17 @@ export function LoginScreen() {
                     {localError}
                   </p>
                 )}
+                {localSuccess && (
+                  <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs text-emerald-200">
+                    {localSuccess}
+                  </p>
+                )}
                 <div>
                   <label className="text-xs font-medium text-[var(--text-secondary)]">E-mail</label>
                   <input
                     type="email"
                     required
+                    autoComplete="email"
                     placeholder="voce@clube.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -194,7 +223,7 @@ export function LoginScreen() {
                       {mode === "login" && (
                         <button
                           type="button"
-                          onClick={() => setMode("forgot")}
+                          onClick={() => switchMode("forgot")}
                           className="text-[11px] font-semibold text-[var(--accent-secondary)] hover:underline"
                         >
                           Esqueci minha senha
@@ -205,6 +234,7 @@ export function LoginScreen() {
                       <input
                         type={showPass ? "text" : "password"}
                         required
+                        autoComplete={mode === "login" ? "current-password" : "new-password"}
                         placeholder={mode === "signup" ? "Crie uma senha forte" : "••••••••"}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
@@ -232,6 +262,7 @@ export function LoginScreen() {
                       <input
                         type={showPass ? "text" : "password"}
                         required
+                        autoComplete="new-password"
                         placeholder="Repita sua senha"
                         value={confirm}
                         onChange={(e) => setConfirm(e.target.value)}
@@ -264,7 +295,7 @@ export function LoginScreen() {
                 {mode === "forgot" && (
                   <button
                     type="button"
-                    onClick={() => setMode("login")}
+                    onClick={() => switchMode("login")}
                     className="w-full text-center text-xs font-semibold text-[var(--accent-secondary)] hover:underline"
                   >
                     Voltar para entrar

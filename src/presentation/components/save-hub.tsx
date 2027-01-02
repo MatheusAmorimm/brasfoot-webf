@@ -11,6 +11,7 @@ import {
   Download,
   FlaskConical,
   FolderKanban,
+  KeyRound,
   Lock,
   LogOut,
   Play,
@@ -30,6 +31,7 @@ import {
 } from "@/infrastructure/security/encrypted-backup";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthGate } from "@/presentation/components/auth-gate";
+import { ChangePasswordModal } from "@/presentation/components/change-password-modal";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { SoundtrackBar } from "@/presentation/components/soundtrack-bar";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
@@ -59,6 +61,7 @@ export function SaveHub() {
   const deleteSave = useGameStore((s) => s.deleteSave);
 
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [section, setSection] = useState<"careers" | "achievements">("careers");
   const [cryptoModal, setCryptoModal] = useState<
     | { kind: "export"; save: GameSave }
@@ -221,20 +224,30 @@ export function SaveHub() {
                   {authUser ? authUser.email : "Modo Visitante"}
                 </span>
               </div>
-              <div className="mt-2 flex gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {authUser && (
-                  <button
-                    type="button"
-                    onClick={() => void syncLocalSavesToCloud()}
-                    className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[10px] font-semibold hover:border-[var(--accent-secondary)]"
-                  >
-                    Sincronizar
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void syncLocalSavesToCloud()}
+                      className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[10px] font-semibold hover:border-[var(--accent-secondary)]"
+                    >
+                      Sincronizar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPasswordModalOpen(true)}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      Senha
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
                   onClick={() => void signOut()}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[10px] font-semibold hover:border-rose-500/60 hover:text-rose-400"
+                  className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[10px] font-semibold hover:border-rose-500/60 hover:text-rose-400"
                 >
                   <LogOut className="h-3 w-3" />
                   Sair
@@ -254,6 +267,17 @@ export function SaveHub() {
             </div>
             <div className="flex items-center gap-2">
               <ThemeSwitcher />
+              {authUser && (
+                <button
+                  type="button"
+                  onClick={() => setPasswordModalOpen(true)}
+                  title="Alterar senha"
+                  aria-label="Alterar senha"
+                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 hover:border-[var(--accent-primary)]"
+                >
+                  <KeyRound className="h-4 w-4 text-[var(--accent-primary)]" />
+                </button>
+              )}
               {isAdmin && (
                 <>
                   <Link
@@ -536,6 +560,10 @@ export function SaveHub() {
 
         <NewGameWizard open={wizardOpen} onClose={() => setWizardOpen(false)} />
         <AppToast />
+        <ChangePasswordModal
+          open={passwordModalOpen}
+          onClose={() => setPasswordModalOpen(false)}
+        />
       </div>
     </AuthGate>
   );

@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { safeEmailSchema } from "@/domain/services/input-security";
+import {
+  honeypotPayloadSchema,
+  safeEmailSchema,
+  validateHoneypot,
+} from "@/domain/services/input-security";
 import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
@@ -8,6 +12,7 @@ export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   email: safeEmailSchema,
+  botCheck: honeypotPayloadSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -27,6 +32,21 @@ export async function POST(req: NextRequest) {
         { ok: false, error: "Informe um e-mail válido." },
         { status: 400 },
       );
+    }
+
+    if (parsed.data.botCheck) {
+      const hp = validateHoneypot(
+        parsed.data.botCheck.trap,
+        0,
+        parsed.data.botCheck.elapsedMs,
+        500,
+      );
+      if (!hp.ok) {
+        return NextResponse.json(
+          { ok: false, error: "Não foi possível validar sua solicitação." },
+          { status: 400 },
+        );
+      }
     }
 
     const { error } = await client.auth.resetPasswordForEmail(parsed.data.email, {

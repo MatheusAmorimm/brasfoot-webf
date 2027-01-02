@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { safeEmailSchema } from "@/domain/services/input-security";
+import {
+  honeypotPayloadSchema,
+  safeEmailSchema,
+  validateHoneypot,
+} from "@/domain/services/input-security";
 import { isPasswordPolicyValid } from "@/domain/services/password-policy";
 import { resolveIsAdmin } from "@/infrastructure/repositories/profile-admin.repository";
 import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
@@ -11,6 +15,7 @@ export const dynamic = "force-dynamic";
 const bodySchema = z.object({
   email: safeEmailSchema,
   password: z.string().min(8).max(128),
+  botCheck: honeypotPayloadSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -32,6 +37,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (parsed.data.botCheck) {
+      const hp = validateHoneypot(
+        parsed.data.botCheck.trap,
+        0,
+        parsed.data.botCheck.elapsedMs,
+        500,
+      );
+      if (!hp.ok) {
+        return NextResponse.json(
+          { ok: false, error: "Não foi possível validar sua solicitação." },
+          { status: 400 },
+        );
+      }
+    }
+
     const { data, error } = await client.auth.signUp({
       email: parsed.data.email,
       password: parsed.data.password,
@@ -40,6 +60,14 @@ export async function POST(req: NextRequest) {
     if (error) {
       return NextResponse.json(
         { ok: false, error: toSafeAuthErrorMessage(error.message) },
+        { status: 400 },
+      );
+    }
+
+    // GoTrue returns HTTP 200 with empty identities when email already exists (without sending email).
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: "Não foi possível concluir o cadastro com este e-mail." },
         { status: 400 },
       );
     }

@@ -12,6 +12,8 @@ function getClientIp(req: NextRequest): string {
 }
 
 function isSameOriginRequest(req: NextRequest): boolean {
+  const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
+  if (secFetchSite === "cross-site") return false;
   const origin = req.headers.get("origin");
   if (!origin) return true; // non-browser / same-origin CLI requests without Origin
   const host = req.headers.get("host");
@@ -27,6 +29,7 @@ function applySecurityHeaders(res: NextResponse): NextResponse {
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("X-Frame-Options", "DENY");
   res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.headers.set("Cross-Origin-Resource-Policy", "same-origin");
   return res;
 }
 
@@ -100,7 +103,11 @@ export async function middleware(req: NextRequest) {
     await supabase.auth.exchangeCodeForSession(code).catch(() => null);
     const cleanUrl = req.nextUrl.clone();
     cleanUrl.searchParams.delete("code");
-    cleanUrl.searchParams.set("auth_verified", "1");
+    if (pathname === "/auth/reset-password") {
+      cleanUrl.searchParams.set("recovery_verified", "1");
+    } else {
+      cleanUrl.searchParams.set("auth_verified", "1");
+    }
     const redirectRes = NextResponse.redirect(cleanUrl);
     for (const cookie of res.cookies.getAll()) {
       redirectRes.cookies.set(cookie);

@@ -14,6 +14,19 @@ export function toSafeAuthError(rawCodeOrMessage?: string): string {
   if (text.includes("rate limit") || text.includes("too many requests") || text.includes("over_email_send_rate_limit")) {
     return "Muitas tentativas seguidas. Aguarde um momento e tente novamente.";
   }
+  if (text.includes("only request this after")) {
+    return "Aguarde alguns segundos antes de solicitar outro e-mail.";
+  }
+  if (text.includes("new password should be different") || text.includes("same_password")) {
+    return "A nova senha precisa ser diferente da senha atual.";
+  }
+  if (
+    text.includes("otp_expired") ||
+    text.includes("token has expired") ||
+    text.includes("invalid claim")
+  ) {
+    return "Link de recuperação inválido ou expirado. Solicite um novo e-mail.";
+  }
   if (text.includes("weak_password") || text.includes("password should be")) {
     return "Sua senha ainda não atende a todos os requisitos de segurança.";
   }

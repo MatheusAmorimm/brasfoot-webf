@@ -3,7 +3,9 @@ import {
   evaluatePasswordPolicy,
   isPasswordPolicyValid,
 } from "@/domain/services/password-policy";
+import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
 import { toSafeAuthError } from "@/presentation/lib/safe-error";
+import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 
 describe("Password Policy & Safe Public Errors", () => {
   it("enforces all 5 security rules and scores strength progressively", () => {
@@ -11,8 +13,11 @@ describe("Password Policy & Safe Public Errors", () => {
     expect(isPasswordPolicyValid("abcdefgh")).toBe(false); // missing upper, digit, special
     expect(isPasswordPolicyValid("Abcdefgh")).toBe(false); // missing digit, special
     expect(isPasswordPolicyValid("Abcdefg1")).toBe(false); // missing special
+    expect(isPasswordPolicyValid("Abcdef1 ")).toBe(false); // whitespace is not a symbol
+    expect(isPasswordHintValid("Abcdef1 ")).toBe(false); // UI hint matches domain policy
     expect(isPasswordPolicyValid("Ab1!")).toBe(false); // too short
     expect(isPasswordPolicyValid("Futebol@2026")).toBe(true);
+    expect(isPasswordHintValid("Futebol@2026")).toBe(true);
 
     const partial = evaluatePasswordPolicy("Abcdef12");
     expect(partial.valid).toBe(false);
@@ -34,6 +39,25 @@ describe("Password Policy & Safe Public Errors", () => {
 
     expect(toSafeAuthError("Invalid login credentials")).toBe("E-mail ou senha inválidos.");
     expect(toSafeAuthError("Email not confirmed")).toBe("Confirme seu e-mail antes de entrar.");
+    expect(toSafeAuthError("same_password")).toBe(
+      "A nova senha precisa ser diferente da senha atual.",
+    );
+    expect(toSafeAuthError("otp_expired")).toBe(
+      "Link de recuperação inválido ou expirado. Solicite um novo e-mail.",
+    );
+    expect(toSafeAuthError("only request this after 45 seconds")).toBe(
+      "Aguarde alguns segundos antes de solicitar outro e-mail.",
+    );
+
+    expect(toSafeAuthErrorMessage("same_password")).toBe(
+      "A nova senha precisa ser diferente da senha atual.",
+    );
+    expect(toSafeAuthErrorMessage("token has expired")).toBe(
+      "Link de recuperação inválido ou expirado. Solicite um novo e-mail.",
+    );
+    expect(toSafeAuthErrorMessage("only request this after 30 seconds")).toBe(
+      "Aguarde alguns segundos antes de solicitar outro e-mail.",
+    );
   });
 });
 
