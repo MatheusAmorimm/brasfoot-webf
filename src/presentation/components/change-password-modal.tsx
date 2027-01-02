@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, KeyRound, Lock, X } from "lucide-react";
+import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { PasswordRequirements } from "@/presentation/components/ui/password-requirements";
 import { isPasswordHintValid } from "@/presentation/lib/ui-validation";
 import { useGameStore } from "@/presentation/stores/game-store";
@@ -20,7 +21,16 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [trap, setTrap] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const mountedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    if (open) {
+      mountedAtRef.current = Date.now();
+      setTrap("");
+    }
+  }, [open]);
 
   if (!open) return null;
 
@@ -37,6 +47,7 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
     setConfirmPassword("");
     setShowCurrent(false);
     setShowNew(false);
+    setTrap("");
     setLocalError(null);
     onClose();
   }
@@ -44,6 +55,11 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLocalError(null);
+
+    if (trap.trim().length > 0) {
+      setLocalError("Não foi possível validar sua solicitação. Tente novamente.");
+      return;
+    }
 
     if (!currentPassword) {
       setLocalError("Informe sua senha atual.");
@@ -62,7 +78,10 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
       return;
     }
 
-    const res = await changePassword(currentPassword, newPassword);
+    const res = await changePassword(currentPassword, newPassword, {
+      trap,
+      elapsedMs: Math.min(86_400_000, Math.max(0, Date.now() - mountedAtRef.current)),
+    });
     if (!res.ok) {
       setLocalError(res.error ?? "Não foi possível alterar a senha agora.");
       return;
@@ -102,6 +121,7 @@ export function ChangePasswordModal({ open, onClose }: ChangePasswordModalProps)
         )}
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+          <HoneypotField value={trap} onChange={setTrap} name="password_website" />
           <div>
             <label className="text-xs font-medium text-[var(--text-secondary)]">Senha atual</label>
             <div className="relative mt-1">

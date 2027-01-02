@@ -12,6 +12,7 @@ import { trimPlainText } from "@/presentation/lib/ui-validation";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { CountryFlag } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
+import { HoneypotField } from "@/presentation/components/ui/honeypot-field";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 interface NewGameWizardProps {
@@ -55,12 +56,14 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const [selectedClub, setSelectedClub] = useState<CatalogClubSummary | null>(null);
   const [loadingClubs, setLoadingClubs] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [trap, setTrap] = useState("");
   const mountedAtRef = useRef<number>(Date.now());
   const clubsByCountryRef = useRef<Map<string, readonly CatalogClubSummary[]>>(new Map());
 
   useEffect(() => {
     if (!open) return;
     mountedAtRef.current = Date.now();
+    setTrap("");
     setFormError(null);
     clearMessages();
   }, [open, clearMessages]);
@@ -154,6 +157,10 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   async function handleStart() {
     if (!selectedClub) return;
     setFormError(null);
+    if (trap.trim().length > 0) {
+      setFormError("Não foi possível validar sua solicitação. Tente novamente.");
+      return;
+    }
     const cleanName = trimPlainText(saveName, 80);
     if (!cleanName) {
       setFormError("Informe um nome válido para a carreira.");
@@ -170,7 +177,7 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
           ? regions.map((r) => r.countryCode)
           : [...new Set([...selectedCodes, selectedClub.countryCode])],
       botCheck: {
-        trap: "",
+        trap,
         elapsedMs: Math.min(86_400_000, Math.max(0, Date.now() - mountedAtRef.current)),
       },
     });
@@ -206,6 +213,7 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <HoneypotField value={trap} onChange={setTrap} name="club_website" />
           {/* Name, Manager & Game Mode */}
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <div>

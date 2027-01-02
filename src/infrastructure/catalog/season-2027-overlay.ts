@@ -351,6 +351,61 @@ export function applySeason2027Overlay(catalog: ImportedCatalog): ImportedCatalo
   movePlayer("Patrick", "saopaulo_bra", "novorinzontino_sp");
   movePlayer("Kanu", "saopaulo_bra", "bahia");
 
+  // 5. Ensure Baré-RR (9th official club of Roraimense 2026) exists when absent from legacy catalog
+  if (!clubIdxByKey.has("barerr_bra")) {
+    const bareSpecs: readonly NewSigningSpec[] = Array.from({ length: 18 }, (_, i) => ({
+      id: `20260095-0001-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      name:
+        [
+          "Lucas Maciel", "Rafael Boa Vista", "Diego Cauamé", "Thiago Lavrado", "Bruno Murupu",
+          "Mateus Roraima", "Felipe Rio Branco", "André Canarinho", "Pedro Caracaraí", "Caio Amajari",
+          "Victor Normandia", "Henrique Cantá", "Gabriel Pacaraima", "João Bonfim", "Igor Alto Alegre",
+          "Arthur Uiramutã", "Marcos Mucajaí", "Daniel Iracema",
+        ][i] ?? `Jogador ${i + 1}`,
+      primaryPosition:
+        i < 2
+          ? "GOL"
+          : i < 7
+            ? "ZAG"
+            : i < 9
+              ? "LD"
+              : i < 11
+                ? "LE"
+                : i < 13
+                  ? "VOL"
+                  : i < 15
+                    ? "MC"
+                    : i < 16
+                      ? "MEI"
+                      : "ATA",
+      nationalityCode: "BRA",
+      age: 20 + (i % 10),
+      overall: 49 + (i % 7),
+      potential: 58 + (i % 8),
+      preferredFoot: i % 4 === 0 ? "left" : "right",
+    }));
+    const bareClub: RawClub = {
+      id: "20260095-0000-4000-8000-000000000001",
+      source: "ref2",
+      countryCode: "BRA",
+      countryName: "Brasil",
+      stateCode: "RR",
+      slug: "barerr",
+      assetKey: "barerr_bra",
+      name: "Baré",
+      primaryColor: "#dc2626",
+      secondaryColor: "#111827",
+      stadiumName: "Estádio Canarinho",
+      stadiumCapacity: 4500,
+      coachName: "Técnico",
+      reputation: 42,
+      rawStrength: 4,
+      tierLevel: 1,
+      players: bareSpecs.map((sp) => makeRawPlayer(sp, 42)),
+    };
+    clubs.push(bareClub);
+  }
+
   return {
     ...catalog,
     stateCompetitions,

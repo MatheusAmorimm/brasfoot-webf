@@ -19,6 +19,8 @@ import { evaluateBankCreditProfile } from "@/domain/services/bank-credit-service
 import { evaluateBoardStatus } from "@/domain/services/board-service";
 import { calculateBrasfootRankings } from "@/domain/services/brasfoot-rankings-service";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
+import { getStateChampionshipRegulation } from "@/domain/services/state-championship-regulations";
+import { sortStateStandings } from "@/domain/services/state-standings-sorter";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
 import { resolveSquadLineup } from "@/domain/services/lineup-service";
@@ -39,6 +41,11 @@ import {
   isPlayerKnown,
 } from "@/domain/services/scouting-service";
 import {
+  generateTemporaryVenueOffers,
+  getActiveProjectProgress,
+  getEffectiveStadiumProfile,
+} from "@/domain/services/stadium-renovation-service";
+import {
   getYouthMonthlyUpkeepCost,
   getYouthPlayerInvestmentCost,
   getYouthReopenCost,
@@ -52,8 +59,24 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId) ?? null;
 
   const sortedStandingsBySeasonId: Record<string, readonly StandingRow[]> = {};
+  const playedBySeasonId = new Map<string, typeof save.world.fixtures[number][]>();
+  for (const fx of save.world.fixtures) {
+    if (fx.status !== "played") continue;
+    const arr = playedBySeasonId.get(fx.seasonId) ?? [];
+    arr.push(fx);
+    playedBySeasonId.set(fx.seasonId, arr);
+  }
   for (const season of save.world.seasons) {
-    sortedStandingsBySeasonId[season.id] = sortStandings(season.standings);
+    const reg = season.stateTournament
+      ? getStateChampionshipRegulation(season.stateTournament.stateCode)
+      : null;
+    sortedStandingsBySeasonId[season.id] = reg
+      ? sortStateStandings(
+          season.standings,
+          reg.tiebreakers,
+          playedBySeasonId.get(season.id) ?? [],
+        )
+      : sortStandings(season.standings);
   }
 
   let chemistry = 0;
@@ -137,6 +160,11 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
       .reverse();
     const canSelfScheduleEvents =
       momentum.stadiumTier.level >= 2 || momentum.commercialAppeal >= 28;
+    const stadiumProfile = getEffectiveStadiumProfile(userClub);
+    const temporaryVenueOffers = generateTemporaryVenueOffers(save, userClub);
+    const activeProjectProgress = stadiumProfile.activeProject
+      ? getActiveProjectProgress(stadiumProfile.activeProject, save.currentDate)
+      : null;
 
     finances = {
       momentum,
@@ -152,6 +180,9 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
       pitchRepairCost: getPitchRepairCost(userClub),
       freeEventDates: getSuggestedFreeEventDates(save, userClub.id, 6),
       maxStadiumCapacity: MAX_STADIUM_CAPACITY,
+      stadiumProfile,
+      temporaryVenueOffers,
+      activeProjectProgress,
     };
   }
 

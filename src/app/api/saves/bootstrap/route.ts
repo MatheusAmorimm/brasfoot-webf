@@ -18,6 +18,7 @@ import { ensureCatalogLoaded } from "@/infrastructure/catalog/catalog-loader";
 import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
 import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
+import { banClientIp, recordEdgeSecurityEvent } from "@/infrastructure/security/edge-security";
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,12 @@ export async function POST(req: NextRequest) {
         500,
       );
       if (!hp.ok) {
+        if (hp.reason === "honeypot_filled") {
+          banClientIp(req);
+          void recordEdgeSecurityEvent(req, "ui_honeypot", req.nextUrl.pathname);
+        } else {
+          void recordEdgeSecurityEvent(req, "bot_submit_burst", req.nextUrl.pathname);
+        }
         console.warn("[api/saves/bootstrap honeypot]", hp.reason);
         return NextResponse.json(
           { error: "Não foi possível validar sua solicitação." },

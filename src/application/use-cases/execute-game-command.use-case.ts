@@ -14,6 +14,10 @@ import {
 } from "@/application/use-cases/edit-player.use-case";
 import { expandStadium } from "@/application/use-cases/expand-stadium.use-case";
 import {
+  negotiateTemporaryStadiumLease,
+  startStadiumRenovation,
+} from "@/application/use-cases/manage-stadium-renovation.use-case";
+import {
   exerciseLoanBuyOption,
   renewPlayerContractRealistic,
 } from "@/application/use-cases/manage-contract.use-case";
@@ -300,6 +304,32 @@ export function executeGameCommand(
           ? "Obra concluída! Novo nível de estádio e eventos desbloqueados!"
           : "Capacidade do estádio ampliada com sucesso!",
       );
+    }
+
+    case "start_stadium_renovation": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const res = startStadiumRenovation(save, userClubId, command.input);
+      if (!res.ok) {
+        return failResult(
+          save,
+          unlockedAchievementsMap,
+          res.error ?? "Não foi possível iniciar a obra do estádio.",
+        );
+      }
+      return finalizeResult(res.save, unlockedAchievementsMap, res.toast);
+    }
+
+    case "negotiate_temporary_stadium": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const res = negotiateTemporaryStadiumLease(save, userClubId, command.venueId);
+      if (!res.ok) {
+        return failResult(
+          save,
+          unlockedAchievementsMap,
+          res.error ?? "Não foi possível fechar contrato com o estádio temporário.",
+        );
+      }
+      return finalizeResult(res.save, unlockedAchievementsMap, res.toast);
     }
 
     case "dispatch_scout": {

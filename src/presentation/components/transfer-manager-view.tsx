@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowLeftRight, FlaskConical, Lock, Plus, Search, ShieldCheck, Trash2, UserPlus } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, FlaskConical, Lock, Plus, RefreshCw, Search, ShieldAlert, ShieldCheck, Trash2, UserPlus } from "lucide-react";
 import type {
   CatalogClubSummary,
   CatalogPlayerSummary,
@@ -17,6 +17,10 @@ import { AuthGate } from "@/presentation/components/auth-gate";
 import { ClubBadge } from "@/presentation/components/club-badge";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
+import {
+  getAdminSecurityTelemetryApi,
+  type AdminSecurityTelemetryResponseDto,
+} from "@/presentation/lib/backend-api-client";
 import { formatDatePtBr, formatMoney, getPositionBadgeClass } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
@@ -29,7 +33,10 @@ export function TransferManagerView() {
   const removeOverride = useGameStore((s) => s.removeOverride);
   const isAdmin = Boolean(authUser?.isAdmin);
 
-  const [activeSection, setActiveSection] = useState<"transfers" | "create">("transfers");
+  const [activeSection, setActiveSection] = useState<"transfers" | "create" | "security">("transfers");
+  const [securityData, setSecurityData] = useState<AdminSecurityTelemetryResponseDto | null>(null);
+  const [securityLoading, setSecurityLoading] = useState(false);
+  const [securityError, setSecurityError] = useState<string | null>(null);
   const [regions, setRegions] = useState<readonly CatalogRegionSummary[]>([]);
   const [country, setCountry] = useState("BRA");
   const [query, setQuery] = useState("");
@@ -80,6 +87,24 @@ export function TransferManagerView() {
       .then((d: { clubs?: CatalogClubSummary[] }) => setTargetClubs(d.clubs ?? []))
       .catch(() => {});
   }, [initialized, isAdmin, overrideType, targetClubQuery, country]);
+
+  const loadSecurityTelemetry = async () => {
+    setSecurityLoading(true);
+    setSecurityError(null);
+    const res = await getAdminSecurityTelemetryApi();
+    if (!res.ok) {
+      setSecurityError(res.error);
+      setSecurityLoading(false);
+      return;
+    }
+    setSecurityData(res.data);
+    setSecurityLoading(false);
+  };
+
+  useEffect(() => {
+    if (!initialized || !isAdmin || activeSection !== "security") return;
+    void loadSecurityTelemetry();
+  }, [initialized, isAdmin, activeSection]);
 
   const handleSelectPlayer = (p: CatalogPlayerSummary) => {
     setSelectedPlayer(p);
@@ -220,8 +245,123 @@ export function TransferManagerView() {
             <UserPlus className="h-3.5 w-3.5" />
             Criar Jogador na Base
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection("security")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              activeSection === "security"
+                ? "bg-[var(--accent-primary)] text-slate-950"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+            Segurança &amp; Honeypots
+          </button>
         </div>
 
+        {activeSection === "security" ? (
+          <section className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-bold">
+                  <ShieldAlert className="h-4 w-4 text-[var(--accent-primary)]" />
+                  Telemetria de Segurança &amp; Honeypots
+                </h2>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Alertas sanitizados de scanners, armadilhas de formulário e RPCs chamariz (zero IPs crus, zero e-mails).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadSecurityTelemetry()}
+                disabled={securityLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-semibold hover:border-[var(--accent-primary)] disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${securityLoading ? "animate-spin" : ""}`} />
+                Atualizar
+              </button>
+            </div>
+
+            {securityError && (
+              <p className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
+                {securityError}
+              </p>
+            )}
+
+            {securityData?.migrationPending && (
+              <p className="rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
+                A migration de segurança ainda não foi aplicada neste banco Supabase. Execute{" "}
+                <code>supabase/migrations/20270102000000_security_hardening_lgpd_honeypots.sql</code>{" "}
+                no SQL Editor para ativar a coleta de alertas.
+              </p>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-4">
+                <p className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
+                  Últimas 24h
+                </p>
+                <p className="mt-1 text-2xl font-black text-[var(--accent-primary)]">
+                  {securityData?.telemetry.hits_24h ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-4">
+                <p className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
+                  Últimos 7 dias
+                </p>
+                <p className="mt-1 text-2xl font-black text-amber-400">
+                  {securityData?.telemetry.hits_7d ?? 0}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 p-4">
+                <p className="text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
+                  Total registrado
+                </p>
+                <p className="mt-1 text-2xl font-black text-[var(--text-primary)]">
+                  {securityData?.telemetry.total_events ?? 0}
+                </p>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border border-[var(--border-subtle)]">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/70 text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
+                  <tr>
+                    <th className="px-3 py-2">Tipo de evento</th>
+                    <th className="px-3 py-2">Detalhe</th>
+                    <th className="px-3 py-2">Data / Hora</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-subtle)]">
+                  {(securityData?.telemetry.recent_events ?? []).length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="px-3 py-8 text-center text-[var(--text-secondary)]"
+                      >
+                        Nenhum evento de segurança registrado ainda.
+                      </td>
+                    </tr>
+                  ) : (
+                    (securityData?.telemetry.recent_events ?? []).map((ev, idx) => (
+                      <tr key={`${ev.created_at}-${idx}`} className="hover:bg-[var(--bg-elevated)]/40">
+                        <td className="px-3 py-2 font-mono font-semibold text-amber-300">
+                          {ev.event_type}
+                        </td>
+                        <td className="px-3 py-2 text-[var(--text-secondary)]">
+                          {ev.detail || "—"}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-[var(--text-secondary)]">
+                          {new Date(ev.created_at).toLocaleString("pt-BR")}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : (
         <div className="grid gap-5 lg:grid-cols-3">
         {activeSection === "create" ? (
           <AdminCreatePlayerForm regions={regions} onSave={addOverride} />
@@ -469,6 +609,7 @@ export function TransferManagerView() {
           </div>
         </div>
         </div>
+        )}
       </main>
 
       <AppToast />

@@ -7,12 +7,12 @@ import {
   MonitorPlay,
   Pause,
   Play,
-  RefreshCw,
   Shield,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import type { LivePenaltyDecisionDto } from "@/application/dtos/game-view.dto";
+import type { CustomPitchSlot } from "@/domain/entities/club";
 import type { MatchEvent } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
 import {
@@ -36,6 +36,11 @@ import {
 import { VarDramaticOverlay } from "@/presentation/components/match/var-dramatic-overlay";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { KNOCKOUT_STAGE_LABELS_PT } from "@/presentation/lib/format";
+import {
+  VISUAL_PITCH_ZONES,
+  deriveCustomFormationLabelFromSlots,
+} from "@/presentation/lib/tactical-zones";
+import { emitTutorialEvent } from "@/presentation/lib/tutorial-catalog";
 import {
   isMatchSoundMuted,
   playMatchSound,
@@ -87,6 +92,8 @@ export function MatchLiveModal() {
   const [speed, setSpeed] = useState<0 | 1 | 2 | 4>(1);
   const [muted, setMuted] = useState(false);
   const [formation, setFormation] = useState<TacticalFormation>("4-4-2");
+  const [customSlots, setCustomSlots] = useState<readonly CustomPitchSlot[] | undefined>(undefined);
+  const [customSlotsModified, setCustomSlotsModified] = useState(false);
   const [mentality, setMentality] = useState<TacticalMentality>("balanced");
   const [markingStyle, setMarkingStyle] = useState<MarkingStyle>("heavy");
   const [attackFocus, setAttackFocus] = useState<AttackFocus>("center");
@@ -130,6 +137,27 @@ export function MatchLiveModal() {
 
     const uClub = liveMatch.isUserHome ? liveMatch.homeClub : liveMatch.awayClub;
     setFormation(uClub.tactics.formation);
+    if (uClub.tactics.customSlots && uClub.tactics.customSlots.length === 11) {
+      setCustomSlots(uClub.tactics.customSlots);
+    } else if (
+      liveMatch.userLineup?.isCustomFormation &&
+      liveMatch.userLineup.slots.length === 11
+    ) {
+      setCustomSlots(
+        liveMatch.userLineup.slots.map((s) => ({
+          index: s.index,
+          zoneId: `custom_${s.index}`,
+          roleLabel: s.roleLabel,
+          sector: s.sector,
+          xPercent: s.xPercent,
+          yPercent: s.yPercent,
+          defaultNumber: s.shirtNumber,
+        })),
+      );
+    } else {
+      setCustomSlots(undefined);
+    }
+    setCustomSlotsModified(false);
     setMentality(uClub.tactics.mentality);
     setMarkingStyle(uClub.tactics.markingStyle ?? "heavy");
     setAttackFocus(uClub.tactics.attackFocus ?? "center");
@@ -140,6 +168,7 @@ export function MatchLiveModal() {
         liveMatch.userLineup?.orderedStarterIds ?? uClub.tactics.starterIds,
       ),
     );
+    emitTutorialEvent("first_live_match");
   }, [liveMatch?.fixture.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Clock progression with slower readable pace, dwell on notable plays, halftime pause, VAR & live penalty prompts
@@ -222,6 +251,7 @@ export function MatchLiveModal() {
         }
         setSpeed(0);
         setActiveVarCeremony(ceremony);
+        emitTutorialEvent("first_var_event");
         return;
       }
     }
@@ -284,6 +314,7 @@ export function MatchLiveModal() {
         lastActiveSpeedRef.current = speed;
       }
       setSpeed(0);
+      emitTutorialEvent("first_penalty_event");
       setActivePenaltyPrompt({
         key,
         side,
@@ -416,7 +447,7 @@ export function MatchLiveModal() {
     }
   }, [liveMatch, minute, muted, activeVarCeremony, activePenaltyPrompt, suppressedEventIndices]);
 
-  const visibleEvents = useMemo(() => {
+  const chronologicalEvents = useMemo(() => {
     if (!liveMatch) return [];
     const baseEvents = liveMatch.events.filter((_, idx) => !suppressedEventIndices.has(idx));
     const userClubIdVal = activeSave?.userClubId ?? null;
@@ -444,7 +475,7 @@ export function MatchLiveModal() {
     }));
     return [...baseEvents, ...penEvents, ...subEvents, ...tacticalEvents]
       .filter((e) => e.minute <= minute)
-      .sort((a, b) => b.minute - a.minute);
+      .sort((a, b) => a.minute - b.minute);
   }, [
     liveMatch,
     minute,
@@ -543,16 +574,36 @@ export function MatchLiveModal() {
         })()
       : seniorUserPlayers.sort((a, b) => b.overall - a.overall).slice(0, 12);
 
+  const isCustomFormationActive = Boolean(customSlots && customSlots.length === 11);
+  const effectiveFormationLabel =
+    customSlots && customSlots.length === 11
+      ? `${deriveCustomFormationLabelFromSlots(customSlots)} (Personalizada)`
+      : formation;
+
   const effectiveHomeClub = liveMatch.isUserHome
     ? {
         ...liveMatch.homeClub,
-        tactics: { ...liveMatch.homeClub.tactics, formation, mentality },
+        tactics: {
+          ...liveMatch.homeClub.tactics,
+          formation,
+          mentality,
+          markingStyle,
+          attackFocus,
+          customSlots: isCustomFormationActive ? customSlots : undefined,
+        },
       }
     : liveMatch.homeClub;
   const effectiveAwayClub = !liveMatch.isUserHome
     ? {
         ...liveMatch.awayClub,
-        tactics: { ...liveMatch.awayClub.tactics, formation, mentality },
+        tactics: {
+          ...liveMatch.awayClub.tactics,
+          formation,
+          mentality,
+          markingStyle,
+          attackFocus,
+          customSlots: isCustomFormationActive ? customSlots : undefined,
+        },
       }
     : liveMatch.awayClub;
 
@@ -591,8 +642,10 @@ export function MatchLiveModal() {
   };
 
   const handleFormationChange = (nextFormation: TacticalFormation) => {
-    if (nextFormation === formation) return;
+    if (nextFormation === formation && !isCustomFormationActive) return;
     setFormation(nextFormation);
+    setCustomSlots(undefined);
+    setCustomSlotsModified(true);
     setTacticalEvents((prev) => [
       ...prev,
       {
@@ -602,6 +655,54 @@ export function MatchLiveModal() {
         playerId: null,
         secondaryPlayerId: null,
         description: `Alteração tática: equipe passa a jogar no ${nextFormation} aos ${Math.max(1, minute)}'.`,
+      },
+    ]);
+  };
+
+  const handleMoveSlotToZone = (slotIndex: number, zoneId: string) => {
+    if (slotIndex <= 0 || slotIndex > 10) return;
+    const zone = VISUAL_PITCH_ZONES.find((z) => z.zoneId === zoneId);
+    if (!zone || zone.sector === "GK") return;
+
+    const baseSlots: CustomPitchSlot[] =
+      customSlots && customSlots.length === 11
+        ? customSlots.map((s) => ({ ...s }))
+        : (liveMatch.formationLayouts?.[formation] ?? []).map((tpl) => ({
+            index: tpl.index,
+            zoneId: `preset_${tpl.index}`,
+            roleLabel: tpl.roleLabel,
+            sector: tpl.sector,
+            xPercent: tpl.xPercent,
+            yPercent: tpl.yPercent,
+            defaultNumber: tpl.defaultNumber,
+          }));
+
+    if (baseSlots.length !== 11) return;
+    const currentSlot = baseSlots[slotIndex];
+    if (!currentSlot) return;
+
+    baseSlots[slotIndex] = {
+      ...currentSlot,
+      zoneId: zone.zoneId,
+      roleLabel: zone.roleLabel,
+      sector: zone.sector,
+      xPercent: zone.xPercent,
+      yPercent: zone.yPercent,
+    };
+
+    const movedPlayer = liveUserStarters[slotIndex];
+    const nextLabel = deriveCustomFormationLabelFromSlots(baseSlots);
+    setCustomSlots(baseSlots);
+    setCustomSlotsModified(true);
+    setTacticalEvents((prev) => [
+      ...prev,
+      {
+        minute: Math.max(1, minute),
+        type: "tactical_change" as MatchEvent["type"],
+        clubId: userClubId,
+        playerId: movedPlayer?.id ?? null,
+        secondaryPlayerId: null,
+        description: `Ajuste tático: ${movedPlayer?.name ?? "Jogador"} posicionado em ${zone.label} (${nextLabel}) aos ${Math.max(1, minute)}'.`,
       },
     ]);
   };
@@ -773,17 +874,49 @@ export function MatchLiveModal() {
           </div>
         </div>
 
-        {/* Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-2.5 text-xs">
+        {/* Controls (Pause & Substitute prominently at the top!) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]/45 px-5 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setPlaybackSpeed(0)}
-              className={`rounded-md border px-2.5 py-1 ${speed === 0 ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/20" : "border-[var(--border-subtle)]"}`}
-              title="Pausar"
+              disabled={minute >= 90}
+              onClick={() => (speed === 0 ? resumeFromPause() : setPlaybackSpeed(0))}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 font-black transition ${
+                speed === 0
+                  ? "border-amber-400 bg-amber-400 text-slate-950 shadow"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-amber-400/70"
+              } disabled:opacity-40`}
+              title={speed === 0 ? "Retomar partida" : "Pausar partida"}
             >
-              <Pause className="h-3.5 w-3.5" />
+              {speed === 0 ? (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  Retomar
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3.5 w-3.5" />
+                  Pausar
+                </>
+              )}
             </button>
+
+            <button
+              type="button"
+              disabled={minute >= 90}
+              onClick={() => (showTacticsPanel ? resumeFromPause() : openTacticsPanel())}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-1.5 font-black transition ${
+                showTacticsPanel
+                  ? "border-emerald-400 bg-emerald-400 text-slate-950 shadow"
+                  : "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow hover:opacity-90"
+              } disabled:opacity-40`}
+            >
+              <Shield className="h-3.5 w-3.5" />
+              Substituir ({subsUsed.length}/5)
+            </button>
+
+            <div className="mx-1 h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
             <button
               type="button"
               onClick={() => setPlaybackSpeed(1)}
@@ -816,25 +949,17 @@ export function MatchLiveModal() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={minute >= 90}
-              onClick={() => (showTacticsPanel ? resumeFromPause() : openTacticsPanel())}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1 font-bold transition ${
-                showTacticsPanel
-                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-slate-950"
-                  : "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25"
-              } disabled:opacity-40`}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Tática &amp; Trocas ({subsUsed.length}/5)
-            </button>
-
             <CustomSelect
-              value={formation}
-              onChange={(v) => handleFormationChange(v as TacticalFormation)}
-              className="w-24"
+              value={isCustomFormationActive ? "custom" : formation}
+              onChange={(v) => {
+                if (v === "custom") return;
+                handleFormationChange(v as TacticalFormation);
+              }}
+              className={isCustomFormationActive ? "w-44" : "w-24"}
               options={[
+                ...(isCustomFormationActive
+                  ? [{ value: "custom", label: effectiveFormationLabel }]
+                  : []),
                 { value: "5-4-1", label: "5-4-1" },
                 { value: "5-3-2", label: "5-3-2" },
                 { value: "4-5-1", label: "4-5-1" },
@@ -954,11 +1079,14 @@ export function MatchLiveModal() {
                 roles={roles}
                 opponentRoles={oppRoles}
                 formationLayouts={liveMatch.formationLayouts}
-                events={visibleEvents}
+                customSlots={customSlots}
+                formationLabel={effectiveFormationLabel}
+                events={chronologicalEvents}
                 minute={minute}
                 subsUsed={subsUsed}
                 isHalftime={halftimePaused}
                 onSwapPitchSlots={handleSwapPitchSlots}
+                onMoveSlotToZone={handleMoveSlotToZone}
                 onSubstitute={handleSubstitute}
                 onResume={resumeFromPause}
               />
@@ -993,140 +1121,39 @@ export function MatchLiveModal() {
             </div>
           )}
 
-          {!showTacticsPanel && (() => {
-            const latestEvent = visibleEvents[0] ?? null;
-            const eventToneClass = (type: MatchEvent["type"]) =>
-              type === "goal"
-                ? "border-emerald-400/50 bg-emerald-500/20 font-bold text-emerald-200"
-                : type === "var_review"
-                  ? "border-fuchsia-400/50 bg-fuchsia-500/20 font-bold text-fuchsia-200"
-                  : type === "var_goal_disallowed"
-                    ? "border-rose-500/50 bg-rose-600/25 font-bold text-rose-200"
-                    : type === "var_penalty_awarded" || type === "penalty_awarded"
-                      ? "border-amber-400/50 bg-amber-500/25 font-bold text-amber-200"
-                      : type === "var_foul_card"
-                        ? "border-orange-400/50 bg-orange-500/25 font-semibold text-orange-200"
-                        : type === "penalty_shootout" || type === "penalty_saved"
-                          ? "border-sky-400/50 bg-sky-500/20 font-bold text-sky-200"
-                          : type === "big_chance"
-                            ? "border-cyan-400/35 bg-cyan-500/15 font-semibold text-cyan-100"
-                            : type === "substitution"
-                              ? "border-indigo-400/40 bg-indigo-500/20 text-indigo-200"
-                              : type === "offside"
-                                ? "border-orange-400/35 bg-orange-500/15 text-orange-200"
-                                : type === "red_card"
-                                  ? "border-rose-500/40 bg-rose-500/20 text-rose-200"
-                                  : type === "yellow_card"
-                                    ? "border-amber-400/35 bg-amber-500/15 text-amber-200"
-                                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 text-[var(--text-primary)]";
-
-            return (
-              <>
-                {/* Brasfoot-style Lance a Lance directly below scoreboard */}
-                <div className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/75 p-3 shadow-inner">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-[11px] font-black uppercase tracking-wider text-[var(--accent-secondary)]">
-                      Lance a Lance
-                    </h3>
-                    <span className="font-mono text-[10px] font-bold text-[var(--text-secondary)]">
-                      {visibleEvents.length} lance(s) · {minute}&apos;
-                    </span>
-                  </div>
-
-                  {/* Live Highlight Strip */}
-                  <div
-                    className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition-all ${
-                      latestEvent
-                        ? eventToneClass(latestEvent.type)
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    <span className="shrink-0 rounded bg-slate-950/80 px-2 py-0.5 font-mono text-[11px] font-black text-amber-400">
-                      {latestEvent ? `${latestEvent.minute}'` : `${minute}'`}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate sm:whitespace-normal">
-                      {latestEvent
-                        ? latestEvent.description
-                        : minute === 0
-                          ? "Apita o árbitro! Bola rolando no gramado..."
-                          : minute === 45
-                            ? "Fim do 1º tempo! Equipes descem para o vestiário."
-                            : minute >= 90
-                              ? "Apito final! Confira o resumo da partida."
-                              : "Bola rolando... aguardando as próximas emoções."}
-                    </span>
-                  </div>
-
-                  {/* Compact Chronological Ticker (newest first) */}
-                  {visibleEvents.length > 0 && (
-                    <ul className="max-h-36 space-y-1 overflow-y-auto pr-1 text-[11px]">
-                      {visibleEvents.map((e, i) => (
-                        <li
-                          key={`${e.minute}-${e.type}-${i}`}
-                          className={`rounded-md border border-transparent px-2.5 py-1 ${eventToneClass(e.type)}`}
-                        >
-                          <span className="mr-2 font-mono font-bold opacity-80">{e.minute}&apos;</span>
-                          {e.description}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                <MatchClassicView
-                  homeClub={effectiveHomeClub}
-                  awayClub={effectiveAwayClub}
-                  homeStarters={effectiveHomeStarters}
-                  awayStarters={effectiveAwayStarters}
-                  events={liveMatch.events}
-                  minute={minute}
-                  homePossession={liveMatch.homePossession}
-                  homeShots={liveMatch.homeShots}
-                  awayShots={liveMatch.awayShots}
-                  homeXg={liveMatch.homeXg}
-                  awayXg={liveMatch.awayXg}
-                  currentHomeGoals={currentHomeGoals}
-                  currentAwayGoals={currentAwayGoals}
-                  roundSummary={liveMatch.roundSummary}
-                  competitionName={liveMatch.competitionName}
-                  subsUsed={subsUsed.map((s) => ({
-                    playerId: s.playerId,
-                    outPlayerId: s.outPlayerId,
-                    minute: s.minute,
-                    name: `${s.outName} ⇄ ${s.inName}`,
-                  }))}
-                  userClubId={activeSave.userClubId}
-                />
-
-                {/* Compact Substitutions Strip */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 px-4 py-2.5 text-xs">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                    <span className="inline-flex shrink-0 items-center gap-1 font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      Trocas ({subsUsed.length}/5):
-                    </span>
-                    {subsUsed.length === 0 ? (
-                      <span className="text-[11px] text-[var(--text-secondary)]">
-                        Nenhuma substituição realizada ainda.
-                      </span>
-                    ) : (
-                      <span className="truncate text-[11px]">
-                        {subsUsed.map((s) => `${s.minute}' ${s.outName} ⇄ ${s.inName}`).join(" · ")}
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={minute >= 90}
-                    onClick={openTacticsPanel}
-                    className="shrink-0 rounded-lg border border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/15 px-3.5 py-1.5 text-xs font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/25 disabled:opacity-40"
-                  >
-                    Abrir Prancheta / Substituir
-                  </button>
-                </div>
-              </>
-            );
-          })()}
+          {!showTacticsPanel && (
+            <MatchClassicView
+              homeClub={effectiveHomeClub}
+              awayClub={effectiveAwayClub}
+              homeFormationLabel={
+                liveMatch.isUserHome ? effectiveFormationLabel : undefined
+              }
+              awayFormationLabel={
+                !liveMatch.isUserHome ? effectiveFormationLabel : undefined
+              }
+              homeStarters={effectiveHomeStarters}
+              awayStarters={effectiveAwayStarters}
+              events={liveMatch.events}
+              chronologicalEvents={chronologicalEvents}
+              minute={minute}
+              homePossession={liveMatch.homePossession}
+              homeShots={liveMatch.homeShots}
+              awayShots={liveMatch.awayShots}
+              homeXg={liveMatch.homeXg}
+              awayXg={liveMatch.awayXg}
+              currentHomeGoals={currentHomeGoals}
+              currentAwayGoals={currentAwayGoals}
+              roundSummary={liveMatch.roundSummary}
+              competitionName={liveMatch.competitionName}
+              subsUsed={subsUsed.map((s) => ({
+                playerId: s.playerId,
+                outPlayerId: s.outPlayerId,
+                minute: s.minute,
+                name: `${s.outName} ⇄ ${s.inName}`,
+              }))}
+              userClubId={activeSave.userClubId}
+            />
+          )}
 
         </div>
 
@@ -1146,6 +1173,7 @@ export function MatchLiveModal() {
                 resolvedPenalties,
                 markingStyle,
                 attackFocus,
+                customSlotsModified ? (customSlots ?? null) : undefined,
               )
             }
             className="rounded-xl bg-[var(--accent-primary)] px-6 py-2.5 text-sm font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"

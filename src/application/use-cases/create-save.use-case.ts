@@ -18,6 +18,7 @@ import {
   resolveFixtureDateConflicts,
 } from "@/domain/services/calendar-scheduler";
 import { selectBestStarters } from "@/domain/services/chemistry-calculator";
+import { calculateInitialClubBudget } from "@/domain/services/club-budget-service";
 import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
 import { createInitialInboxEmails } from "@/domain/services/inbox-service";
 import {
@@ -26,6 +27,8 @@ import {
 } from "@/domain/services/press-interview-service";
 import { runSeasonSanityCheck } from "@/domain/services/season-transition-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
+import { initializeStateChampionshipSeason } from "@/domain/services/state-championship-engine";
+import { getStateChampionshipRegulation } from "@/domain/services/state-championship-regulations";
 import { seedInitialYouthSquad } from "@/domain/services/youth-academy-service";
 import type {
   ClimateZone,
@@ -92,6 +95,8 @@ function buildClubAndPlayers(
   region: Region,
   leagueId: string | null,
   stateLeagueId: string | null,
+  nationalDivision: number | null,
+  stateTier: number | null,
   baseYear: number,
   startDate: string,
   rng: ReturnType<typeof createSeededRng>,
@@ -127,6 +132,16 @@ function buildClubAndPlayers(
   }));
   const starters = selectBestStarters(clubPlayers, "4-3-3", startDate);
   const monthlyWageBill = clubPlayers.reduce((sum, p) => sum + p.wage, 0);
+  const initialBudget = calculateInitialClubBudget({
+    assetKey: rc.assetKey ?? rc.slug,
+    slug: rc.slug,
+    countryCode: region.countryCode,
+    nationalDivision,
+    stateTier,
+    reputation: rc.reputation,
+    stadiumCapacity: rc.stadiumCapacity,
+    monthlyWageBill,
+  });
 
   return {
     club: {
@@ -149,8 +164,8 @@ function buildClubAndPlayers(
       youthLevel: Math.max(40, Math.min(95, rc.reputation)),
       cohesion: 68,
       finances: {
-        balance: Math.round(1_200_000 + rc.reputation * 380_000),
-        totalDebt: 0,
+        balance: initialBudget.balance,
+        totalDebt: initialBudget.totalDebt,
         monthlyWageBill,
         missedPayments: 0,
         transferbanUntil: null,
@@ -267,7 +282,11 @@ export function createSaveFromCatalog(
                 memberClubs.push(found);
               }
             }
-            const validMembers = evenSlice(memberClubs, memberClubs.length);
+            const reg2026 = st.tier === 1 ? getStateChampionshipRegulation(st.stateCode) : null;
+            const validMembers =
+              reg2026 && memberClubs.length === reg2026.clubCount
+                ? [...memberClubs]
+                : evenSlice(memberClubs, memberClubs.length);
             return { st, memberClubs, validMembers };
           })
           .filter((entry) => entry.validMembers.length >= 4)
@@ -350,7 +369,7 @@ export function createSaveFromCatalog(
           if (region.confederation === "CONMEBOL") conmebolSudaPool.push(rc.id);
           if (region.confederation === "UEFA") uefaEuropaPool.push(rc.id);
         }
-        const built = buildClubAndPlayers(rc, region, league.id, null, baseYear, range.startDate, rng);
+        const built = buildClubAndPlayers(rc, region, league.id, null, cfg.division, null, baseYear, range.startDate, rng);
         clubMap.set(rc.id, built.club);
         players.push(...built.clubPlayers);
       }
@@ -419,6 +438,15 @@ export function createSaveFromCatalog(
           }
         }
 
+        const reg2026 = st.tier === 1 ? getStateChampionshipRegulation(st.stateCode) : null;
+        const officialRelegatedCount = reg2026
+          ? reg2026.relegation.kind === "direct_bottom_overall"
+            ? reg2026.relegation.count
+            : reg2026.relegation.kind === "relegation_quadrangular"
+              ? reg2026.relegation.relegatedCount
+              : reg2026.relegation.directBottomCount + reg2026.relegation.pairs.length
+          : st.relegatedCount;
+
         const stateLeague: League = {
           id: rng.uuid(),
           regionId: region.id,
@@ -428,14 +456,23 @@ export function createSaveFromCatalog(
           tier: st.tier,
           clubCount: validMembers.length,
           promotedCount: st.tier > 1 ? Math.max(2, stateDefs[st.tier - 2]?.relegatedCount ?? 2) : 0,
-          relegatedCount: st.relegatedCount,
-          doubleRoundRobin: st.turns === 2,
+          relegatedCount: officialRelegatedCount,
+          doubleRoundRobin: reg2026
+            ? reg2026.firstPhase.kind === "single_table_rr" && reg2026.firstPhase.turns === 2
+            : st.turns === 2,
           stateCode: st.stateCode,
           seasonStartMonth: 1,
           seasonEndMonth: 4,
-          groupCount: st.groups,
+          groupCount:
+            reg2026?.firstPhase.kind === "groups_cross_play" ||
+            reg2026?.firstPhase.kind === "groups_intra_play" ||
+            reg2026?.firstPhase.kind === "two_turns_with_groups"
+              ? reg2026.firstPhase.groupCount
+              : reg2026?.firstPhase.kind === "pots_swiss_single_table"
+                ? reg2026.firstPhase.potCount
+                : st.groups,
           qualifyCount: st.qualifyCount,
-          ruleLabel: st.label,
+          ruleLabel: reg2026?.summaryLabel ?? st.label,
         };
         leagues.push(stateLeague);
 
@@ -446,8 +483,8 @@ export function createSaveFromCatalog(
           if (existing) {
             clubMap.set(rc.id, { ...existing, stateLeagueId: stateLeague.id, stateCode: st.stateCode });
           } else {
-            // Club WITHOUT national division (e.g. Juventus-SP in Paulistão A2!)
-            const built = buildClubAndPlayers(rc, region, null, stateLeague.id, baseYear, `${baseYear}-01-14`, rng);
+            // Club WITHOUT national division (e.g. Juventus-SP in Paulistão A1/A2!)
+            const built = buildClubAndPlayers(rc, region, null, stateLeague.id, null, st.tier, baseYear, `${baseYear}-01-14`, rng);
             clubMap.set(rc.id, built.club);
             players.push(...built.clubPlayers);
             regionClubIds.push(rc.id);
@@ -463,7 +500,7 @@ export function createSaveFromCatalog(
         });
 
         const stSeasonId = rng.uuid();
-        seasons.push({
+        const baseStateSeason: Season = {
           id: stSeasonId,
           leagueId: stateLeague.id,
           seasonNumber: 1,
@@ -473,30 +510,47 @@ export function createSaveFromCatalog(
           status: "active",
           championClubId: null,
           standings: createInitialStandings(stateMemberIds),
-        });
+        };
 
-        const stFixtures =
-          st.groups > 1 && validMembers.length / st.groups >= 4
-            ? generateGroupedRoundRobinFixtures(
-                stateLeague,
-                stSeasonId,
-                stateMemberIds,
-                st.groups,
-                stateRange.startDate,
-                stateRange.endDate,
-                rng,
-                stateRange.blockedRanges,
-              )
-            : generateRoundRobinFixtures(
-                stateLeague,
-                stSeasonId,
-                stateMemberIds,
-                stateRange.startDate,
-                stateRange.endDate,
-                rng,
-                stateRange.blockedRanges,
-              );
-        fixtures.push(...stFixtures);
+        if (reg2026 && stateMemberIds.length === reg2026.clubCount) {
+          const repMap = new Map<string, number>();
+          for (const id of stateMemberIds) {
+            repMap.set(id, clubMap.get(id)?.reputation ?? 50);
+          }
+          const initRes = initializeStateChampionshipSeason(
+            stateLeague,
+            baseStateSeason,
+            stateMemberIds,
+            repMap,
+            rng,
+          );
+          seasons.push(initRes.season);
+          fixtures.push(...initRes.fixtures);
+        } else {
+          seasons.push(baseStateSeason);
+          const stFixtures =
+            st.groups > 1 && validMembers.length / st.groups >= 4
+              ? generateGroupedRoundRobinFixtures(
+                  stateLeague,
+                  stSeasonId,
+                  stateMemberIds,
+                  st.groups,
+                  stateRange.startDate,
+                  stateRange.endDate,
+                  rng,
+                  stateRange.blockedRanges,
+                )
+              : generateRoundRobinFixtures(
+                  stateLeague,
+                  stSeasonId,
+                  stateMemberIds,
+                  stateRange.startDate,
+                  stateRange.endDate,
+                  rng,
+                  stateRange.blockedRanges,
+                );
+          fixtures.push(...stFixtures);
+        }
       }
     }
 

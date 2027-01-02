@@ -5,6 +5,7 @@ import {
   type PlayerAttributes,
 } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
+import { safeEntityNameSchema } from "@/domain/services/input-security";
 import {
   calculateMarketValue,
   calculateMonthlyWage,
@@ -36,7 +37,7 @@ const gkSchema = z.object({
 export const editPlayerInputSchema = z.object({
   playerId: z.string().uuid().optional(),
   clubId: z.string().uuid(),
-  name: z.string().min(2).max(80),
+  name: safeEntityNameSchema.refine((v) => v.length >= 2, "Nome deve ter ao menos 2 caracteres."),
   age: z.number().int().min(15).max(48),
   nationalityCode: z.string().min(2).max(5),
   primaryPosition: z.string().min(2).max(4),

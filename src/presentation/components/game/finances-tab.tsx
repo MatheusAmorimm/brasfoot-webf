@@ -3,7 +3,6 @@
 import { useState } from "react";
 import {
   AlertTriangle,
-  ArrowUpCircle,
   Building2,
   CalendarPlus,
   CheckCircle2,
@@ -14,11 +13,10 @@ import {
   Mail,
   TrendingDown,
   TrendingUp,
-  Wrench,
 } from "lucide-react";
 import type { GameSave } from "@/domain/entities/save";
 import type { SponsorshipSlot } from "@/domain/types/enums";
-import { StadiumPreview } from "@/presentation/components/ui/asset-image";
+import { StadiumRenovationPanel } from "@/presentation/components/game/stadium-renovation-panel";
 import {
   formatDatePtBr,
   formatMoney,
@@ -74,6 +72,7 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
     eventGroups.unlocked.find((p) => p.id === selectedPresetId) ?? eventGroups.unlocked[0];
   const repairCost = financesView.pitchRepairCost;
   const maxStadiumCapacity = financesView.maxStadiumCapacity;
+  void maxStadiumCapacity;
   const chosenDate = freeDates.includes(eventDate) ? eventDate : (freeDates[0] ?? save.currentDate);
   const transferbanActive =
     userClub.finances.transferbanUntil !== null &&
@@ -87,18 +86,6 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
         : momentum.status === "cold"
           ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
           : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] border-[var(--border-subtle)]";
-
-  const stadiumProgress =
-    momentum.stadiumTier.nextThreshold !== null
-      ? Math.min(
-          100,
-          Math.round(
-            ((userClub.stadiumCapacity - momentum.stadiumTier.minCapacity) /
-              Math.max(1, momentum.stadiumTier.nextThreshold - momentum.stadiumTier.minCapacity)) *
-              100,
-          ),
-        )
-      : 100;
 
   const handleSchedule = async () => {
     if (!currentPreset) return;
@@ -159,8 +146,8 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
         </div>
       </section>
 
-      {/* Organic Club Momentum & Stadium Growth Panel */}
-      <section className="grid gap-4 lg:grid-cols-2">
+      {/* Organic Club Momentum */}
+      <section className="space-y-4">
         <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -244,69 +231,16 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
           </div>
         </div>
 
-        {/* Stadium Growth & Expansion */}
-        <div className="flex flex-col justify-between space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
-          <StadiumPreview
-            level={momentum.stadiumTier.level}
-            name={userClub.stadiumNamingRights ?? userClub.stadiumName}
-            capacity={userClub.stadiumCapacity}
-          />
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Evolução do Estádio (Nível {momentum.stadiumTier.level}/5)
-              </p>
-              <p className="text-xs font-semibold text-[var(--accent-secondary)]">
-                {momentum.stadiumTier.label} · {userClub.stadiumCapacity.toLocaleString("pt-BR")} lugares
-              </p>
-            </div>
-            <div className="text-right text-[11px]">
-              <p className="text-[var(--text-secondary)]">Gramado</p>
-              <p className="text-lg font-black">{userClub.pitchCondition}%</p>
-              <button
-                type="button"
-                disabled={userClub.pitchCondition >= 100 || userClub.finances.balance < repairCost}
-                onClick={() => void dispatchCommand({ type: "repair_pitch" })}
-                className="mt-1 inline-flex items-center gap-1 rounded-md bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20 disabled:opacity-40"
-              >
-                <Wrench className="h-3 w-3" />
-                Reformar ({formatMoney(repairCost)})
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex justify-between text-[11px]">
-              <span>Progresso para o próximo porte de arena</span>
-              <span className="text-[var(--text-secondary)]">
-                {momentum.stadiumTier.nextThreshold
-                  ? `Meta: ${momentum.stadiumTier.nextThreshold.toLocaleString("pt-BR")} lugares`
-                  : "Porte máximo atingido!"}
-              </span>
-            </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-elevated)]">
-              <div
-                className="h-full bg-amber-400 transition-all"
-                style={{ width: `${stadiumProgress}%` }}
-              />
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={
-              userClub.stadiumCapacity >= maxStadiumCapacity ||
-              userClub.finances.balance < momentum.stadiumTier.expansionCost
-            }
-            onClick={() => void dispatchCommand({ type: "expand_stadium" })}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] py-2.5 text-xs font-bold text-[var(--accent-contrast)] transition hover:opacity-90 disabled:opacity-40"
-          >
-            <ArrowUpCircle className="h-4 w-4" />
-            {userClub.stadiumCapacity >= maxStadiumCapacity
-              ? "Capacidade Máxima Atingida (90.000)"
-              : `Expandir Estádio (+${momentum.stadiumTier.expansionSeats.toLocaleString("pt-BR")} lugares · ${formatMoney(momentum.stadiumTier.expansionCost)})`}
-          </button>
-        </div>
+        {/* Complete Stadium Renovation, Shops, Contractors & Temporary Venue Panel */}
+        <StadiumRenovationPanel
+          club={userClub}
+          stadiumLevel={momentum.stadiumTier.level}
+          stadiumTierLabel={momentum.stadiumTier.label}
+          profile={financesView.stadiumProfile}
+          temporaryVenueOffers={financesView.temporaryVenueOffers}
+          activeProjectProgress={financesView.activeProjectProgress}
+          pitchRepairCost={repairCost}
+        />
       </section>
 
       {/* Financial Health Strip */}

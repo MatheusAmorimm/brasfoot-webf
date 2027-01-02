@@ -8,6 +8,7 @@ import {
 import { loadUserProfileBundle } from "@/infrastructure/repositories/profile-bundle.repository";
 import { SupabaseSaveRepository } from "@/infrastructure/repositories/supabase-save.repository";
 import { SupabaseTransferOverrideRepository } from "@/infrastructure/repositories/supabase-transfer-override.repository";
+import { banClientIp, recordEdgeSecurityEvent } from "@/infrastructure/security/edge-security";
 import { toSafeAuthErrorMessage } from "@/infrastructure/security/safe-auth-error";
 import { createServerSupabaseClient } from "@/infrastructure/supabase/server";
 
@@ -46,6 +47,12 @@ export async function POST(req: NextRequest) {
         300,
       );
       if (!hp.ok) {
+        if (hp.reason === "honeypot_filled") {
+          banClientIp(req);
+          void recordEdgeSecurityEvent(req, "ui_honeypot", req.nextUrl.pathname);
+        } else {
+          void recordEdgeSecurityEvent(req, "bot_submit_burst", req.nextUrl.pathname);
+        }
         return NextResponse.json(
           { ok: false, error: "Não foi possível validar sua solicitação." },
           { status: 400 },

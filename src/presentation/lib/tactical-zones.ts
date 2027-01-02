@@ -50,3 +50,17 @@ export const VISUAL_PITCH_ZONES: readonly VisualPitchZone[] = [
   { zoneId: "gol", label: "GOL", roleLabel: "GOL", sector: "GK", xPercent: 50, yPercent: 88 },
 ];
 
+export function deriveCustomFormationLabelFromSlots(
+  slots: readonly { readonly sector: "GK" | "DEF" | "MID" | "ATT" }[],
+): string {
+  let def = 0;
+  let mid = 0;
+  let att = 0;
+  for (const s of slots) {
+    if (s.sector === "DEF") def += 1;
+    else if (s.sector === "MID") mid += 1;
+    else if (s.sector === "ATT") att += 1;
+  }
+  return `${def}-${mid}-${att}`;
+}
+

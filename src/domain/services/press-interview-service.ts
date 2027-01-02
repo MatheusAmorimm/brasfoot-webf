@@ -119,9 +119,64 @@ export function computeMatchFanConfidenceDelta(
     return (isHome ? 2 : 3) + (diff >= 3 ? 2 : 0);
   }
   if (diff === 0) {
+    const penFor = isHome ? fixture.penaltyHomeGoals : fixture.penaltyAwayGoals;
+    const penAgainst = isHome ? fixture.penaltyAwayGoals : fixture.penaltyHomeGoals;
+    if (penFor !== null && penFor !== undefined && penAgainst !== null && penAgainst !== undefined) {
+      if (penFor > penAgainst) return isHome ? 2 : 3;
+      if (penFor < penAgainst) return -2;
+    }
     return 0;
   }
   return -3 + (diff <= -3 ? -2 : 0);
+}
+
+const POST_MATCH_INTERVIEW_TRIGGERS: ReadonlySet<PressInterviewTrigger> = new Set([
+  "post_match_win",
+  "post_match_draw",
+  "post_match_loss",
+  "title_race",
+  "youth_spotlight",
+]);
+
+function resolveMatchOutcome(
+  userClubId: string,
+  fixture: Fixture,
+): {
+  readonly isHome: boolean;
+  readonly goalsFor: number;
+  readonly goalsAgainst: number;
+  readonly diff: number;
+  readonly penFor: number | null;
+  readonly penAgainst: number | null;
+  readonly decidedOnPenalties: boolean;
+  readonly result: "win" | "draw" | "loss";
+} {
+  const isHome = fixture.homeClubId === userClubId;
+  const goalsFor = (isHome ? fixture.homeGoals : fixture.awayGoals) ?? 0;
+  const goalsAgainst = (isHome ? fixture.awayGoals : fixture.homeGoals) ?? 0;
+  const diff = goalsFor - goalsAgainst;
+  const penFor = (isHome ? fixture.penaltyHomeGoals : fixture.penaltyAwayGoals) ?? null;
+  const penAgainst = (isHome ? fixture.penaltyAwayGoals : fixture.penaltyHomeGoals) ?? null;
+  const decidedOnPenalties =
+    diff === 0 && penFor !== null && penAgainst !== null && penFor !== penAgainst;
+
+  let result: "win" | "draw" | "loss" = "draw";
+  if (diff > 0 || (decidedOnPenalties && (penFor ?? 0) > (penAgainst ?? 0))) {
+    result = "win";
+  } else if (diff < 0 || (decidedOnPenalties && (penFor ?? 0) < (penAgainst ?? 0))) {
+    result = "loss";
+  }
+
+  return {
+    isHome,
+    goalsFor,
+    goalsAgainst,
+    diff,
+    penFor,
+    penAgainst,
+    decidedOnPenalties,
+    result,
+  };
 }
 
 export function generatePostMatchPressInterview(
@@ -138,14 +193,14 @@ export function generatePostMatchPressInterview(
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
   if (!userClub) return null;
 
-  const isHome = userFixture.homeClubId === userClub.id;
+  const outcome = resolveMatchOutcome(userClub.id, userFixture);
+  const { isHome, goalsFor, goalsAgainst, penFor, penAgainst, decidedOnPenalties } = outcome;
   const opponentId = isHome ? userFixture.awayClubId : userFixture.homeClubId;
   const opponentName =
     save.world.clubs.find((c) => c.id === opponentId)?.name ?? "o adversário";
-  const goalsFor = (isHome ? userFixture.homeGoals : userFixture.awayGoals) ?? 0;
-  const goalsAgainst = (isHome ? userFixture.awayGoals : userFixture.homeGoals) ?? 0;
-  const scoreLabel = `${goalsFor}x${goalsAgainst}`;
-  const diff = goalsFor - goalsAgainst;
+  const scoreLabel = decidedOnPenalties
+    ? `${goalsFor}x${goalsAgainst} (${penFor}x${penAgainst} pên.)`
+    : `${goalsFor}x${goalsAgainst}`;
 
   const transferbanActive =
     save.gameMode === "realistic" &&
@@ -202,7 +257,7 @@ export function generatePostMatchPressInterview(
         "cobra reação da diretoria diante da imprensa",
       ),
     ];
-  } else if (diff >= 1 && position > 0 && position <= 3 && rng.chance(0.45)) {
+  } else if (outcome.result === "win" && position > 0 && position <= 3 && rng.chance(0.45)) {
     trigger = "title_race";
     contextLabel = `Pós-jogo · ${scoreLabel} vs ${opponentName} (${position}º)`;
     question = `Com a vitória por ${scoreLabel} sobre o ${opponentName}, o ${userClub.name} está no G-3 (${position}º). Dá para cravar disputa de título?`;
@@ -232,7 +287,7 @@ export function generatePostMatchPressInterview(
         "mantém cobrança alta mesmo após vitória",
       ),
     ];
-  } else if (diff >= 1 && youngProspect && rng.chance(0.35)) {
+  } else if (outcome.result === "win" && youngProspect && rng.chance(0.35)) {
     trigger = "youth_spotlight";
     contextLabel = `Pós-jogo · Destaque da Base`;
     question = `O jovem ${youngProspect.name} (${youngProspect.age} anos) vem ganhando espaço. Ele está pronto para assumir protagonismo no ${userClub.name}?`;
@@ -262,10 +317,14 @@ export function generatePostMatchPressInterview(
         "sobe o sarrafo na cobrança aos jovens",
       ),
     ];
-  } else if (diff > 0) {
+  } else if (outcome.result === "win") {
     trigger = "post_match_win";
-    contextLabel = `Pós-jogo · Vitória (${scoreLabel})`;
-    question = `Ótima vitória sobre o ${opponentName} por ${scoreLabel}${isHome ? " em casa" : " fora de casa"}. O que você mais destaca na atuação?`;
+    contextLabel = decidedOnPenalties
+      ? `Pós-jogo · Classificação nos pênaltis (${scoreLabel})`
+      : `Pós-jogo · Vitória (${scoreLabel})`;
+    question = decidedOnPenalties
+      ? `Triunfo emocionante nos pênaltis sobre o ${opponentName} (${scoreLabel})! O que fez a diferença na hora decisiva?`
+      : `Ótima vitória sobre o ${opponentName} por ${scoreLabel}${isHome ? " em casa" : " fora de casa"}. O que você mais destaca na atuação?`;
     options = [
       makeOption(
         rng,
@@ -292,7 +351,7 @@ export function generatePostMatchPressInterview(
         "valoriza o resultado mas cobra evolução tática",
       ),
     ];
-  } else if (diff === 0) {
+  } else if (outcome.result === "draw") {
     trigger = "post_match_draw";
     contextLabel = `Pós-jogo · Empate (${scoreLabel})`;
     question = `O empate em ${scoreLabel} contra o ${opponentName} deixou gosto amargo ou você valoriza o ponto somado?`;
@@ -324,8 +383,12 @@ export function generatePostMatchPressInterview(
     ];
   } else {
     trigger = "post_match_loss";
-    contextLabel = `Pós-jogo · Derrota (${scoreLabel})`;
-    question = `Derrota dura para o ${opponentName} (${scoreLabel}). Como explicar o resultado ao torcedor do ${userClub.name}?`;
+    contextLabel = decidedOnPenalties
+      ? `Pós-jogo · Eliminação nos pênaltis (${scoreLabel})`
+      : `Pós-jogo · Derrota (${scoreLabel})`;
+    question = decidedOnPenalties
+      ? `Queda dolorosa nos pênaltis diante do ${opponentName} (${scoreLabel}). Como explicar esse desfecho ao torcedor do ${userClub.name}?`
+      : `Derrota dura para o ${opponentName} (${scoreLabel}). Como explicar o resultado ao torcedor do ${userClub.name}?`;
     options = [
       makeOption(
         rng,
@@ -364,6 +427,65 @@ export function generatePostMatchPressInterview(
     question,
     options,
     status: "pending",
+  };
+}
+
+export function reconcilePostMatchPressInterview(
+  save: GameSave,
+  updatedFixture: Fixture,
+  oldHomeGoals: number,
+  oldAwayGoals: number,
+  rng: SeededRng,
+  oldPenaltyHomeGoals: number | null = null,
+  oldPenaltyAwayGoals: number | null = null,
+): GameSave {
+  if (!save.userClubId) return save;
+  const oldFixtureSnapshot: Fixture = {
+    ...updatedFixture,
+    homeGoals: oldHomeGoals,
+    awayGoals: oldAwayGoals,
+    penaltyHomeGoals: oldPenaltyHomeGoals,
+    penaltyAwayGoals: oldPenaltyAwayGoals,
+  };
+  const oldFanDelta = computeMatchFanConfidenceDelta(save.userClubId, oldFixtureSnapshot);
+  const newFanDelta = computeMatchFanConfidenceDelta(save.userClubId, updatedFixture);
+  const nextFanConfidence = clamp(
+    getFanConfidence(save) + (newFanDelta - oldFanDelta),
+    0,
+    100,
+  );
+
+  const existingInterviews = save.world.pressInterviews ?? [];
+  const filteredInterviews = existingInterviews.filter(
+    (item) =>
+      !(
+        item.status === "pending" &&
+        item.createdDate === save.currentDate &&
+        POST_MATCH_INTERVIEW_TRIGGERS.has(item.trigger)
+      ),
+  );
+  const hadPendingPostMatch = filteredInterviews.length !== existingInterviews.length;
+
+  const baseSave: GameSave = {
+    ...save,
+    fanConfidence: nextFanConfidence,
+    world: {
+      ...save.world,
+      pressInterviews: filteredInterviews,
+    },
+  };
+
+  if (!hadPendingPostMatch) return baseSave;
+
+  const regenerated = generatePostMatchPressInterview(baseSave, updatedFixture, rng);
+  if (!regenerated) return baseSave;
+
+  return {
+    ...baseSave,
+    world: {
+      ...baseSave.world,
+      pressInterviews: [...filteredInterviews, regenerated].slice(-MAX_INTERVIEW_HISTORY),
+    },
   };
 }
 

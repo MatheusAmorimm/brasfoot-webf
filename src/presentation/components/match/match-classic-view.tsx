@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LiveRoundMatchDto } from "@/application/dtos/game-view.dto";
 import type { Club } from "@/domain/entities/club";
 import type { MatchEvent } from "@/domain/entities/fixture";
@@ -11,9 +11,12 @@ import { ClubBadge } from "@/presentation/components/club-badge";
 interface MatchClassicViewProps {
   readonly homeClub: Club;
   readonly awayClub: Club;
+  readonly homeFormationLabel?: string;
+  readonly awayFormationLabel?: string;
   readonly homeStarters: readonly Player[];
   readonly awayStarters: readonly Player[];
   readonly events: readonly MatchEvent[];
+  readonly chronologicalEvents: readonly MatchEvent[];
   readonly minute: number;
   readonly homePossession: number;
   readonly homeShots: number;
@@ -59,6 +62,7 @@ function computeBadges(
 
 function TeamLineupColumn({
   club,
+  formationLabel,
   starters,
   events,
   minute,
@@ -66,6 +70,7 @@ function TeamLineupColumn({
   align,
 }: {
   readonly club: Club;
+  readonly formationLabel?: string;
   readonly starters: readonly Player[];
   readonly events: readonly MatchEvent[];
   readonly minute: number;
@@ -73,7 +78,7 @@ function TeamLineupColumn({
   readonly align: "left" | "right";
 }) {
   return (
-    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
+    <div className="h-[430px] overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
       <div
         className={`mb-2.5 flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2 ${
           align === "right" ? "flex-row-reverse text-right" : ""
@@ -89,7 +94,7 @@ function TeamLineupColumn({
         <div className="min-w-0">
           <p className="truncate text-xs font-black">{club.name}</p>
           <p className="text-[10px] text-[var(--text-secondary)]">
-            Esquema {club.tactics.formation}
+            Esquema {formationLabel ?? club.tactics.formation}
           </p>
         </div>
       </div>
@@ -260,7 +265,7 @@ function LiveRoundBoard({
           Nenhum outro jogo agendado hoje.
         </div>
       ) : (
-        <ul className="max-h-[460px] space-y-1.5 overflow-y-auto pr-1 text-xs">
+        <ul className="max-h-[220px] space-y-1.5 overflow-y-auto pr-1 text-xs">
           {visibleMatches.map((r) => {
             const goalsSoFar = r.goalEvents.filter((g) => g.minute <= minute);
             let liveHome = 0;
@@ -372,12 +377,130 @@ function LiveRoundBoard({
   );
 }
 
+function eventToneClass(type: MatchEvent["type"]): string {
+  if (type === "goal") {
+    return "border-emerald-400/50 bg-emerald-500/20 font-bold text-emerald-200";
+  }
+  if (type === "var_review") {
+    return "border-fuchsia-400/50 bg-fuchsia-500/20 font-bold text-fuchsia-200";
+  }
+  if (type === "var_goal_disallowed") {
+    return "border-rose-500/50 bg-rose-600/25 font-bold text-rose-200";
+  }
+  if (type === "var_penalty_awarded" || type === "penalty_awarded") {
+    return "border-amber-400/50 bg-amber-500/25 font-bold text-amber-200";
+  }
+  if (type === "var_foul_card") {
+    return "border-orange-400/50 bg-orange-500/25 font-semibold text-orange-200";
+  }
+  if (type === "penalty_shootout" || type === "penalty_saved") {
+    return "border-sky-400/50 bg-sky-500/20 font-bold text-sky-200";
+  }
+  if (type === "big_chance") {
+    return "border-cyan-400/30 bg-cyan-500/12 font-medium text-cyan-100";
+  }
+  if (type === "substitution") {
+    return "border-indigo-400/40 bg-indigo-500/20 text-indigo-200";
+  }
+  if (type === "offside") {
+    return "border-orange-400/35 bg-orange-500/15 text-orange-200";
+  }
+  if (type === "red_card") {
+    return "border-rose-500/40 bg-rose-500/20 text-rose-200";
+  }
+  if (type === "yellow_card") {
+    return "border-amber-400/35 bg-amber-500/15 text-amber-200";
+  }
+  return "border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 text-[var(--text-primary)]";
+}
+
+function FixedEventsFeed({
+  chronologicalEvents,
+  minute,
+}: {
+  readonly chronologicalEvents: readonly MatchEvent[];
+  readonly minute: number;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [chronologicalEvents.length]);
+
+  const latestEvent =
+    chronologicalEvents.length > 0
+      ? chronologicalEvents[chronologicalEvents.length - 1]
+      : null;
+
+  return (
+    <div className="flex h-[430px] flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/75 shadow-inner">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+        <h3 className="text-[11px] font-black uppercase tracking-wider text-[var(--accent-secondary)]">
+          Lance a Lance
+        </h3>
+        <span className="font-mono text-[10px] font-bold text-[var(--text-secondary)]">
+          {chronologicalEvents.length} lance(s) · {minute}&apos;
+        </span>
+      </div>
+
+      {/* Scrollable chronological history: older events at top, newest appended at bottom */}
+      <div
+        ref={scrollRef}
+        className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2"
+      >
+        {chronologicalEvents.length === 0 ? (
+          <div className="flex h-full items-center justify-center px-4 text-center text-xs text-[var(--text-secondary)]">
+            {minute === 0
+              ? "Apita o árbitro! Bola rolando no gramado..."
+              : "Bola rolando... aguardando os primeiros lances."}
+          </div>
+        ) : (
+          <ul className="space-y-1.5 text-[11px]">
+            {chronologicalEvents.map((e, i) => (
+              <li
+                key={`${e.minute}-${e.type}-${i}`}
+                className={`rounded-md border px-2.5 py-1.5 leading-snug ${eventToneClass(e.type)}`}
+              >
+                <span className="mr-2 font-mono font-black opacity-80">{e.minute}&apos;</span>
+                {e.description}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Fixed bottom live highlight bar */}
+      <div className="shrink-0 border-t border-[var(--border-subtle)] bg-slate-950/60 px-3 py-2 text-[11px]">
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-400">
+            {latestEvent ? `${latestEvent.minute}'` : `${minute}'`}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[var(--text-secondary)]">
+            {minute >= 90
+              ? "Apito final! Confira o resumo da partida."
+              : minute === 45
+                ? "Intervalo! Equipes descem para o vestiário."
+                : latestEvent
+                  ? latestEvent.description
+                  : "Aguardando as próximas emoções..."}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MatchClassicView({
   homeClub,
   awayClub,
+  homeFormationLabel,
+  awayFormationLabel,
   homeStarters,
   awayStarters,
   events,
+  chronologicalEvents,
   minute,
   homePossession,
   homeShots,
@@ -454,37 +577,42 @@ export function MatchClassicView({
         </div>
       </div>
 
-      {/* Main 12-col Classic Brasfoot Grid: Lineups + Live Jogos do Dia */}
-      <div className="grid gap-3 lg:grid-cols-12">
-        <div className="grid gap-3 md:grid-cols-2 lg:col-span-7">
-          <TeamLineupColumn
-            club={homeClub}
-            starters={homeStarters}
-            events={events}
-            minute={minute}
-            subInMinuteByPlayerId={subInMinuteByPlayerId}
-            align="left"
-          />
-          <TeamLineupColumn
-            club={awayClub}
-            starters={awayStarters}
-            events={events}
-            minute={minute}
-            subInMinuteByPlayerId={subInMinuteByPlayerId}
-            align="right"
-          />
-        </div>
+      {/* Main 3-Column Stage: Home Lineup | Fixed-Height Events Feed | Away Lineup */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_minmax(310px,1.25fr)_minmax(220px,1fr)]">
+        <TeamLineupColumn
+          club={homeClub}
+          formationLabel={homeFormationLabel}
+          starters={homeStarters}
+          events={events}
+          minute={minute}
+          subInMinuteByPlayerId={subInMinuteByPlayerId}
+          align="left"
+        />
 
-        <div className="lg:col-span-5">
-          <LiveRoundBoard
-            roundSummary={roundSummary}
-            competitionName={competitionName}
-            minute={minute}
-            currentHomeGoals={currentHomeGoals}
-            currentAwayGoals={currentAwayGoals}
-          />
-        </div>
+        <FixedEventsFeed
+          chronologicalEvents={chronologicalEvents}
+          minute={minute}
+        />
+
+        <TeamLineupColumn
+          club={awayClub}
+          formationLabel={awayFormationLabel}
+          starters={awayStarters}
+          events={events}
+          minute={minute}
+          subInMinuteByPlayerId={subInMinuteByPlayerId}
+          align="right"
+        />
       </div>
+
+      {/* Jogos do Dia below with controlled height */}
+      <LiveRoundBoard
+        roundSummary={roundSummary}
+        competitionName={competitionName}
+        minute={minute}
+        currentHomeGoals={currentHomeGoals}
+        currentAwayGoals={currentAwayGoals}
+      />
 
       {userSubs.length > 0 && (
         <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-[11px] text-indigo-200">

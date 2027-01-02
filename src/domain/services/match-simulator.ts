@@ -11,6 +11,7 @@ import {
   selectBestStarters,
 } from "@/domain/services/chemistry-calculator";
 import { resolveEffectiveRoles } from "@/domain/services/lineup-service";
+import { calculateHomeMatchStadiumFinances } from "@/domain/services/stadium-renovation-service";
 import { generateMatchWeather } from "@/domain/services/climate-engine";
 import { isKnockoutStage, resolvePenaltyShootout } from "@/domain/services/knockout-engine";
 import { addDays, clamp, createSeededRng, parseIsoDate, type SeededRng } from "@/domain/services/seeded-rng";
@@ -25,6 +26,7 @@ export interface MatchSimulationInput {
   readonly climateZone: ClimateZone;
   readonly hemisphere: Hemisphere;
   readonly rng: SeededRng;
+  readonly firstLegFixture?: Fixture;
 }
 
 export interface PlayerMatchDelta {
@@ -659,11 +661,23 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const usedMinutes = new Set(events.map((e) => e.minute));
   const homeRoles = resolveEffectiveRoles(homeClub, homeStarters);
   const awayRoles = resolveEffectiveRoles(awayClub, awayStarters);
-  const chanceCount = chanceRng.int(7, 11);
+  const pickDefender = (starters: readonly Player[]): Player | null => {
+    const defs = starters.filter(
+      (p) =>
+        p.primaryPosition === "ZAG" ||
+        p.primaryPosition === "LD" ||
+        p.primaryPosition === "LE" ||
+        p.primaryPosition === "ALA" ||
+        p.primaryPosition === "VOL",
+    );
+    const pool = defs.length > 0 ? defs : starters.filter((p) => p.primaryPosition !== "GOL");
+    return pool.length > 0 ? chanceRng.pick(pool) : (starters[0] ?? null);
+  };
+  const chanceCount = chanceRng.int(13, 19);
   for (let i = 0; i < chanceCount; i++) {
-    let min = chanceRng.int(4, 89);
-    for (let tries = 0; tries < 6 && usedMinutes.has(min); tries++) {
-      min = chanceRng.int(4, 89);
+    let min = chanceRng.int(3, 89);
+    for (let tries = 0; tries < 8 && usedMinutes.has(min); tries++) {
+      min = chanceRng.int(3, 89);
     }
     usedMinutes.add(min);
     const isHomeAttack = chanceRng.chance(clamp(homePower / Math.max(1, homePower + awayPower), 0.35, 0.65));
@@ -674,22 +688,41 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
     const attRoles = isHomeAttack ? homeRoles : awayRoles;
     const shooter = pickScorer(attStarters, chanceRng) ?? attStarters[0];
     const oppGk = defStarters.find((p) => p.primaryPosition === "GOL") ?? defStarters[0];
+    const defender = pickDefender(defStarters);
     if (!shooter) continue;
 
     const fkTaker = attStarters.find((p) => p.id === attRoles.freeKickTakerId) ?? shooter;
     const cornerTaker = attStarters.find((p) => p.id === attRoles.cornerTakerId) ?? shooter;
-    const kind = chanceRng.int(0, 4);
+    const kind = chanceRng.int(0, 13);
     let description: string;
     if (kind === 0) {
       description = `Defesaça de ${oppGk?.name ?? "goleiro"}! ${shooter.name} (${attClub.name}) finalizou cara a cara, mas o goleiro salvou!`;
     } else if (kind === 1) {
       description = `NA TRAVE! ${shooter.name} (${attClub.name}) solta uma bomba de fora da área e carimba o travessão!`;
     } else if (kind === 2) {
-      description = `Falta perigosa! ${fkTaker.name} (${attClub.name}) cobra com efeito e a bola passa raspando a trave.`;
+      description = `${shooter.name} (${attClub.name}) chutou pra fora (raspou a trave)! Quase sai o gol!`;
     } else if (kind === 3) {
+      description = `${shooter.name} (${attClub.name}) pegou mal na bola e isolou por cima do gol!`;
+    } else if (kind === 4) {
+      description = `O ${attClub.name} perdeu a bola no meio-campo após pressão do ${defClub.name}!`;
+    } else if (kind === 5) {
+      description = `Desarme limpo! ${defender?.name ?? "Zagueiro"} (${defClub.name}) desarma ${shooter.name} na entrada da área.`;
+    } else if (kind === 6) {
+      description = `Passe errado! O ${attClub.name} erra na saída de bola e entrega a posse para o ${defClub.name}.`;
+    } else if (kind === 7) {
+      description = `Chute travado! ${shooter.name} (${attClub.name}) bate firme, mas a zaga do ${defClub.name} bloqueia!`;
+    } else if (kind === 8) {
+      description = `Falta perigosa! ${fkTaker.name} (${attClub.name}) cobra com efeito e a bola passa raspando a trave.`;
+    } else if (kind === 9) {
       description = `Escanteio cobrado por ${cornerTaker.name}: ${shooter.name} (${attClub.name}) sobe no segundo andar e testa com perigo!`;
-    } else {
+    } else if (kind === 10) {
       description = `Contra-ataque veloz do ${attClub.name}! ${shooter.name} invade a área, mas a zaga do ${defClub.name} trava na hora H.`;
+    } else if (kind === 11) {
+      description = `Cruzamento na área! ${shooter.name} (${attClub.name}) cabeceia livre, mas manda pra fora.`;
+    } else if (kind === 12) {
+      description = `${shooter.name} (${attClub.name}) arrisca de longe, mas ${oppGk?.name ?? "o goleiro"} encaixa com tranquilidade.`;
+    } else {
+      description = `O ${defClub.name} rouba a bola no campo defensivo e sai em velocidade pela lateral.`;
     }
     events.push({
       minute: min,
@@ -723,14 +756,27 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   const tier = homeClub.ticketPriceTier ?? "normal";
   const attMult = tier === "low" ? 1.16 : tier === "high" ? 0.86 : tier === "final" ? 0.94 : 1;
   const priceMult = tier === "low" ? 0.78 : tier === "high" ? 1.28 : tier === "final" ? 1.45 : 1;
+  const baseFinances = calculateHomeMatchStadiumFinances(homeClub, 0, 0, 0);
   const occupancy = clamp(
-    (0.42 + homeClub.reputation / 210 + (weather.type === "heavy_rain" ? -0.14 : 0)) * attMult,
+    (0.42 + homeClub.reputation / 210 + (weather.type === "heavy_rain" ? -0.14 : 0)) *
+      attMult *
+      baseFinances.occupancyMultiplier,
     0.16,
     0.99,
   );
-  const attendance = Math.round(homeClub.stadiumCapacity * occupancy);
-  const ticketPrice = Math.max(20, Math.round((25 + homeClub.reputation * 0.95) * priceMult));
-  const gateRevenue = attendance * ticketPrice;
+  const attendance = Math.round(baseFinances.effectiveCapacity * occupancy);
+  const ticketPrice = Math.max(
+    20,
+    Math.round((25 + homeClub.reputation * 0.95) * priceMult * baseFinances.ticketMultiplier),
+  );
+  const baseGateRevenue = attendance * ticketPrice;
+  const stadiumFinances = calculateHomeMatchStadiumFinances(
+    homeClub,
+    attendance,
+    baseGateRevenue,
+    ticketPrice,
+  );
+  const gateRevenue = stadiumFinances.netMatchRevenue;
 
   const ratings: Record<string, number> = {};
   const playerDeltas: PlayerMatchDelta[] = [];
@@ -816,15 +862,70 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   recordTeamDeltas(homeClub, homeStarters, homeGoals, awayGoals);
   recordTeamDeltas(awayClub, awayStarters, awayGoals, homeGoals);
 
-  const homePitchWear = weather.type === "heavy_rain" ? 7 : weather.type === "snow" ? 6 : weather.type === "rain" ? 4 : 2;
+  const rawHomePitchWear =
+    weather.type === "heavy_rain" ? 7 : weather.type === "snow" ? 6 : weather.type === "rain" ? 4 : 2;
+  const homePitchWear = Math.max(
+    0,
+    Math.round(rawHomePitchWear * stadiumFinances.pitchWearMultiplier),
+  );
 
   let penaltyHomeGoals: number | null = null;
   let penaltyAwayGoals: number | null = null;
-  if (isKnockoutStage(fixture.stage) && homeGoals === awayGoals) {
-    const shootout = resolvePenaltyShootout(homeClub, awayClub, homeStarters, awayStarters, rng);
-    penaltyHomeGoals = shootout.homePenalties;
-    penaltyAwayGoals = shootout.awayPenalties;
-    events.push(shootout.event);
+  let extraTimeHomeGoals: number | null = null;
+  let extraTimeAwayGoals: number | null = null;
+
+  if (isKnockoutStage(fixture.stage)) {
+    const koRule = fixture.knockoutRule;
+    const isFirstLegOfTwo = koRule?.legs === 2 && fixture.leg === 1;
+    const isSecondLegOfTwo = koRule?.legs === 2 && fixture.leg === 2 && input.firstLegFixture !== undefined;
+
+    if (!isFirstLegOfTwo) {
+      let aggHome = homeGoals;
+      let aggAway = awayGoals;
+      if (isSecondLegOfTwo && input.firstLegFixture) {
+        aggHome += input.firstLegFixture.awayGoals ?? 0;
+        aggAway += input.firstLegFixture.homeGoals ?? 0;
+      }
+
+      if (aggHome === aggAway) {
+        const tieBreaker = koRule?.tieBreaker ?? "penalties";
+        if (tieBreaker === "campaign_advantage" && koRule?.advantagedClubId) {
+          const advClub = koRule.advantagedClubId === homeClub.id ? homeClub : awayClub;
+          events.push({
+            minute: 90,
+            type: "big_chance",
+            clubId: advClub.id,
+            playerId: null,
+            secondaryPlayerId: null,
+            description: `Fim de jogo! Empate no placar (${aggHome} x ${aggAway}). ${advClub.name} avança pela vantagem de melhor campanha!`,
+          });
+        } else {
+          if (koRule?.extraTime || tieBreaker === "extra_time_then_penalties") {
+            const etH = samplePoisson(homeXg * 0.33, rng);
+            const etA = samplePoisson(awayXg * 0.33, rng);
+            extraTimeHomeGoals = etH;
+            extraTimeAwayGoals = etA;
+            aggHome += etH;
+            aggAway += etA;
+            events.push({
+              minute: 120,
+              type: "big_chance",
+              clubId: null,
+              playerId: null,
+              secondaryPlayerId: null,
+              description: `Prorrogação encerrada: ${homeClub.name} ${etH} x ${etA} ${awayClub.name} (agregado ${aggHome} x ${aggAway}).`,
+            });
+          }
+
+          if (aggHome === aggAway) {
+            const shootout = resolvePenaltyShootout(homeClub, awayClub, homeStarters, awayStarters, rng);
+            penaltyHomeGoals = shootout.homePenalties;
+            penaltyAwayGoals = shootout.awayPenalties;
+            events.push(shootout.event);
+          }
+        }
+      }
+    }
   }
 
   return {
@@ -834,6 +935,8 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
       awayGoals,
       penaltyHomeGoals,
       penaltyAwayGoals,
+      extraTimeHomeGoals,
+      extraTimeAwayGoals,
       weather,
       status: "played",
     },

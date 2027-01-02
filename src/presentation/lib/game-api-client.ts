@@ -11,7 +11,7 @@ import type {
   ResolveLivePenaltyResponseDto,
 } from "@/application/dtos/game-view.dto";
 import type { Achievement } from "@/domain/entities/award";
-import type { Club } from "@/domain/entities/club";
+import type { Club, CustomPitchSlot } from "@/domain/entities/club";
 import type { Player, PlayerAttributes } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import type {
@@ -23,6 +23,12 @@ import type {
   TacticalFormation,
   TacticalMentality,
 } from "@/domain/types/enums";
+
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  fetchWithTimeout,
+  HEAVY_REQUEST_TIMEOUT_MS,
+} from "@/presentation/lib/http-timeout";
 
 export interface GameViewResponseDto {
   readonly view: GameDerivedViewDto;
@@ -117,24 +123,32 @@ export async function postJsonCompressed(url: string, payload: unknown): Promise
     try {
       const stream = new Blob([encoded]).stream().pipeThrough(new CompressionStream("gzip"));
       const compressed = new Uint8Array(await new Response(stream).arrayBuffer());
-      return fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          __gz: GZIP_ENVELOPE_MARKER,
-          data: toBase64Bytes(compressed),
-        }),
-      });
+      return fetchWithTimeout(
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            __gz: GZIP_ENVELOPE_MARKER,
+            data: toBase64Bytes(compressed),
+          }),
+        },
+        HEAVY_REQUEST_TIMEOUT_MS,
+      );
     } catch {
       // Fallback gracefully to plain JSON if browser stream compression fails
     }
   }
 
-  return fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: json,
-  });
+  return fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: json,
+    },
+    HEAVY_REQUEST_TIMEOUT_MS,
+  );
 }
 
 export async function fetchGameViewApi(
@@ -154,11 +168,15 @@ export async function sendClubTacticsApi(
   currentDate: string,
   command: ClubTacticsCommand,
 ): Promise<ClubTacticsResultDto> {
-  const res = await fetch("/api/game/tactics", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ club, squad, currentDate, command }),
-  });
+  const res = await fetchWithTimeout(
+    "/api/game/tactics",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ club, squad, currentDate, command }),
+    },
+    DEFAULT_REQUEST_TIMEOUT_MS,
+  );
   if (!res.ok) {
     throw new Error("Não foi possível atualizar a tática agora.");
   }
@@ -209,11 +227,15 @@ export async function resolveLivePenaltyApi(params: {
   readonly side?: PenaltySide;
   readonly chosenZone?: PenaltyTargetZone;
 }): Promise<ResolveLivePenaltyResponseDto> {
-  const res = await fetch("/api/game/match/penalty", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(params),
-  });
+  const res = await fetchWithTimeout(
+    "/api/game/match/penalty",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    },
+    DEFAULT_REQUEST_TIMEOUT_MS,
+  );
   if (!res.ok) {
     throw new Error("Não foi possível resolver a cobrança de pênalti.");
   }
@@ -235,6 +257,7 @@ export async function commitLiveMatchApi(
   livePenalties?: readonly LivePenaltyDecisionDto[],
   overrideMarkingStyle?: MarkingStyle,
   overrideAttackFocus?: AttackFocus,
+  overrideCustomSlots?: readonly CustomPitchSlot[] | null,
 ): Promise<CommitMatchResponseDto> {
   const res = await postJsonCompressed("/api/game/match/commit", {
     liveMatch,
@@ -242,6 +265,7 @@ export async function commitLiveMatchApi(
     overrideFormation,
     overrideMarkingStyle,
     overrideAttackFocus,
+    overrideCustomSlots,
     liveSubs,
     livePenalties,
     unlockedEntries,
@@ -257,11 +281,15 @@ export async function previewPlayerOverallApi(
   attributes: PlayerAttributes,
 ): Promise<number | null> {
   try {
-    const res = await fetch("/api/game/player/preview-overall", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ primaryPosition, attributes }),
-    });
+    const res = await fetchWithTimeout(
+      "/api/game/player/preview-overall",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ primaryPosition, attributes }),
+      },
+      DEFAULT_REQUEST_TIMEOUT_MS,
+    );
     if (!res.ok) return null;
     const json = (await res.json()) as { overall?: number };
     return typeof json.overall === "number" ? json.overall : null;

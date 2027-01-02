@@ -1,3 +1,4 @@
+import type { KnockoutTieBreaker } from "@/domain/entities/state-championship-rules";
 import type { TimeOfDay, WeatherType } from "@/domain/types/enums";
 
 export interface WeatherModifiers {
@@ -67,12 +68,20 @@ export interface MatchLog {
   readonly gateRevenue: number;
 }
 
+export interface FixtureKnockoutRule {
+  readonly legs: 1 | 2;
+  readonly tieBreaker: KnockoutTieBreaker;
+  readonly advantagedClubId?: string | null;
+  readonly extraTime?: boolean;
+  readonly awayGoalsRule?: boolean;
+}
+
 export interface Fixture {
   readonly id: string;
   readonly leagueId: string;
   readonly seasonId: string;
   readonly round: number;
-  readonly stage: string; // "regular", "round_of_16", "quarter", "semi", "final"
+  readonly stage: string; // "regular", "round_of_16", "quarter", "semi", "final", etc.
   readonly matchDate: string; // YYYY-MM-DD
   readonly homeClubId: string;
   readonly awayClubId: string;
@@ -80,6 +89,11 @@ export interface Fixture {
   readonly awayGoals: number | null;
   readonly penaltyHomeGoals?: number | null;
   readonly penaltyAwayGoals?: number | null;
+  readonly extraTimeHomeGoals?: number | null;
+  readonly extraTimeAwayGoals?: number | null;
+  readonly leg?: 1 | 2;
+  readonly tieId?: string;
+  readonly knockoutRule?: FixtureKnockoutRule;
   readonly weather: MatchWeatherSnapshot | null;
   readonly status: "scheduled" | "played";
 }

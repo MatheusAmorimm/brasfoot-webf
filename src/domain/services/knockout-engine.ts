@@ -5,6 +5,7 @@ import type { Fixture, MatchEvent } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
 import { sortStandings } from "@/domain/services/calendar-scheduler";
 import { addDays, clamp, type SeededRng } from "@/domain/services/seeded-rng";
+import { advanceStateChampionshipSeason } from "@/domain/services/state-championship-engine";
 
 const KNOCKOUT_ORDER: readonly string[] = [
   "round_of_32",
@@ -15,15 +16,35 @@ const KNOCKOUT_ORDER: readonly string[] = [
 ];
 
 export const KNOCKOUT_STAGE_LABELS_PT: Readonly<Record<string, string>> = {
+  repescagem: "Repescagem",
   round_of_32: "16 avos",
   round_of_16: "Oitavas de Final",
   quarter: "Quartas de Final",
   semi: "Semifinal",
   final: "FINAL",
+  third_place: "Disputa de 3º Lugar",
+  fifth_place: "Disputa de 5º Lugar",
+  relegation_playoff: "Playoff de Permanência",
+  turn1_playoff: "Playoff — 1º Turno",
+  turn1_semi: "Semifinal — 1º Turno",
+  turn1_final: "Final — 1º Turno",
+  turn2_playoff: "Playoff — 2º Turno",
+  turn2_semi: "Semifinal — 2º Turno",
+  turn2_final: "Final — 2º Turno",
+  overall_final: "Final Geral",
+  secondary_semi: "Semifinal (Taça Paralela)",
+  secondary_final: "Final (Taça Paralela)",
 };
 
 export function isKnockoutStage(stage: string): boolean {
-  return stage !== "regular" && !stage.startsWith("group_");
+  return (
+    stage !== "regular" &&
+    !stage.startsWith("group_") &&
+    !stage.startsWith("turn1_group") &&
+    !stage.startsWith("turn2_group") &&
+    !stage.startsWith("phase2_group") &&
+    stage !== "relegation_quad"
+  );
 }
 
 export function getFixtureWinnerClubId(fixture: Fixture): string | null {
@@ -171,6 +192,23 @@ export function advanceCupBrackets(
     }
 
     const hasKnockout = sFixtures.some((f) => isKnockoutStage(f.stage));
+
+    // 0. Individualized 2026 Brazilian State Championship engine
+    if (league.competitionType === "state_cup" && season.stateTournament) {
+      const stateAdv = advanceStateChampionshipSeason(
+        league,
+        season,
+        sFixtures,
+        [...clubMap.values()],
+        upToDate,
+        rng,
+      );
+      nextSeasons.push(stateAdv.season);
+      nextFixtures.push(...stateAdv.newFixtures);
+      for (const c of stateAdv.updatedClubs) clubMap.set(c.id, c);
+      news.push(...stateAdv.news);
+      continue;
+    }
 
     // 1. Transition structured state leagues from regular/group phase to playoffs
     if (league.competitionType === "state_cup" && !hasKnockout) {

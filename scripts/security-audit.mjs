@@ -61,16 +61,27 @@ for (const file of sqlFiles) {
     errors.push(`[SQL] ${rel(file)}: deprecated auth.role() found`);
   }
   if (/\bsecurity\s+definer\b/i.test(stripped)) {
-    errors.push(`[SQL] ${rel(file)}: SECURITY DEFINER found in migration`);
+    const definerCount = (stripped.match(/\bsecurity\s+definer\b/gi) ?? []).length;
+    const lockedSearchPathCount = (stripped.match(/\bset\s+search_path\s*=\s*''/gi) ?? []).length;
+    if (lockedSearchPathCount < definerCount) {
+      errors.push(
+        `[SQL] ${rel(file)}: SECURITY DEFINER without matching SET search_path = '' (${lockedSearchPathCount}/${definerCount})`,
+      );
+    }
+    if (!/\brevoke\b[\s\S]{0,120}\bfrom\s+public\b/i.test(stripped)) {
+      errors.push(
+        `[SQL] ${rel(file)}: SECURITY DEFINER migration must explicitly revoke privileges from PUBLIC`,
+      );
+    }
   }
   if (/\buser_metadata\b/i.test(stripped)) {
     errors.push(`[SQL] ${rel(file)}: user_metadata referenced in SQL policy/migration`);
   }
 
-  for (const m of stripped.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?(\w+)/gi)) {
+  for (const m of stripped.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?(?:(?:public|private)\.)?(\w+)/gi)) {
     createdTables.add(m[1].toLowerCase());
   }
-  for (const m of stripped.matchAll(/alter\s+table\s+(?:public\.)?(\w+)\s+enable\s+row\s+level\s+security/gi)) {
+  for (const m of stripped.matchAll(/alter\s+table\s+(?:(?:public|private)\.)?(\w+)\s+enable\s+row\s+level\s+security/gi)) {
     rlsEnabledTables.add(m[1].toLowerCase());
   }
   // Handle dynamic loop `owned_tables text[] := array[...]`

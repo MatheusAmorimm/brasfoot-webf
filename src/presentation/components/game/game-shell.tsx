@@ -9,6 +9,7 @@ import {
   BarChart3,
   Binoculars,
   Calendar,
+  Compass,
   Globe,
   GraduationCap,
   Landmark,
@@ -35,6 +36,7 @@ import { MarketTab } from "@/presentation/components/game/market-tab";
 import { OtherLeaguesTab } from "@/presentation/components/game/other-leagues-tab";
 import { ScoutingTab } from "@/presentation/components/game/scouting-tab";
 import { SquadTacticsTab } from "@/presentation/components/game/squad-tactics-tab";
+import { TutorialOverlay } from "@/presentation/components/game/tutorial-overlay";
 import { MatchLiveModal } from "@/presentation/components/match/match-live-modal";
 import { SoundtrackBar } from "@/presentation/components/soundtrack-bar";
 import { ThemeSwitcher } from "@/presentation/components/theme-switcher";
@@ -73,6 +75,7 @@ const NAV_GROUPS: ReadonlyArray<{ key: NavItem["group"]; label: string }> = [
 export function GameShell() {
   const router = useRouter();
   const [exitingCareer, setExitingCareer] = useState(false);
+  const [manualTourNonce, setManualTourNonce] = useState(0);
   const initApp = useGameStore((s) => s.initApp);
   const initialized = useGameStore((s) => s.initialized);
   const authUser = useGameStore((s) => s.authUser);
@@ -405,6 +408,15 @@ export function GameShell() {
                 </Link>
               )}
             </div>
+            <button
+              type="button"
+              onClick={() => setManualTourNonce((n) => n + 1)}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[10px] font-semibold text-[var(--accent-primary)] transition hover:border-[var(--accent-primary)]/60"
+              title="Reabrir passo a passo e guia do jogo"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Guia / Tutorial
+            </button>
             <SoundtrackBar compact />
             <ThemeSwitcher />
           </div>
@@ -632,6 +644,17 @@ export function GameShell() {
         </nav>
 
         <MatchLiveModal />
+        <TutorialOverlay
+          activeTab={activeTab}
+          onNavigateTab={setActiveTab}
+          manualTourNonce={manualTourNonce}
+          hasPendingInterview={
+            (activeSave.world.pressInterviews ?? []).some((i) => i.status === "pending")
+          }
+          hasActiveStadiumConstruction={Boolean(
+            userClub?.stadiumProfile?.activeProject,
+          )}
+        />
         <AppToast />
       </div>
     </AuthGate>

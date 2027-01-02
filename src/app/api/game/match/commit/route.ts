@@ -5,12 +5,38 @@ import type {
   LivePenaltyDecisionDto,
 } from "@/application/dtos/game-view.dto";
 import { commitLiveMatch } from "@/application/use-cases/commit-live-match.use-case";
+import type { CustomPitchSlot } from "@/domain/entities/club";
 
 import { readJsonBody } from "@/infrastructure/http/read-json-body";
 import { jsonGzipResponse } from "@/infrastructure/http/json-response";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+const customSlotSchema = z.object({
+  index: z.number().int().min(0).max(10),
+  zoneId: z.string().min(1),
+  roleLabel: z.enum([
+    "GOL",
+    "ZAG",
+    "LD",
+    "LE",
+    "ALA",
+    "VOL",
+    "MC",
+    "MEI",
+    "MD",
+    "ME",
+    "PD",
+    "PE",
+    "SA",
+    "ATA",
+  ]),
+  sector: z.enum(["GK", "DEF", "MID", "ATT"]),
+  xPercent: z.number().min(0).max(100),
+  yPercent: z.number().min(0).max(100),
+  defaultNumber: z.number().int().min(1).max(99),
+});
 
 const bodySchema = z.object({
   liveMatch: z.object({ fixture: z.object({ id: z.string() }).passthrough() }).passthrough(),
@@ -30,6 +56,7 @@ const bodySchema = z.object({
     .optional(),
   overrideMarkingStyle: z.enum(["light", "heavy", "very_heavy"]).optional(),
   overrideAttackFocus: z.enum(["center", "wings"]).optional(),
+  overrideCustomSlots: z.array(customSlotSchema).length(11).nullable().optional(),
   liveSubs: z
     .array(
       z.object({
@@ -76,6 +103,7 @@ export async function POST(req: NextRequest) {
       parsed.data.livePenalties as readonly LivePenaltyDecisionDto[] | undefined,
       parsed.data.overrideMarkingStyle,
       parsed.data.overrideAttackFocus,
+      parsed.data.overrideCustomSlots as readonly CustomPitchSlot[] | null | undefined,
     );
     return jsonGzipResponse(result);
   } catch (err) {

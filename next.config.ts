@@ -25,23 +25,34 @@ const connectSrc = uniqueOrigins([
   assetsOrigin,
 ]);
 
-const cspHeader = [
+const cspDirectives = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   `img-src ${imgSrc}`,
   `media-src ${mediaSrc}`,
   "font-src 'self' data:",
+  "manifest-src 'self'",
+  "worker-src 'self'",
   `connect-src ${connectSrc}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "object-src 'none'",
-].join("; ");
+];
+if (process.env.NODE_ENV === "production") {
+  cspDirectives.push("upgrade-insecure-requests");
+}
+const cspHeader = cspDirectives.join("; ");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  productionBrowserSourceMaps: false,
+  compiler: {
+    removeConsole:
+      process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
+  },
   images: {
     unoptimized: true,
   },

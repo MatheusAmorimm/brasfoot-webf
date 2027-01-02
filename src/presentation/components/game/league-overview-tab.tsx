@@ -14,6 +14,7 @@ import {
 import type { Player } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import { ClubBadge } from "@/presentation/components/club-badge";
+import { ManagerHubPanel } from "@/presentation/components/game/manager-hub-panel";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
@@ -99,6 +100,9 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
 
   return (
     <div className="space-y-5">
+      {/* Managerial Dashboard First: Press Interviews & Actionable Tasks */}
+      <ManagerHubPanel save={save} onPlayNextMatch={onPlayNextMatch} />
+
       {/* PES/FIFA Matchday Hero Banner */}
       <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[var(--bg-surface)] shadow-2xl">
         <div

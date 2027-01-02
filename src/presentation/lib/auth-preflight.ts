@@ -1,3 +1,5 @@
+import { fetchWithTimeout } from "@/presentation/lib/http-timeout";
+
 export interface PreflightResult {
   readonly ok: boolean;
   readonly error?: string;
@@ -21,7 +23,7 @@ export async function runAuthPreflight(
   }
 
   try {
-    const res = await fetch("/api/auth/preflight", {
+    const res = await fetchWithTimeout("/api/auth/preflight", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

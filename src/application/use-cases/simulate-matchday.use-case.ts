@@ -11,7 +11,8 @@ import {
   createBankCreditEmail,
   generatePeriodicInboxOffers,
 } from "@/domain/services/inbox-service";
-import { applyMatchToStandings } from "@/domain/services/calendar-scheduler";
+import { recordStateMatchResult } from "@/domain/services/state-championship-engine";
+import { applyMatchToStandingsWithCards } from "@/domain/services/state-standings-sorter";
 import {
   evaluateMandatoryBuyTriggers,
   evaluateTransferPerformanceBonuses,
@@ -29,6 +30,7 @@ import {
   getFanConfidence,
 } from "@/domain/services/press-interview-service";
 import { processDueScoutMissions } from "@/domain/services/scouting-service";
+import { processStadiumConstructionProgress } from "@/domain/services/stadium-renovation-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import {
   evolveYouthSquadMonthly,
@@ -99,6 +101,15 @@ export function simulateMatchday(
     const region = league ? regionById.get(league.regionId) : undefined;
     if (!homeClub || !awayClub || !league || !region) continue;
 
+    const firstLegFixture =
+      fixture.leg === 2 && fixture.tieId
+        ? world.fixtures.find(
+            (f) => f.tieId === fixture.tieId && f.leg === 1 && f.status === "played",
+          ) ?? updatedFixturesById.get(
+            world.fixtures.find((f) => f.tieId === fixture.tieId && f.leg === 1)?.id ?? "",
+          )
+        : undefined;
+
     const output = simulateMatch({
       fixture,
       homeClub,
@@ -108,10 +119,25 @@ export function simulateMatchday(
       climateZone: region.climateZone,
       hemisphere: region.hemisphere,
       rng,
+      firstLegFixture,
     });
 
     updatedFixturesById.set(fixture.id, output.updatedFixture);
     newLogs.push(output.matchLog);
+
+    let homeYellows = 0;
+    let homeReds = 0;
+    let awayYellows = 0;
+    let awayReds = 0;
+    for (const ev of output.matchLog.events) {
+      if (ev.type === "yellow_card") {
+        if (ev.clubId === homeClub.id) homeYellows += 1;
+        else if (ev.clubId === awayClub.id) awayYellows += 1;
+      } else if (ev.type === "red_card") {
+        if (ev.clubId === homeClub.id) homeReds += 1;
+        else if (ev.clubId === awayClub.id) awayReds += 1;
+      }
+    }
 
     // Gate revenue & pitch wear
     clubMap.set(homeClub.id, {
@@ -123,19 +149,37 @@ export function simulateMatchday(
       },
     });
 
-    // Standings update (national leagues AND structured state leagues)
+    // Standings update (national leagues AND individualized 2026 state championships)
     const season = seasonMap.get(fixture.seasonId);
-    if (season && (fixture.stage === "regular" || fixture.stage.startsWith("group_"))) {
-      seasonMap.set(season.id, {
-        ...season,
-        standings: applyMatchToStandings(
-          season.standings,
-          fixture.homeClubId,
-          fixture.awayClubId,
-          output.updatedFixture.homeGoals ?? 0,
-          output.updatedFixture.awayGoals ?? 0,
-        ),
-      });
+    if (season) {
+      if (season.stateTournament) {
+        seasonMap.set(
+          season.id,
+          recordStateMatchResult(
+            season,
+            output.updatedFixture,
+            homeYellows,
+            homeReds,
+            awayYellows,
+            awayReds,
+          ),
+        );
+      } else if (fixture.stage === "regular" || fixture.stage.startsWith("group_")) {
+        seasonMap.set(season.id, {
+          ...season,
+          standings: applyMatchToStandingsWithCards(
+            season.standings,
+            fixture.homeClubId,
+            fixture.awayClubId,
+            output.updatedFixture.homeGoals ?? 0,
+            output.updatedFixture.awayGoals ?? 0,
+            homeYellows,
+            homeReds,
+            awayYellows,
+            awayReds,
+          ),
+        });
+      }
     }
 
     // Player stats & ratings
@@ -219,6 +263,18 @@ export function simulateMatchday(
   let scoutMissions = [...(world.scoutMissions ?? [])];
   let scoutedPlayerIds = [...(world.scoutedPlayerIds ?? [])];
   const awards = [...world.awards];
+  const constructionEmails: typeof world.inbox extends readonly (infer T)[] | undefined ? T[] : never = [];
+
+  // Process ongoing stadium renovations (completes works, applies upgrades, releases rented stadium)
+  const constructionRes = processStadiumConstructionProgress(
+    upToDate,
+    clubs,
+    gameSave.userClubId,
+    rng,
+  );
+  clubs = constructionRes.clubs;
+  news.push(...constructionRes.news);
+  constructionEmails.push(...constructionRes.emails);
 
   // Realistic Mode: due stadium events, scout missions, mandatory-buy triggers & monthly finance tick
   if (gameSave.gameMode === "realistic") {
@@ -454,11 +510,13 @@ export function simulateMatchday(
   news.push(...bracketRes.news);
 
   const userPlayedFixture = gameSave.userClubId
-    ? ([...updatedFixturesById.values()].find(
-        (f) =>
-          f.status === "played" &&
-          (f.homeClubId === gameSave.userClubId || f.awayClubId === gameSave.userClubId),
-      ) ?? null)
+    ? ([...updatedFixturesById.values()]
+        .filter(
+          (f) =>
+            f.status === "played" &&
+            (f.homeClubId === gameSave.userClubId || f.awayClubId === gameSave.userClubId),
+        )
+        .sort((a, b) => b.matchDate.localeCompare(a.matchDate))[0] ?? null)
     : null;
   const fanConfidence =
     gameSave.userClubId && userPlayedFixture
@@ -506,11 +564,14 @@ export function simulateMatchday(
     }
   }
 
-  let nextInbox = generatePeriodicInboxOffers(
-    nextSaveBase,
-    upToDate,
-    nextMonth !== prevMonth,
-  );
+  let nextInbox = [
+    ...generatePeriodicInboxOffers(
+      nextSaveBase,
+      upToDate,
+      nextMonth !== prevMonth,
+    ),
+    ...constructionEmails,
+  ].slice(-80);
 
   // Notify user in inbox if their bank credit tier leveled up from on-time payments
   if (gameSave.gameMode === "realistic" && gameSave.userClubId) {

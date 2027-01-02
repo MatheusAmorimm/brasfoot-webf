@@ -52,15 +52,35 @@ export const PLAY_STYLE_LABELS_PT: Readonly<Record<string, string>> = {
 };
 
 export const KNOCKOUT_STAGE_LABELS_PT: Readonly<Record<string, string>> = {
+  repescagem: "Repescagem",
   round_of_32: "16 avos",
   round_of_16: "Oitavas de Final",
   quarter: "Quartas de Final",
   semi: "Semifinal",
   final: "FINAL",
+  third_place: "Disputa de 3º Lugar",
+  fifth_place: "Disputa de 5º Lugar",
+  relegation_playoff: "Playoff de Permanência",
+  turn1_playoff: "Playoff — 1º Turno",
+  turn1_semi: "Semifinal — 1º Turno",
+  turn1_final: "Final — 1º Turno",
+  turn2_playoff: "Playoff — 2º Turno",
+  turn2_semi: "Semifinal — 2º Turno",
+  turn2_final: "Final — 2º Turno",
+  overall_final: "Final Geral",
+  secondary_semi: "Semifinal (Taça Paralela)",
+  secondary_final: "Final (Taça Paralela)",
 };
 
 export function isKnockoutStageLabel(stage: string): boolean {
-  return stage !== "regular" && !stage.startsWith("group_");
+  return (
+    stage !== "regular" &&
+    !stage.startsWith("group_") &&
+    !stage.startsWith("turn1_group") &&
+    !stage.startsWith("turn2_group") &&
+    !stage.startsWith("phase2_group") &&
+    stage !== "relegation_quad"
+  );
 }
 
 export const SPONSOR_SLOT_LABELS_PT: Readonly<Record<string, string>> = {

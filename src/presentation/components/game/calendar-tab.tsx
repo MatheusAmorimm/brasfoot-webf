@@ -120,6 +120,8 @@ export function CalendarTab({ save }: { readonly save: GameSave }) {
           userClubId={save.userClubId}
           championClubId={selectedSeason?.championClubId ?? null}
           competitionName={selectedLeague.name}
+          season={selectedSeason}
+          ruleLabel={selectedLeague.ruleLabel}
         />
       )}
 

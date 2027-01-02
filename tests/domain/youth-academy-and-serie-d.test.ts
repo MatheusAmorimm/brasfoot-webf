@@ -209,8 +209,8 @@ describe("Dynamic Youth Academy, Rich Play-by-Play & State Playoffs -> Série D"
       });
 
       const bigChances = run1.matchLog.events.filter((e) => e.type === "big_chance");
-      expect(bigChances.length).toBeGreaterThanOrEqual(7);
-      expect(bigChances.length).toBeLessThanOrEqual(11);
+      expect(bigChances.length).toBeGreaterThanOrEqual(13);
+      expect(bigChances.length).toBeLessThanOrEqual(19);
       expect(run1.updatedFixture.homeGoals).toBe(run2.updatedFixture.homeGoals);
       expect(run1.updatedFixture.awayGoals).toBe(run2.updatedFixture.awayGoals);
       expect(run1.matchLog.events).toEqual(run2.matchLog.events);

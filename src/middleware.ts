@@ -1,40 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import {
+  assertSafeOrigin,
+  banClientIp,
+  getClientIp,
+  isClientIpBanned,
+  isDecoyScannerPath,
+} from "@/infrastructure/security/edge-security";
 import { checkRateLimit } from "@/infrastructure/security/rate-limiter";
 import { toSessionCookieOptions } from "@/infrastructure/supabase/server";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-function getClientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0]?.trim() || "unknown";
-  return req.headers.get("x-real-ip")?.trim() || "local";
-}
-
-function isSameOriginRequest(req: NextRequest): boolean {
-  const secFetchSite = req.headers.get("sec-fetch-site")?.toLowerCase();
-  if (secFetchSite === "cross-site") return false;
-  const origin = req.headers.get("origin");
-  if (!origin) return true; // non-browser / same-origin CLI requests without Origin
-  const host = req.headers.get("host");
-  if (!host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-function applySecurityHeaders(res: NextResponse): NextResponse {
+function applySecurityHeaders(res: NextResponse, isApi: boolean): NextResponse {
   res.headers.set("X-Content-Type-Options", "nosniff");
   res.headers.set("X-Frame-Options", "DENY");
-  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.headers.set("Referrer-Policy", isApi ? "no-referrer" : "strict-origin-when-cross-origin");
   res.headers.set("Cross-Origin-Resource-Policy", "same-origin");
+  if (isApi && !res.headers.get("Cache-Control")) {
+    res.headers.set("Cache-Control", "no-store");
+  }
   return res;
 }
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  const isApi = pathname.startsWith("/api/");
+
+  // 0. Honeypot decoy routes catching automated vulnerability scanners
+  if (isDecoyScannerPath(pathname) && pathname !== "/api/canary") {
+    banClientIp(req);
+    const canaryUrl = req.nextUrl.clone();
+    canaryUrl.pathname = "/api/canary";
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-canary-original-path", pathname);
+    return applySecurityHeaders(
+      NextResponse.rewrite(canaryUrl, { request: { headers: requestHeaders } }),
+      true,
+    );
+  }
 
   const isQaRoute =
     pathname === "/qa-lab" ||
@@ -46,32 +50,44 @@ export async function middleware(req: NextRequest) {
       Boolean(process.env.VERCEL) ||
       Boolean(process.env.VERCEL_ENV))
   ) {
-    return applySecurityHeaders(new NextResponse(null, { status: 404 }));
+    return applySecurityHeaders(new NextResponse(null, { status: 404 }), isApi);
   }
 
-  if (pathname.startsWith("/api/")) {
-    // 1. CSRF / Same-Origin check on mutating API endpoints
-    if (MUTATING_METHODS.has(req.method) && !isSameOriginRequest(req)) {
-      return NextResponse.json(
-        { error: "Origem não autorizada." },
-        { status: 403 },
+  if (isApi && pathname !== "/api/canary" && pathname !== "/api/health") {
+    // 1. Block temporarily banned scanner / honeypot IPs
+    if (isClientIpBanned(req)) {
+      return applySecurityHeaders(
+        NextResponse.json({ error: "Acesso bloqueado." }, { status: 403 }),
+        true,
       );
     }
 
-    // 2. Per-IP sliding-window rate limiting
+    // 2. Strict CSRF / exact-host Origin check on mutating API endpoints
+    if (MUTATING_METHODS.has(req.method) && !assertSafeOrigin(req, { requireOrigin: true })) {
+      return applySecurityHeaders(
+        NextResponse.json({ error: "Origem não autorizada." }, { status: 403 }),
+        true,
+      );
+    }
+
+    // 3. Per-IP sliding-window rate limiting
+    const isAccount = pathname.startsWith("/api/account/");
     const isAuth = pathname.startsWith("/api/auth/");
     const isBootstrap = pathname.startsWith("/api/saves/bootstrap");
-    const limit = isAuth ? 15 : isBootstrap ? 20 : 180;
+    const limit = isAccount ? 5 : isAuth ? 15 : isBootstrap ? 20 : 180;
     const ip = getClientIp(req);
-    const group = isAuth ? "auth" : isBootstrap ? "bootstrap" : "game";
+    const group = isAccount ? "account" : isAuth ? "auth" : isBootstrap ? "bootstrap" : "game";
     const rl = checkRateLimit(`${ip}:${group}`, limit, 60_000);
     if (!rl.allowed) {
-      return NextResponse.json(
-        { error: "Muitas tentativas. Aguarde um instante e tente novamente." },
-        {
-          status: 429,
-          headers: { "Retry-After": String(rl.retryAfterSeconds) },
-        },
+      return applySecurityHeaders(
+        NextResponse.json(
+          { error: "Muitas tentativas. Aguarde um instante e tente novamente." },
+          {
+            status: 429,
+            headers: { "Retry-After": String(rl.retryAfterSeconds) },
+          },
+        ),
+        true,
       );
     }
   }
@@ -112,10 +128,10 @@ export async function middleware(req: NextRequest) {
     for (const cookie of res.cookies.getAll()) {
       redirectRes.cookies.set(cookie);
     }
-    return applySecurityHeaders(redirectRes);
+    return applySecurityHeaders(redirectRes, false);
   }
 
-  return applySecurityHeaders(res);
+  return applySecurityHeaders(res, isApi);
 }
 
 export const config = {

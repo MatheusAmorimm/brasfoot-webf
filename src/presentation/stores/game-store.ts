@@ -13,6 +13,7 @@ import {
   type SaveSummaryDto,
 } from "@/application/dtos/save-summary.dto";
 import type { Achievement } from "@/domain/entities/award";
+import type { CustomPitchSlot } from "@/domain/entities/club";
 import type { GameSave, TransferOverride } from "@/domain/entities/save";
 import type {
   AttackFocus,
@@ -34,6 +35,7 @@ import { parseEncryptedSaveBackup } from "@/infrastructure/security/encrypted-ba
 import {
   addCloudOverrideApi,
   deleteCloudSaveApi,
+  deleteMyAccountApi,
   exchangeRecoveryTokenHashApi,
   exchangeRecoveryTokensApi,
   getCloudSaveApi,
@@ -402,6 +404,10 @@ interface GameStoreState {
   changePassword: (
     currentPassword: string,
     newPassword: string,
+    botCheck?: BotCheckPayload,
+  ) => Promise<{ readonly ok: boolean; readonly error?: string }>;
+  deleteAccount: (
+    botCheck?: BotCheckPayload,
   ) => Promise<{ readonly ok: boolean; readonly error?: string }>;
   signOut: () => Promise<void>;
   enterAsGuest: () => void;
@@ -442,6 +448,7 @@ interface GameStoreState {
     livePenalties?: readonly LivePenaltyDecisionDto[],
     overrideMarkingStyle?: MarkingStyle,
     overrideAttackFocus?: AttackFocus,
+    overrideCustomSlots?: readonly CustomPitchSlot[] | null,
   ) => Promise<void>;
 
   addOverride: (override: TransferOverride) => Promise<void>;
@@ -719,7 +726,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  changePassword: async (currentPassword, newPassword) => {
+  changePassword: async (currentPassword, newPassword, botCheck) => {
     if (!currentPassword) {
       return { ok: false, error: "Informe sua senha atual." };
     }
@@ -741,12 +748,45 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         mode: "change",
         currentPassword,
         newPassword,
+        botCheck,
       });
       if (!result.ok) {
         set({ loading: false });
         return { ok: false, error: result.error };
       }
       set({ loading: false, toast: result.message });
+      return { ok: true };
+    } catch {
+      set({ loading: false });
+      return { ok: false, error: GENERIC_APP_ERROR };
+    }
+  },
+
+  deleteAccount: async (botCheck) => {
+    set({ loading: true, error: null });
+    try {
+      const result = await deleteMyAccountApi(botCheck);
+      if (!result.ok) {
+        set({ loading: false });
+        return { ok: false, error: result.error };
+      }
+      cancelBackgroundSave();
+      clearTabAuthenticated();
+      const [saves, transferOverrides] = await Promise.all([
+        listActiveSaveSummaries(null),
+        localOverrideRepo.listOverrides(),
+      ]);
+      set({
+        loading: false,
+        authUser: null,
+        guestAccessGranted: false,
+        activeSave: null,
+        gameView: null,
+        liveMatch: null,
+        saves,
+        transferOverrides,
+        toast: "Sua conta e todos os dados na nuvem foram excluídos permanentemente.",
+      });
       return { ok: true };
     } catch {
       set({ loading: false });
@@ -1172,6 +1212,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     livePenalties,
     overrideMarkingStyle,
     overrideAttackFocus,
+    overrideCustomSlots,
   ) => {
     const { liveMatch, unlockedAchievements, authUser } = get();
     if (!liveMatch) return;
@@ -1185,6 +1226,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         livePenalties,
         overrideMarkingStyle,
         overrideAttackFocus,
+        overrideCustomSlots,
       );
       cancelBackgroundSave();
       void saveActiveSave(authUser, res.save).catch(() => {});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Banknote, CheckCircle2, MapPin, Play, Users } from "lucide-react";
 import type {
   FormationSlotTemplateDto,
@@ -8,7 +8,7 @@ import type {
   SquadPitchSlotDto,
   SquadRolesDto,
 } from "@/application/dtos/game-view.dto";
-import type { Club } from "@/domain/entities/club";
+import type { Club, CustomPitchSlot } from "@/domain/entities/club";
 import type { MatchEvent } from "@/domain/entities/fixture";
 import type { Player } from "@/domain/entities/player";
 import type {
@@ -27,6 +27,7 @@ import {
 } from "@/presentation/components/game/player-jersey-token";
 import { SquadPitchBoard } from "@/presentation/components/game/squad-pitch-board";
 import { formatMoney } from "@/presentation/lib/format";
+import { deriveCustomFormationLabelFromSlots } from "@/presentation/lib/tactical-zones";
 
 export interface LiveSubRecord {
   readonly playerId: string;
@@ -71,12 +72,15 @@ interface MatchTacticsPanelProps {
   readonly formationLayouts?: Readonly<
     Record<TacticalFormation, readonly FormationSlotTemplateDto[]>
   >;
+  readonly customSlots?: readonly CustomPitchSlot[];
+  readonly formationLabel?: string;
   readonly events: readonly MatchEvent[];
   readonly minute: number;
   readonly subsUsed: readonly LiveSubRecord[];
   readonly maxSubs?: number;
   readonly isHalftime: boolean;
   readonly onSwapPitchSlots: (slotA: number, slotB: number) => void;
+  readonly onMoveSlotToZone?: (slotIndex: number, zoneId: string) => void;
   readonly onSubstitute: (outPlayer: Player, inPlayer: Player, slotIndex: number) => void;
   readonly onResume: () => void;
 }
@@ -214,6 +218,7 @@ function buildLineupDto(
   players: readonly Player[],
   shirtNumbers: Readonly<Record<string, number>>,
   roles: SquadRolesDto,
+  options?: { readonly isCustomFormation?: boolean; readonly formationLabel?: string },
 ): SquadLineupViewDto {
   const slots: SquadPitchSlotDto[] = templateSlots.map((tpl, idx) => {
     const player = players[idx] ?? null;
@@ -244,6 +249,8 @@ function buildLineupDto(
 
   return {
     formation,
+    formationLabel: options?.formationLabel,
+    isCustomFormation: options?.isCustomFormation,
     slots,
     orderedStarterIds: players.map((p) => p.id),
     shirtNumbersByPlayerId: shirtNumbers,
@@ -290,21 +297,46 @@ export function MatchTacticsPanel({
   roles,
   opponentRoles,
   formationLayouts,
+  customSlots,
+  formationLabel,
   events,
   minute,
   subsUsed,
   maxSubs = 5,
   isHalftime,
   onSwapPitchSlots,
+  onMoveSlotToZone,
   onSubstitute,
   onResume,
 }: MatchTacticsPanelProps) {
   const [selectedSlotIndex, setSelectedSlotIndex] = useState<number | null>(null);
   const [selectedReserveId, setSelectedReserveId] = useState<string | null>(null);
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
 
   const subsRemaining = Math.max(0, maxSubs - subsUsed.length);
-  const userTemplate = formationLayouts?.[formation] ?? FALLBACK_SLOTS;
+  const isCustomFormation = Boolean(customSlots && customSlots.length === 11);
+  const userTemplate = useMemo<readonly FormationSlotTemplateDto[]>(() => {
+    if (customSlots && customSlots.length === 11) {
+      return [...customSlots]
+        .sort((a, b) => a.index - b.index)
+        .map((cs) => ({
+          index: cs.index,
+          roleLabel: cs.roleLabel,
+          preferredPositions: [cs.roleLabel],
+          sector: cs.sector,
+          xPercent: cs.xPercent,
+          yPercent: cs.yPercent,
+          defaultNumber: cs.defaultNumber || cs.index + 1,
+        }));
+    }
+    return formationLayouts?.[formation] ?? FALLBACK_SLOTS;
+  }, [customSlots, formationLayouts, formation]);
   const oppTemplate = formationLayouts?.[opponentClub.tactics.formation] ?? FALLBACK_SLOTS;
+  const resolvedFormationLabel =
+    formationLabel ??
+    (customSlots && customSlots.length === 11
+      ? `${deriveCustomFormationLabelFromSlots(customSlots)} (Personalizada)`
+      : formation);
 
   const userPlayersMap = useMemo(() => {
     const map = new Map<string, Player>();
@@ -329,8 +361,27 @@ export function MatchTacticsPanel({
   );
 
   const userLineup = useMemo(
-    () => buildLineupDto(formation, userTemplate, onPitchPlayers, shirtNumbersByPlayerId, roles),
-    [formation, userTemplate, onPitchPlayers, shirtNumbersByPlayerId, roles],
+    () =>
+      buildLineupDto(
+        formation,
+        userTemplate,
+        onPitchPlayers,
+        shirtNumbersByPlayerId,
+        roles,
+        {
+          isCustomFormation,
+          formationLabel: resolvedFormationLabel,
+        },
+      ),
+    [
+      formation,
+      userTemplate,
+      onPitchPlayers,
+      shirtNumbersByPlayerId,
+      roles,
+      isCustomFormation,
+      resolvedFormationLabel,
+    ],
   );
 
   const oppLineup = useMemo(
@@ -353,16 +404,29 @@ export function MatchTacticsPanel({
 
   const effectiveUserClub: Club = {
     ...userClub,
-    tactics: { ...userClub.tactics, formation, mentality, markingStyle, attackFocus },
+    tactics: {
+      ...userClub.tactics,
+      formation,
+      mentality,
+      markingStyle,
+      attackFocus,
+      customSlots: isCustomFormation ? customSlots : undefined,
+    },
   };
 
-  const visibleFeed = useMemo(
+  const chronologicalFeed = useMemo(
     () =>
       events
         .filter((ev) => ev.minute <= minute && ev.type !== "weather_note")
-        .sort((a, b) => b.minute - a.minute),
+        .sort((a, b) => a.minute - b.minute),
     [events, minute],
   );
+
+  useEffect(() => {
+    const el = feedScrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [chronologicalFeed.length]);
 
   const homeCards = events.filter(
     (e) =>
@@ -444,10 +508,10 @@ export function MatchTacticsPanel({
         </h2>
         <span className="text-[11px] text-slate-300">
           {selectedOutPlayer
-            ? `Sai: ${selectedOutPlayer.name} — clique no reserva à esquerda!`
+            ? `Sai: ${selectedOutPlayer.name} — clique no reserva à esquerda ou em uma zona livre do campo!`
             : selectedReserveId
               ? "Clique em uma camisa no seu campo para substituir."
-              : "Arraste ou clique em um reserva e depois no titular · Clique em 2 titulares para trocar posição."}
+              : "Clique ou arraste um titular para qualquer zona livre · Clique em 2 titulares para trocar · Reserva + Titular substitui."}
         </span>
       </div>
 
@@ -546,6 +610,14 @@ export function MatchTacticsPanel({
           onSlotClick={handleSlotClick}
           onSlotDoubleClick={() => undefined}
           onDropIntoSlot={handleDropIntoSlot}
+          onMoveSlotToZone={
+            onMoveSlotToZone
+              ? (slotIdx, zoneId) => {
+                  onMoveSlotToZone(slotIdx, zoneId);
+                  clearSelection();
+                }
+              : undefined
+          }
           onClearSelection={clearSelection}
         />
 
@@ -595,13 +667,18 @@ export function MatchTacticsPanel({
             </div>
           </div>
 
-          {/* Live Event Feed */}
-          <div className="min-h-[150px] flex-1 overflow-y-auto pr-1 text-[10px]">
-            {visibleFeed.length === 0 ? (
-              <p className="py-4 text-center text-slate-400">Sem lances importantes ainda.</p>
+          {/* Live Event Feed (Fixed Height, Chronological — oldest top, newest bottom) */}
+          <div
+            ref={feedScrollRef}
+            className="h-[190px] shrink-0 overflow-y-auto pr-1 text-[10px]"
+          >
+            {chronologicalFeed.length === 0 ? (
+              <div className="flex h-full items-center justify-center">
+                <p className="text-center text-slate-400">Sem lances importantes ainda.</p>
+              </div>
             ) : (
               <ul className="space-y-1.5">
-                {visibleFeed.slice(0, 12).map((ev, idx) => (
+                {chronologicalFeed.map((ev, idx) => (
                   <li
                     key={`${ev.minute}-${ev.type}-${idx}`}
                     className={`rounded px-2 py-1 leading-snug ${
@@ -704,6 +781,11 @@ export function MatchTacticsPanel({
             <p className="text-center text-[10px] font-black uppercase tracking-wider text-slate-300">
               Sua formação
             </p>
+            {isCustomFormation && (
+              <div className="rounded border border-emerald-400/50 bg-emerald-500/20 px-1.5 py-1 text-center font-mono text-[10px] font-black text-emerald-200">
+                {resolvedFormationLabel}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-1">
               {FORMATIONS.map((f) => (
                 <button
@@ -711,7 +793,7 @@ export function MatchTacticsPanel({
                   type="button"
                   onClick={() => onFormationChange(f)}
                   className={`rounded border py-1 font-mono text-[10px] font-black transition ${
-                    formation === f
+                    !isCustomFormation && formation === f
                       ? "border-sky-400 bg-sky-400 text-slate-950"
                       : "border-white/15 bg-slate-900 text-slate-200 hover:border-sky-400/60"
                   }`}

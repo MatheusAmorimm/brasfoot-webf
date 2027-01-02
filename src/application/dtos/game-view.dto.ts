@@ -2,9 +2,15 @@ import type { DispatchScoutInput } from "@/application/use-cases/dispatch-scout.
 import type { EditPlayerInput } from "@/application/use-cases/edit-player.use-case";
 import type { RealisticRenewalInput } from "@/application/use-cases/manage-contract.use-case";
 import type { NegotiateTransferInput } from "@/application/use-cases/negotiate-transfer.use-case";
+import type { StartStadiumRenovationInput } from "@/application/use-cases/manage-stadium-renovation.use-case";
 import type { ScheduleStadiumEventInput } from "@/application/use-cases/schedule-stadium-event.use-case";
 import type { Achievement } from "@/domain/entities/award";
-import type { Club, TicketPriceTier, TrainingFocus } from "@/domain/entities/club";
+import type {
+  Club,
+  StadiumProfile,
+  TicketPriceTier,
+  TrainingFocus,
+} from "@/domain/entities/club";
 import type { StandingRow } from "@/domain/entities/competition";
 import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { ManagerEmail } from "@/domain/entities/inbox";
@@ -19,6 +25,7 @@ import type {
   SponsorOffer,
   StadiumEventPreset,
 } from "@/domain/services/realistic-offers-service";
+import type { TemporaryVenueOffer } from "@/domain/services/stadium-renovation-service";
 import type {
   PitchSector,
   PositionFit,
@@ -129,6 +136,12 @@ export interface GameFinancesViewDto {
   readonly pitchRepairCost: number;
   readonly freeEventDates: readonly string[];
   readonly maxStadiumCapacity: number;
+  readonly stadiumProfile: StadiumProfile;
+  readonly temporaryVenueOffers: readonly TemporaryVenueOffer[];
+  readonly activeProjectProgress: {
+    readonly percent: number;
+    readonly daysRemaining: number;
+  } | null;
 }
 
 export interface GameDerivedViewDto {
@@ -299,6 +312,14 @@ export type GameCommand =
     }
   | { readonly type: "repair_pitch" }
   | { readonly type: "expand_stadium" }
+  | {
+      readonly type: "start_stadium_renovation";
+      readonly input: StartStadiumRenovationInput;
+    }
+  | {
+      readonly type: "negotiate_temporary_stadium";
+      readonly venueId: string;
+    }
   | {
       readonly type: "dispatch_scout";
       readonly input: Omit<DispatchScoutInput, "clubId">;

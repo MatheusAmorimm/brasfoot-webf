@@ -15,6 +15,7 @@ import {
 } from "@/domain/services/lineup-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import { createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
+import { getEffectiveStadiumProfile } from "@/domain/services/stadium-renovation-service";
 
 export type PrepareLiveMatchResult =
   | { readonly kind: "ready"; readonly session: LiveMatchSessionDto }
@@ -195,11 +196,23 @@ export function prepareLiveMatch(
     roles: resolved.roles,
   });
 
+  const homeProfile = getEffectiveStadiumProfile(homeClub);
+  const displayHomeClub = homeProfile.activeProject?.requiresRelocation
+    ? {
+        ...homeClub,
+        stadiumName: homeProfile.temporaryLease
+          ? `${homeProfile.temporaryLease.venueName} (Alugado)`
+          : "Estádio Municipal (Temporário)",
+        stadiumNamingRights: null,
+        stadiumCapacity: homeProfile.temporaryLease?.capacity ?? 5_000,
+      }
+    : homeClub;
+
   return {
     kind: "ready",
     session: {
       fixture: nextFixture,
-      homeClub,
+      homeClub: displayHomeClub,
       awayClub,
       targetDate: nextFixture.matchDate,
       finalHomeGoals: playedFixture?.homeGoals ?? fallbackSim?.updatedFixture.homeGoals ?? 0,

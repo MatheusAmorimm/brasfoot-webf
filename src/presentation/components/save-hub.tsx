@@ -16,6 +16,7 @@ import {
   LogOut,
   Play,
   Plus,
+  Shield,
   ShieldCheck,
   Trash2,
   Trophy,
@@ -29,6 +30,7 @@ import {
   isEncryptedBackupJson,
   serializeEncryptedSaveBackup,
 } from "@/infrastructure/security/encrypted-backup";
+import { AccountPrivacyModal } from "@/presentation/components/account-privacy-modal";
 import { AppToast } from "@/presentation/components/app-toast";
 import { AuthGate } from "@/presentation/components/auth-gate";
 import { ChangePasswordModal } from "@/presentation/components/change-password-modal";
@@ -62,6 +64,7 @@ export function SaveHub() {
 
   const [wizardOpen, setWizardOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [section, setSection] = useState<"careers" | "achievements">("careers");
   const [cryptoModal, setCryptoModal] = useState<
     | { kind: "export"; save: GameSave }
@@ -242,6 +245,14 @@ export function SaveHub() {
                       <KeyRound className="h-3 w-3" />
                       Senha
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrivacyModalOpen(true)}
+                      className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1 text-[10px] font-semibold hover:border-[var(--accent-secondary)]"
+                    >
+                      <Shield className="h-3 w-3" />
+                      Privacidade
+                    </button>
                   </>
                 )}
                 <button
@@ -268,15 +279,26 @@ export function SaveHub() {
             <div className="flex items-center gap-2">
               <ThemeSwitcher />
               {authUser && (
-                <button
-                  type="button"
-                  onClick={() => setPasswordModalOpen(true)}
-                  title="Alterar senha"
-                  aria-label="Alterar senha"
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 hover:border-[var(--accent-primary)]"
-                >
-                  <KeyRound className="h-4 w-4 text-[var(--accent-primary)]" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPasswordModalOpen(true)}
+                    title="Alterar senha"
+                    aria-label="Alterar senha"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 hover:border-[var(--accent-primary)]"
+                  >
+                    <KeyRound className="h-4 w-4 text-[var(--accent-primary)]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrivacyModalOpen(true)}
+                    title="Privacidade e LGPD"
+                    aria-label="Privacidade e LGPD"
+                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-2 hover:border-[var(--accent-secondary)]"
+                  >
+                    <Shield className="h-4 w-4 text-[var(--accent-secondary)]" />
+                  </button>
+                </>
               )}
               {isAdmin && (
                 <>
@@ -563,6 +585,10 @@ export function SaveHub() {
         <ChangePasswordModal
           open={passwordModalOpen}
           onClose={() => setPasswordModalOpen(false)}
+        />
+        <AccountPrivacyModal
+          open={privacyModalOpen}
+          onClose={() => setPrivacyModalOpen(false)}
         />
       </div>
     </AuthGate>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isBlockedName } from "@/domain/services/content-moderation";
 
 const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g;
 const HTML_TAG_RE = /<[^>]*>/g;
@@ -74,7 +75,8 @@ export const safeEntityNameSchema = z
   .max(80, "Nome muito longo.")
   .transform((v) => sanitizeTextInput(v, 80))
   .refine((v) => v.length >= 1, "Nome obrigatório.")
-  .refine((v) => !hasSqlInjectionPattern(v), "Nome contém caracteres não permitidos.");
+  .refine((v) => !hasSqlInjectionPattern(v), "Nome contém caracteres não permitidos.")
+  .refine((v) => !isBlockedName(v), "Nome contém termo não permitido.");
 
 export const honeypotPayloadSchema = z.object({
   trap: z.string().max(200).default(""),

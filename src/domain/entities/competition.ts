@@ -1,3 +1,4 @@
+import type { StateSeasonState } from "@/domain/entities/state-championship-rules";
 import type {
   CalendarType,
   ClimateZone,
@@ -46,6 +47,8 @@ export interface StandingRow {
   readonly goalsAgainst: number;
   readonly points: number;
   readonly pointDeduction: number;
+  readonly yellowCards?: number;
+  readonly redCards?: number;
 }
 
 export interface Season {
@@ -58,5 +61,6 @@ export interface Season {
   readonly status: "upcoming" | "active" | "completed";
   readonly championClubId: string | null;
   readonly standings: readonly StandingRow[];
+  readonly stateTournament?: StateSeasonState;
 }
 

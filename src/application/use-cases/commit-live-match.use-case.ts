@@ -6,6 +6,7 @@ import type {
 import { advanceRegionSeason } from "@/application/use-cases/advance-season.use-case";
 import { buildGameView } from "@/application/use-cases/build-game-view.use-case";
 import type { Achievement } from "@/domain/entities/award";
+import type { CustomPitchSlot } from "@/domain/entities/club";
 import type { StandingRow } from "@/domain/entities/competition";
 import type { MatchEvent } from "@/domain/entities/fixture";
 import type { GameSave } from "@/domain/entities/save";
@@ -18,6 +19,7 @@ import {
   isKnockoutStage,
   resolvePenaltyShootout,
 } from "@/domain/services/knockout-engine";
+import { reconcilePostMatchPressInterview } from "@/domain/services/press-interview-service";
 import { addDays, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
 import type {
   AttackFocus,
@@ -90,17 +92,30 @@ export function commitLiveMatch(
   livePenalties?: readonly LivePenaltyDecisionDto[],
   overrideMarkingStyle?: MarkingStyle,
   overrideAttackFocus?: AttackFocus,
+  overrideCustomSlots?: readonly CustomPitchSlot[] | null,
 ): CommitLiveMatchResult {
   let nextSave = liveMatch.simulatedRoundSave;
 
   if (
-    (overrideMentality || overrideFormation || overrideMarkingStyle || overrideAttackFocus) &&
+    (overrideMentality ||
+      overrideFormation ||
+      overrideMarkingStyle ||
+      overrideAttackFocus ||
+      overrideCustomSlots !== undefined) &&
     nextSave.userClubId
   ) {
     const clubs = nextSave.world.clubs.map((c) => {
       if (c.id !== nextSave.userClubId) return c;
       const formationChanged =
         overrideFormation !== undefined && overrideFormation !== c.tactics.formation;
+      const nextCustomSlots =
+        overrideCustomSlots === null
+          ? undefined
+          : Array.isArray(overrideCustomSlots) && overrideCustomSlots.length === 11
+            ? overrideCustomSlots
+            : formationChanged
+              ? undefined
+              : c.tactics.customSlots;
       return {
         ...c,
         tactics: {
@@ -109,7 +124,7 @@ export function commitLiveMatch(
           formation: overrideFormation ?? c.tactics.formation,
           markingStyle: overrideMarkingStyle ?? c.tactics.markingStyle,
           attackFocus: overrideAttackFocus ?? c.tactics.attackFocus,
-          customSlots: formationChanged ? undefined : c.tactics.customSlots,
+          customSlots: nextCustomSlots,
         },
       };
     });
@@ -190,6 +205,8 @@ export function commitLiveMatch(
       const oppClubId = isUserHome ? targetFixture.awayClubId : targetFixture.homeClubId;
       const oldHomeGoals = targetFixture.homeGoals ?? liveMatch.finalHomeGoals;
       const oldAwayGoals = targetFixture.awayGoals ?? liveMatch.finalAwayGoals;
+      const oldPenaltyHomeGoals = targetFixture.penaltyHomeGoals ?? null;
+      const oldPenaltyAwayGoals = targetFixture.penaltyAwayGoals ?? null;
 
       let homeGoalDelta = 0;
       let awayGoalDelta = 0;
@@ -375,6 +392,21 @@ export function commitLiveMatch(
         ...nextSave,
         world: { ...nextSave.world, fixtures, matchLogs, players, seasons },
       };
+
+      if (scoreChanged) {
+        const updatedFixture = fixtures.find((f) => f.id === targetFixture.id);
+        if (updatedFixture) {
+          nextSave = reconcilePostMatchPressInterview(
+            nextSave,
+            updatedFixture,
+            oldHomeGoals,
+            oldAwayGoals,
+            createSeededRng((nextSave.rngState ^ 0x2c1b3c6d) >>> 0),
+            oldPenaltyHomeGoals,
+            oldPenaltyAwayGoals,
+          );
+        }
+      }
     }
   }
 

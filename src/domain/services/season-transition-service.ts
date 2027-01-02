@@ -25,6 +25,8 @@ import {
 } from "@/domain/services/overall-calculator";
 import { paySponsorshipPerformanceBonuses } from "@/domain/services/economy-service";
 import { clamp, isValidUuid, type SeededRng } from "@/domain/services/seeded-rng";
+import { initializeStateChampionshipSeason } from "@/domain/services/state-championship-engine";
+import { getStateChampionshipRegulation } from "@/domain/services/state-championship-regulations";
 import { evolveYouthSquadSeasonEnd } from "@/domain/services/youth-academy-service";
 import type { Position } from "@/domain/types/enums";
 
@@ -77,7 +79,9 @@ export function runSeasonSanityCheck(
         `Estadual "${st.name}" deveria ter ${st.clubCount} clubes, mas possui ${clubsInStateTier.length}.`,
       );
     }
-    if (clubsInStateTier.length % 2 !== 0) {
+    const reg2026 = (st.tier ?? 1) === 1 ? getStateChampionshipRegulation(st.stateCode) : null;
+    const allowsOdd = reg2026 !== null && reg2026.clubCount === st.clubCount;
+    if (clubsInStateTier.length % 2 !== 0 && !allowsOdd) {
       errors.push(`Estadual "${st.name}" possui número ímpar de clubes (${clubsInStateTier.length}).`);
     }
     const key = st.stateCode ?? st.id;
@@ -259,7 +263,12 @@ export function transitionRegionSeason(
       if (swapCount <= 0) continue;
       const upperSorted = sortStandings(upperSeason.standings);
       const lowerSorted = sortStandings(lowerSeason.standings);
-      for (const row of upperSorted.slice(-swapCount)) stateLeagueChanges.set(row.clubId, lower.id);
+      const regRelegated = upperSeason.stateTournament?.relegatedClubIds ?? [];
+      const relegatedSlice =
+        regRelegated.length >= swapCount
+          ? regRelegated.slice(0, swapCount)
+          : upperSorted.slice(-swapCount).map((r) => r.clubId);
+      for (const clubId of relegatedSlice) stateLeagueChanges.set(clubId, lower.id);
       for (const row of lowerSorted.slice(0, swapCount)) stateLeagueChanges.set(row.clubId, upper.id);
     }
   }
@@ -311,6 +320,9 @@ export function transitionRegionSeason(
           const topN = Math.max(4, lg.qualifyCount ?? 8);
           for (const row of sortStandings(s.standings).slice(0, topN)) {
             set.add(row.clubId);
+          }
+          for (const berthClubId of s.stateTournament?.berths?.serieD ?? []) {
+            set.add(berthClubId);
           }
           qualifiedByState.set(stateKey, set);
         }
@@ -531,7 +543,11 @@ export function transitionRegionSeason(
       baseYear: nextYear,
     });
 
-    updatedSeasons.push({
+    const reg2026 =
+      isStructuredState && league.tier === 1
+        ? getStateChampionshipRegulation(league.stateCode)
+        : null;
+    const baseNextSeason: Season = {
       id: seasonId,
       leagueId: league.id,
       seasonNumber: nextNumber,
@@ -541,7 +557,26 @@ export function transitionRegionSeason(
       status: "active",
       championClubId: null,
       standings: createInitialStandings(participantIds),
-    });
+    };
+
+    if (reg2026 && participantIds.length === reg2026.clubCount) {
+      const repMap = new Map<string, number>();
+      for (const id of participantIds) {
+        repMap.set(id, clubMap.get(id)?.reputation ?? 50);
+      }
+      const initState = initializeStateChampionshipSeason(
+        league,
+        baseNextSeason,
+        participantIds,
+        repMap,
+        rng,
+      );
+      updatedSeasons.push(initState.season);
+      nextFixtures.push(...initState.fixtures);
+      continue;
+    }
+
+    updatedSeasons.push(baseNextSeason);
 
     const newFixtures =
       league.competitionType === "league" || isStructuredState
