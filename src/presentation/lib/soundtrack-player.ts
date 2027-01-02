@@ -12,6 +12,8 @@ export interface SoundtrackSnapshot {
   readonly muted: boolean;
   readonly shuffle: boolean;
   readonly volume: number;
+  readonly currentTime: number;
+  readonly duration: number;
   readonly ducked: boolean;
   readonly loaded: boolean;
 }
@@ -35,6 +37,9 @@ class SoundtrackController {
   private muted = false;
   private shuffle = true;
   private volume = 0.35;
+  private currentTime = 0;
+  private duration = 0;
+  private lastTimeEmitAt = 0;
   private ducked = false;
   private loaded = false;
   private consecutiveErrors = 0;
@@ -69,6 +74,40 @@ class SoundtrackController {
       this.audio = new Audio();
       this.audio.preload = "auto";
       this.audio.addEventListener("ended", () => this.next(true));
+      this.audio.addEventListener("loadedmetadata", () => {
+        if (!this.audio) return;
+        if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+          this.duration = this.audio.duration;
+        }
+        this.emit();
+      });
+      this.audio.addEventListener("durationchange", () => {
+        if (!this.audio) return;
+        if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+          this.duration = this.audio.duration;
+          this.emit();
+        }
+      });
+      this.audio.addEventListener("timeupdate", () => {
+        if (!this.audio) return;
+        if (Number.isFinite(this.audio.duration) && this.audio.duration > 0) {
+          this.duration = this.audio.duration;
+        }
+        const nextTime = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+        const delta = Math.abs(nextTime - this.currentTime);
+        this.currentTime = nextTime;
+        const now = Date.now();
+        if (now - this.lastTimeEmitAt >= 250 || delta >= 1 || nextTime >= this.duration) {
+          this.lastTimeEmitAt = now;
+          this.emit();
+        }
+      });
+      this.audio.addEventListener("pause", () => {
+        if (!this.audio) return;
+        this.playing = false;
+        this.currentTime = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
+        this.emit();
+      });
       this.audio.addEventListener("playing", () => {
         this.clearStallTimer();
         this.consecutiveErrors = 0;
@@ -124,6 +163,8 @@ class SoundtrackController {
       muted: this.muted,
       shuffle: this.shuffle,
       volume: this.volume,
+      currentTime: this.currentTime,
+      duration: this.duration,
       ducked: this.ducked,
       loaded: this.loaded,
     };
@@ -211,9 +252,13 @@ class SoundtrackController {
 
     const isSilentPlaceholder = audio.src.startsWith("data:audio/wav");
     if (audio.dataset.trackId !== track.id || isSilentPlaceholder) {
+      this.currentTime = 0;
+      this.duration = 0;
+      this.lastTimeEmitAt = 0;
       audio.src = track.url;
       audio.dataset.trackId = track.id;
       audio.load();
+      this.emit();
     }
 
     this.syncVolume();
@@ -272,7 +317,26 @@ class SoundtrackController {
     }
     this.playing = false;
     this.userPaused = false;
+    this.currentTime = 0;
+    this.duration = 0;
     this.emit();
+  }
+
+  public seek(seconds: number): void {
+    const audio = this.ensureAudio();
+    if (!audio) return;
+    const maxDur =
+      Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : this.duration;
+    if (maxDur <= 0 || !Number.isFinite(seconds)) return;
+    const target = Math.max(0, Math.min(maxDur, seconds));
+    try {
+      audio.currentTime = target;
+      this.currentTime = target;
+      this.lastTimeEmitAt = Date.now();
+      this.emit();
+    } catch {
+      // Ignore seek errors on non-seekable streams
+    }
   }
 
   public togglePlay(): void {

@@ -22,6 +22,12 @@ import {
 } from "@/domain/services/economy-service";
 import { advanceCupBrackets, isKnockoutStage } from "@/domain/services/knockout-engine";
 import { simulateDueInternationalFixtures } from "@/domain/services/national-team-service";
+import {
+  MAX_INTERVIEW_HISTORY,
+  computeMatchFanConfidenceDelta,
+  generatePostMatchPressInterview,
+  getFanConfidence,
+} from "@/domain/services/press-interview-service";
 import { processDueScoutMissions } from "@/domain/services/scouting-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import {
@@ -447,10 +453,28 @@ export function simulateMatchday(
   clubs = [...bracketRes.clubs];
   news.push(...bracketRes.news);
 
+  const userPlayedFixture = gameSave.userClubId
+    ? ([...updatedFixturesById.values()].find(
+        (f) =>
+          f.status === "played" &&
+          (f.homeClubId === gameSave.userClubId || f.awayClubId === gameSave.userClubId),
+      ) ?? null)
+    : null;
+  const fanConfidence =
+    gameSave.userClubId && userPlayedFixture
+      ? clamp(
+          getFanConfidence(gameSave) +
+            computeMatchFanConfidenceDelta(gameSave.userClubId, userPlayedFixture),
+          0,
+          100,
+        )
+      : getFanConfidence(gameSave);
+
   const nextSaveBase: GameSave = {
     ...gameSave,
     currentDate: upToDate,
     boardConfidence,
+    fanConfidence,
     rngState: rng.state,
     world: {
       ...world,
@@ -469,8 +493,18 @@ export function simulateMatchday(
       scoutedPlayerIds,
       internationalTournaments,
       inbox: world.inbox,
+      pressInterviews: world.pressInterviews,
     },
   };
+
+  let nextPressInterviews = [...(world.pressInterviews ?? [])];
+  if (userPlayedFixture) {
+    const pressRng = createSeededRng((rng.state ^ 0x2c1b3c6d) >>> 0);
+    const interview = generatePostMatchPressInterview(nextSaveBase, userPlayedFixture, pressRng);
+    if (interview) {
+      nextPressInterviews = [...nextPressInterviews, interview].slice(-MAX_INTERVIEW_HISTORY);
+    }
+  }
 
   let nextInbox = generatePeriodicInboxOffers(
     nextSaveBase,
@@ -510,6 +544,7 @@ export function simulateMatchday(
       world: {
         ...nextSaveBase.world,
         inbox: nextInbox,
+        pressInterviews: nextPressInterviews,
       },
     },
     simulatedMatches: dueFixtures.length,

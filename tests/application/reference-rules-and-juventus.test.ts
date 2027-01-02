@@ -35,6 +35,8 @@ describe("Season 2027 Official Rules & Juventus-SP in Paulistão A1", () => {
     expect(juvInSave).toBeDefined();
     expect(juvInSave?.leagueId).toBeNull();
     expect(juvInSave?.coachName).toBe("Thiago Carvalho");
+    expect(juvInSave?.stadiumName).toBe("Estádio Conde Rodolfo Crespi (Arena Javari)");
+    expect(juvInSave?.stadiumCapacity).toBe(3800);
 
     const stateLeague = save.world.leagues.find((l) => l.id === juvInSave?.stateLeagueId);
     expect(stateLeague?.name).toBe("Paulistão A1");
@@ -75,6 +77,8 @@ describe("Season 2027 Official Rules & Juventus-SP in Paulistão A1", () => {
       save.world.clubs.filter((c) => c.leagueId === serieA.id).map((c) => c.assetKey),
     );
     expect(serieAClubNames.has("novorinzontino_sp")).toBe(true);
+    const novorizontino = save.world.clubs.find((c) => c.assetKey === "novorinzontino_sp");
+    expect(novorizontino?.name).toBe("Fúria Novorizontino");
     expect(serieAClubNames.has("juventude")).toBe(true);
     expect(serieAClubNames.has("vilago")).toBe(true);
     expect(serieAClubNames.has("fortaleza")).toBe(true);

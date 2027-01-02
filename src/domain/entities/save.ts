@@ -11,6 +11,7 @@ import type { Fixture, MatchLog } from "@/domain/entities/fixture";
 import type { ManagerEmail } from "@/domain/entities/inbox";
 import type { InternationalTournament } from "@/domain/entities/international";
 import type { Player, PlayerAttributes, PlayerHistorySnapshot } from "@/domain/entities/player";
+import type { PressInterview } from "@/domain/entities/press-interview";
 import type { ScoutMission } from "@/domain/entities/scouting";
 import type { GameMode, PlayStyle, Position, PreferredFoot } from "@/domain/types/enums";
 
@@ -61,6 +62,7 @@ export interface SaveWorldState {
   readonly scoutedPlayerIds?: readonly string[];
   readonly internationalTournaments?: readonly InternationalTournament[];
   readonly inbox?: readonly ManagerEmail[];
+  readonly pressInterviews?: readonly PressInterview[];
 }
 
 export interface GameSave {
@@ -71,6 +73,7 @@ export interface GameSave {
   readonly currentDate: string; // YYYY-MM-DD
   readonly userClubId: string | null;
   readonly boardConfidence: number;
+  readonly fanConfidence?: number;
   readonly activeCountryCodes: readonly string[];
   readonly rngState: number;
   readonly snapshotVersion: number;

@@ -2,6 +2,7 @@ import type {
   GameCommand,
   GameCommandResponseDto,
 } from "@/application/dtos/game-view.dto";
+import { answerPressInterview } from "@/application/use-cases/answer-press-interview.use-case";
 import { buildGameView } from "@/application/use-cases/build-game-view.use-case";
 import {
   dispatchScoutMission,
@@ -642,6 +643,14 @@ export function executeGameCommand(
         unlockedAchievementsMap,
         msg,
       );
+    }
+
+    case "answer_press_interview": {
+      const res = answerPressInterview(save, command.interviewId, command.optionId);
+      if (!res.ok) {
+        return failResult(save, unlockedAchievementsMap, res.error);
+      }
+      return finalizeResult(res.save, unlockedAchievementsMap, res.toast);
     }
 
     case "move_slot_zone":

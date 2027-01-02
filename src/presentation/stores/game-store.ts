@@ -379,6 +379,7 @@ interface GameStoreState {
   clearMessages: () => void;
   showToast: (msg: string) => void;
   flushPendingSave: () => Promise<void>;
+  exitCareer: () => Promise<void>;
 
   signIn: (
     email: string,
@@ -428,6 +429,7 @@ interface GameStoreState {
     readonly counterOffer?: GameCommandResponseDto["counterOffer"];
   }>;
   prepareNextMatch: () => Promise<void>;
+  answerPressInterview: (interviewId: string, optionId: string) => Promise<void>;
   closeLiveMatchWithoutCommit: () => void;
   commitLiveMatchday: (
     overrideMentality?: TacticalMentality,
@@ -481,6 +483,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   flushPendingSave: async () => {
     await tacticsQueue.catch(() => {});
     await flushBackgroundSave();
+  },
+
+  exitCareer: async () => {
+    await get().flushPendingSave();
+    set({
+      activeSave: null,
+      gameView: null,
+      liveMatch: null,
+      activeTab: "overview",
+    });
   },
 
   initApp: async () => {
@@ -1113,6 +1125,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       starterIds,
       markingStyle,
       attackFocus,
+    });
+  },
+
+  answerPressInterview: async (interviewId, optionId) => {
+    await get().dispatchCommand({
+      type: "answer_press_interview",
+      interviewId,
+      optionId,
     });
   },
 

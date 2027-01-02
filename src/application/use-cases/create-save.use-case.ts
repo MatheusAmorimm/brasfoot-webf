@@ -20,6 +20,10 @@ import {
 import { selectBestStarters } from "@/domain/services/chemistry-calculator";
 import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
 import { createInitialInboxEmails } from "@/domain/services/inbox-service";
+import {
+  DEFAULT_FAN_CONFIDENCE,
+  createInitialPresentationInterview,
+} from "@/domain/services/press-interview-service";
 import { runSeasonSanityCheck } from "@/domain/services/season-transition-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
 import { seedInitialYouthSquad } from "@/domain/services/youth-academy-service";
@@ -685,17 +689,22 @@ export function createSaveFromCatalog(
     currentDate: startDate,
     userClubId: userCatalogClub.id,
     boardConfidence: 72,
+    fanConfidence: DEFAULT_FAN_CONFIDENCE,
     activeCountryCodes: regions.map((r) => r.countryCode),
     rngState: rng.state,
     snapshotVersion: 1,
     world,
   };
 
+  const initialInterview = createInitialPresentationInterview(initialSave, rng);
+
   return {
     ...initialSave,
+    rngState: rng.state,
     world: {
       ...initialSave.world,
       inbox: createInitialInboxEmails(initialSave),
+      pressInterviews: initialInterview ? [initialInterview] : [],
     },
   };
 }

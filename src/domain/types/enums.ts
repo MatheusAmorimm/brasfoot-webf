@@ -107,6 +107,7 @@ export type AwardType =
 
 export type NewsCategory =
   | "match_result"
+  | "press_interview"
   | "award"
   | "transfer"
   | "crisis"

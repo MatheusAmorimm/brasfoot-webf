@@ -191,6 +191,15 @@ export function applySeason2027Overlay(catalog: ImportedCatalog): ImportedCatalo
   const clubs: RawClub[] = (catalog.clubs ?? []).map((c) => {
     if (c.countryCode !== "BRA") return c;
     const key = (c.assetKey ?? c.slug).toLowerCase();
+    if (key === "novorinzontino_sp") {
+      return {
+        ...c,
+        name: "Fúria Novorizontino",
+        rawStrength: Math.max(c.rawStrength ?? 0, 20),
+        tierLevel: Math.max(c.tierLevel ?? 0, 4),
+        players: [...c.players],
+      };
+    }
     if (SERIE_A_2027_KEYS.has(key)) {
       return {
         ...c,
@@ -291,6 +300,8 @@ export function applySeason2027Overlay(catalog: ImportedCatalog): ImportedCatalo
     clubs[juvIdx] = {
       ...juv,
       coachName: "Thiago Carvalho",
+      stadiumName: "Estádio Conde Rodolfo Crespi (Arena Javari)",
+      stadiumCapacity: 3800,
       reputation: 36,
       rawStrength: 3,
       tierLevel: 1,

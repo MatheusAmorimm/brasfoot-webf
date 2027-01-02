@@ -1,12 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Award, CheckCircle2, Lock, Newspaper, Trophy } from "lucide-react";
+import { Award, CheckCircle2, Lock, MessageSquareQuote, Mic, Newspaper, Trophy } from "lucide-react";
+import type { PressInterviewTone } from "@/domain/entities/press-interview";
 import type { GameSave } from "@/domain/entities/save";
+import { ClubBadge } from "@/presentation/components/club-badge";
 import { AwardBadgeIcon } from "@/presentation/components/ui/asset-image";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
 import { getRefAssetUrl } from "@/presentation/lib/assets-url";
 import { formatDatePtBr } from "@/presentation/lib/format";
+import {
+  FALLBACK_PRESS_IMAGE,
+  getInterviewImageUrl,
+  getNewsImageUrl,
+} from "@/presentation/lib/press-media";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 const AWARD_LABELS_PT: Readonly<Record<string, string>> = {
@@ -34,11 +41,101 @@ const GLOBAL_TYPES = new Set([
   "best_coach",
 ]);
 
+const NEWS_CATEGORY_LABELS_PT: Readonly<Record<string, string>> = {
+  match_result: "Resultado",
+  press_interview: "Entrevista",
+  award: "Premiação",
+  transfer: "Transferência",
+  crisis: "Crise",
+  transferban: "Transferban / FFP",
+  extreme_weather: "Clima Extremo",
+  season_transition: "Temporada",
+};
+
+const TONE_META_PT: Readonly<
+  Record<PressInterviewTone, { readonly label: string; readonly className: string }>
+> = {
+  ambitious: {
+    label: "Ambicioso",
+    className: "border-amber-500/40 bg-amber-500/15 text-amber-300",
+  },
+  protective: {
+    label: "Protetor",
+    className: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+  },
+  demanding: {
+    label: "Cobrança",
+    className: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+  },
+  humble: {
+    label: "Pé no chão",
+    className: "border-sky-500/40 bg-sky-500/15 text-sky-300",
+  },
+  diplomatic: {
+    label: "Diplomático",
+    className: "border-indigo-500/40 bg-indigo-500/15 text-indigo-300",
+  },
+};
+
+function deltaBadgeClass(delta: number): string {
+  if (delta > 0) return "bg-emerald-500/15 text-emerald-300 border-emerald-500/35";
+  if (delta < 0) return "bg-rose-500/15 text-rose-300 border-rose-500/35";
+  return "bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-subtle)]";
+}
+
+function formatDelta(value: number): string {
+  return value > 0 ? `+${value}` : String(value);
+}
+
+function gaugeBarClass(value: number): string {
+  if (value >= 65) return "bg-emerald-400";
+  if (value >= 40) return "bg-amber-400";
+  return "bg-rose-400";
+}
+
 export function AwardsPressTab({ save }: { readonly save: GameSave }) {
   const unlockedAchievements = useGameStore((s) => s.unlockedAchievements);
   const gameView = useGameStore((s) => s.gameView);
+  const answerPressInterview = useGameStore((s) => s.answerPressInterview);
   const rankings = gameView?.brasfootRankings ?? null;
   const [newsFilter, setNewsFilter] = useState("ALL");
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+
+  const fanConfidence = gameView?.fanConfidence ?? save.fanConfidence ?? 65;
+  const boardConfidence = gameView?.board.confidence ?? save.boardConfidence;
+  const avgSquadMorale = gameView?.avgSquadMorale ?? 75;
+
+  const clubById = useMemo(
+    () => new Map(save.world.clubs.map((c) => [c.id, c])),
+    [save.world.clubs],
+  );
+  const userClub = save.userClubId ? clubById.get(save.userClubId) : undefined;
+
+  const pendingInterviews = useMemo(
+    () =>
+      [...(save.world.pressInterviews ?? [])]
+        .filter((i) => i.status === "pending")
+        .reverse(),
+    [save.world.pressInterviews],
+  );
+  const answeredInterviews = useMemo(
+    () =>
+      [...(save.world.pressInterviews ?? [])]
+        .filter((i) => i.status === "answered")
+        .reverse()
+        .slice(0, 8),
+    [save.world.pressInterviews],
+  );
+
+  const handleAnswer = async (interviewId: string, optionId: string) => {
+    if (submittingId) return;
+    setSubmittingId(interviewId);
+    try {
+      await answerPressInterview(interviewId, optionId);
+    } finally {
+      setSubmittingId(null);
+    }
+  };
 
   const globalAwards = useMemo(
     () => [...save.world.awards].filter((a) => GLOBAL_TYPES.has(a.awardType)).reverse().slice(0, 20),
@@ -85,11 +182,243 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
           style={{ backgroundImage: "url('/assets/backgrounds/trophy-tunnel.jpg')" }}
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/60 to-transparent" />
-        <div className="relative z-10">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-amber-400">Galeria Oficial</p>
-          <h2 className="text-xl font-black text-white">Troféus, Prêmios &amp; Imprensa</h2>
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-amber-400">Galeria Oficial</p>
+            <h2 className="text-xl font-black text-white">Troféus, Prêmios &amp; Imprensa</h2>
+          </div>
+          {pendingInterviews.length > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/20 px-3 py-1 text-xs font-bold text-amber-200">
+              <Mic className="h-3.5 w-3.5" />
+              {pendingInterviews.length} coletiva(s) pendente(s)
+            </span>
+          )}
         </div>
       </div>
+
+      {/* Coletiva de Imprensa (Entrevistas com o Treinador) */}
+      <section className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow">
+        <div className="relative overflow-hidden border-b border-[var(--border-subtle)] px-5 py-4">
+          <div
+            className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-40"
+            style={{ backgroundImage: "url('/assets/press/press-conference.jpg')" }}
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-950/92 via-slate-950/75 to-slate-950/55" />
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              {userClub && (
+                <ClubBadge
+                  assetKey={userClub.assetKey}
+                  name={userClub.name}
+                  primaryColor={userClub.primaryColor}
+                  secondaryColor={userClub.secondaryColor}
+                  size={36}
+                />
+              )}
+              <div>
+                <div className="flex items-center gap-2">
+                  <Mic className="h-4 w-4 text-[var(--accent-primary)]" />
+                  <h2 className="text-sm font-bold text-white">
+                    Coletiva de Imprensa — Entrevistas com o Treinador
+                  </h2>
+                </div>
+                <p className="text-[11px] text-slate-300">
+                  Suas respostas alteram torcida, diretoria e moral do elenco
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4 p-5">
+
+        {/* Live Climate Gauges */}
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            { label: "Confiança da Torcida", value: fanConfidence },
+            { label: "Confiança da Diretoria", value: boardConfidence },
+            { label: "Moral Média do Elenco", value: avgSquadMorale },
+          ].map((g) => (
+            <div
+              key={g.label}
+              className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/65 p-3"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[var(--text-secondary)]">{g.label}</span>
+                <strong className="font-mono text-[var(--text-primary)]">{g.value}%</strong>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                <div
+                  className={`h-full transition-all ${gaugeBarClass(g.value)}`}
+                  style={{ width: `${g.value}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Pending Interviews */}
+        {pendingInterviews.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--border-subtle)] py-5 text-center text-xs text-[var(--text-secondary)]">
+            Nenhuma coletiva pendente agora. Jogue a próxima rodada para novas perguntas da imprensa.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {pendingInterviews.map((interview) => {
+              const busy = submittingId === interview.id;
+              return (
+                <div
+                  key={interview.id}
+                  className="overflow-hidden rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--bg-elevated)]/80"
+                >
+                  <div className="relative h-28 w-full overflow-hidden sm:h-32">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={getInterviewImageUrl(interview.trigger)}
+                      alt={interview.contextLabel}
+                      onError={(e) => {
+                        e.currentTarget.src = FALLBACK_PRESS_IMAGE;
+                      }}
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-950/45 to-slate-950/20" />
+                    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="rounded-full border border-[var(--accent-primary)]/55 bg-slate-950/80 px-2.5 py-0.5 text-[10px] font-bold text-[var(--accent-primary)] backdrop-blur-sm">
+                          {interview.contextLabel}
+                        </span>
+                        <span className="font-semibold text-white drop-shadow">
+                          {interview.outlet}
+                        </span>
+                        <span className="text-slate-300 drop-shadow">· {interview.journalist}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="hidden text-[10px] font-medium text-slate-200 drop-shadow sm:inline">
+                          {formatDatePtBr(interview.createdDate)}
+                        </span>
+                        {userClub && (
+                          <ClubBadge
+                            assetKey={userClub.assetKey}
+                            name={userClub.name}
+                            primaryColor={userClub.primaryColor}
+                            secondaryColor={userClub.secondaryColor}
+                            size={28}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3 p-4">
+                  <p className="flex items-start gap-2 text-sm font-bold leading-snug text-[var(--text-primary)]">
+                    <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-secondary)]" />
+                    <span>“{interview.question}”</span>
+                  </p>
+
+                  <div className="grid gap-2 lg:grid-cols-3">
+                    {interview.options.map((opt) => {
+                      const tone = TONE_META_PT[opt.tone];
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleAnswer(interview.id, opt.id)}
+                          className="flex flex-col items-start gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 text-left transition hover:border-[var(--accent-primary)] hover:bg-[var(--bg-surface)]/90 disabled:opacity-50"
+                        >
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${tone.className}`}
+                            >
+                              {tone.label}
+                            </span>
+                            <span className="text-[10px] font-bold text-[var(--accent-primary)]">
+                              {opt.label}
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                            “{opt.quote}”
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Recent Answered Interviews */}
+        {answeredInterviews.length > 0 && (
+          <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Últimas coletivas respondidas
+            </h3>
+            <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+              {answeredInterviews.map((item) => {
+                const chosen = item.options.find((o) => o.id === item.chosenOptionId);
+                const impact = item.appliedImpact ?? chosen?.impact;
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/45 p-2.5 text-xs"
+                  >
+                    <div className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border border-white/10">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={getInterviewImageUrl(item.trigger)}
+                        alt={item.contextLabel}
+                        onError={(e) => {
+                          e.currentTarget.src = FALLBACK_PRESS_IMAGE;
+                        }}
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/60 to-transparent" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="truncate text-[11px] text-[var(--text-primary)]">
+                          {item.contextLabel} · {item.outlet}
+                        </strong>
+                        <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
+                          {formatDatePtBr(item.answeredDate ?? item.createdDate)}
+                        </span>
+                      </div>
+                      {chosen && (
+                        <p className="truncate text-[11px] italic text-[var(--text-secondary)]">
+                          “{chosen.quote}”
+                        </p>
+                      )}
+                      {impact && (
+                        <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px] font-bold">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 ${deltaBadgeClass(impact.fanConfidenceDelta)}`}
+                          >
+                            Torcida {formatDelta(impact.fanConfidenceDelta)}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 ${deltaBadgeClass(impact.boardConfidenceDelta)}`}
+                          >
+                            Diretoria {formatDelta(impact.boardConfidenceDelta)}
+                          </span>
+                          <span
+                            className={`rounded-full border px-2 py-0.5 ${deltaBadgeClass(impact.squadMoraleDelta)}`}
+                          >
+                            Moral {formatDelta(impact.squadMoraleDelta)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        </div>
+      </section>
 
       {/* Club Trophy Room */}
       <section className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">
@@ -340,6 +669,8 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
             className="w-52"
             options={[
               { value: "ALL", label: "Todas as categorias" },
+              { value: "press_interview", label: "Entrevistas" },
+              { value: "match_result", label: "Resultados" },
               { value: "award", label: "Premiações" },
               { value: "transfer", label: "Transferências" },
               { value: "transferban", label: "Transferban / FFP" },
@@ -349,18 +680,54 @@ export function AwardsPressTab({ save }: { readonly save: GameSave }) {
           />
         </div>
 
-        <div className="max-h-72 space-y-2 overflow-y-auto pr-1 text-xs">
-          {filteredNews.map((n) => (
-            <div key={n.id} className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <strong className="text-[var(--text-primary)]">{n.title}</strong>
-                <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
-                  {formatDatePtBr(n.publishedDate)}
-                </span>
+        <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1 text-xs">
+          {filteredNews.map((n) => {
+            const relatedClub = n.relatedClubId ? clubById.get(n.relatedClubId) : undefined;
+            return (
+              <div
+                key={n.id}
+                className="flex flex-col gap-3 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-2.5 sm:flex-row sm:items-center"
+              >
+                <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-lg border border-white/10 sm:h-20 sm:w-32">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={getNewsImageUrl(n.category)}
+                    alt={n.title}
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_PRESS_IMAGE;
+                    }}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
+                  {relatedClub && (
+                    <div className="absolute bottom-1.5 right-1.5 drop-shadow">
+                      <ClubBadge
+                        assetKey={relatedClub.assetKey}
+                        name={relatedClub.name}
+                        primaryColor={relatedClub.primaryColor}
+                        secondaryColor={relatedClub.secondaryColor}
+                        size={24}
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--accent-secondary)]">
+                        {NEWS_CATEGORY_LABELS_PT[n.category] ?? n.category}
+                      </span>
+                      <strong className="truncate text-[var(--text-primary)]">{n.title}</strong>
+                    </div>
+                    <span className="shrink-0 text-[10px] text-[var(--text-secondary)]">
+                      {formatDatePtBr(n.publishedDate)}
+                    </span>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">{n.body}</p>
+                </div>
               </div>
-              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{n.body}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

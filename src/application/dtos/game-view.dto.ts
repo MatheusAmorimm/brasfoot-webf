@@ -134,6 +134,9 @@ export interface GameFinancesViewDto {
 export interface GameDerivedViewDto {
   readonly chemistry: number;
   readonly unreadInboxCount: number;
+  readonly fanConfidence: number;
+  readonly avgSquadMorale: number;
+  readonly pendingInterviewCount: number;
   readonly sortedStandingsBySeasonId: Readonly<Record<string, readonly StandingRow[]>>;
   readonly board: BoardEvaluation;
   readonly youthCosts: {
@@ -320,6 +323,11 @@ export type GameCommand =
       readonly type: "respond_inbox_offer";
       readonly emailId: string;
       readonly decision: "accept" | "decline";
+    }
+  | {
+      readonly type: "answer_press_interview";
+      readonly interviewId: string;
+      readonly optionId: string;
     };
 
 import type {

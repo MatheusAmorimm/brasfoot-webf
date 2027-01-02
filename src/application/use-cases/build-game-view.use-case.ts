@@ -23,6 +23,10 @@ import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import { evaluateClubMomentum } from "@/domain/services/club-progression-service";
 import { resolveSquadLineup } from "@/domain/services/lineup-service";
 import {
+  calculateAverageSquadMorale,
+  getFanConfidence,
+} from "@/domain/services/press-interview-service";
+import {
   estimateStadiumEventRevenue,
   generateSponsorOffersBySlot,
   getAvailableStadiumEvents,
@@ -88,6 +92,11 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
   const board = evaluateBoardStatus(save);
   const inbox = save.world.inbox ?? [];
   const unreadInboxCount = inbox.filter((m) => !m.read).length;
+  const fanConfidence = getFanConfidence(save);
+  const avgSquadMorale = calculateAverageSquadMorale(save);
+  const pendingInterviewCount = (save.world.pressInterviews ?? []).filter(
+    (i) => i.status === "pending",
+  ).length;
 
   const scoutedSet = new Set(save.world.scoutedPlayerIds ?? []);
   const isRealistic = save.gameMode === "realistic";
@@ -149,6 +158,9 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
   return {
     chemistry,
     unreadInboxCount,
+    fanConfidence,
+    avgSquadMorale,
+    pendingInterviewCount,
     sortedStandingsBySeasonId,
     board,
     youthCosts: {

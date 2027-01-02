@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Award,
@@ -10,8 +11,8 @@ import {
   Calendar,
   Globe,
   GraduationCap,
-  Home,
   Landmark,
+  LogOut,
   Mail,
   Play,
   Shield,
@@ -70,6 +71,8 @@ const NAV_GROUPS: ReadonlyArray<{ key: NavItem["group"]; label: string }> = [
 ];
 
 export function GameShell() {
+  const router = useRouter();
+  const [exitingCareer, setExitingCareer] = useState(false);
   const initApp = useGameStore((s) => s.initApp);
   const initialized = useGameStore((s) => s.initialized);
   const authUser = useGameStore((s) => s.authUser);
@@ -79,9 +82,20 @@ export function GameShell() {
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const prepareNextMatch = useGameStore((s) => s.prepareNextMatch);
-  const flushPendingSave = useGameStore((s) => s.flushPendingSave);
+  const exitCareer = useGameStore((s) => s.exitCareer);
   const liveMatch = useGameStore((s) => s.liveMatch);
   const isAdmin = Boolean(authUser?.isAdmin);
+
+  const handleExitCareer = async () => {
+    if (exitingCareer) return;
+    setExitingCareer(true);
+    try {
+      await exitCareer();
+      router.push("/");
+    } finally {
+      setExitingCareer(false);
+    }
+  };
 
   useEffect(() => {
     void initApp();
@@ -123,10 +137,10 @@ export function GameShell() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeSave, liveMatch, setActiveTab]);
 
-  if (!initialized) {
+  if (!initialized || exitingCareer) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]">
-        Carregando carreira...
+        {exitingCareer ? "Salvando e saindo da carreira..." : "Carregando carreira..."}
       </div>
     );
   }
@@ -166,6 +180,10 @@ export function GameShell() {
   const unreadInboxCount =
     gameView?.unreadInboxCount ??
     (activeSave.world.inbox ?? []).filter((m) => !m.read).length;
+  const pendingInterviewCount =
+    gameView?.pendingInterviewCount ??
+    (activeSave.world.pressInterviews ?? []).filter((i) => i.status === "pending").length;
+  const fanConfidence = gameView?.fanConfidence ?? activeSave.fanConfidence ?? 65;
 
   const transferbanActive =
     activeSave.gameMode === "realistic" &&
@@ -270,7 +288,12 @@ export function GameShell() {
                   {items.map((t) => {
                     const Icon = t.icon;
                     const active = activeTab === t.id;
-                    const showBadge = t.id === "inbox" && unreadInboxCount > 0;
+                    const badgeCount =
+                      t.id === "inbox"
+                        ? unreadInboxCount
+                        : t.id === "awards"
+                          ? pendingInterviewCount
+                          : 0;
                     return (
                       <button
                         key={t.id}
@@ -286,7 +309,7 @@ export function GameShell() {
                           <Icon className="h-4 w-4" />
                           {t.label}
                         </span>
-                        {showBadge && (
+                        {badgeCount > 0 && (
                           <span
                             className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
                               active
@@ -294,7 +317,7 @@ export function GameShell() {
                                 : "bg-[var(--accent-primary)] text-slate-950"
                             }`}
                           >
-                            {unreadInboxCount}
+                            {badgeCount}
                           </span>
                         )}
                       </button>
@@ -332,6 +355,24 @@ export function GameShell() {
                   />
                 </div>
               </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[var(--text-secondary)]">Torcida</span>
+                  <span className="font-bold">{fanConfidence}%</span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                  <div
+                    className={`h-full transition-all ${
+                      fanConfidence >= 65
+                        ? "bg-emerald-400"
+                        : fanConfidence >= 40
+                          ? "bg-amber-400"
+                          : "bg-rose-400"
+                    }`}
+                    style={{ width: `${fanConfidence}%` }}
+                  />
+                </div>
+              </div>
               {creditProfile && (
                 <div className="flex items-center justify-between border-t border-[var(--border-subtle)]/60 pt-1.5 text-[10px]">
                   <span className="text-[var(--text-secondary)]">Crédito</span>
@@ -343,15 +384,16 @@ export function GameShell() {
             </div>
 
             <div className="flex items-center gap-1.5">
-              <Link
-                href="/"
-                onClick={() => void flushPendingSave()}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[10px] font-semibold hover:border-[var(--accent-secondary)]"
-                title="Voltar à Central de Carreiras"
+              <button
+                type="button"
+                disabled={exitingCareer}
+                onClick={() => void handleExitCareer()}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-rose-500/35 bg-[var(--bg-elevated)] py-1.5 text-[10px] font-semibold text-rose-200 transition hover:border-rose-400/70 hover:bg-rose-500/15 disabled:opacity-50"
+                title="Salvar e sair da carreira para a Central"
               >
-                <Home className="h-3.5 w-3.5" />
-                Central
-              </Link>
+                <LogOut className="h-3.5 w-3.5" />
+                {exitingCareer ? "Salvando..." : "Sair da carreira"}
+              </button>
               {isAdmin && (
                 <Link
                   href="/transfer-manager"
@@ -457,6 +499,20 @@ export function GameShell() {
                       {unreadInboxCount}
                     </span>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={exitingCareer}
+                  onClick={() => void handleExitCareer()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-bold text-rose-200 transition hover:border-rose-400/70 hover:bg-rose-500/15 disabled:opacity-50"
+                  title="Salvar e sair da carreira"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {exitingCareer ? "Salvando..." : "Sair da carreira"}
+                  </span>
+                  <span className="sm:hidden">{exitingCareer ? "..." : "Sair"}</span>
                 </button>
 
                 <button

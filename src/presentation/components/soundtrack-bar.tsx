@@ -17,6 +17,14 @@ import {
   type SoundtrackSnapshot,
 } from "@/presentation/lib/soundtrack-player";
 
+function formatTrackTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
 export function SoundtrackBar({ compact = false }: { readonly compact?: boolean }) {
   const [snap, setSnap] = useState<SoundtrackSnapshot>(() =>
     soundtrackPlayer.getSnapshot(),
@@ -60,6 +68,21 @@ export function SoundtrackBar({ compact = false }: { readonly compact?: boolean 
 
       {hasTracks && (
         <div className="mt-2 space-y-1.5">
+          {/* Interactive Playback Progress Bar */}
+          <div className="space-y-0.5">
+            <CustomSlider
+              min={0}
+              max={Math.max(1, Math.floor(snap.duration))}
+              value={Math.min(Math.floor(snap.currentTime), Math.max(1, Math.floor(snap.duration)))}
+              label="Progresso da música"
+              onChange={(sec) => soundtrackPlayer.seek(sec)}
+            />
+            <div className="flex items-center justify-between font-mono text-[9px] text-[var(--text-secondary)]">
+              <span>{formatTrackTime(snap.currentTime)}</span>
+              <span>{formatTrackTime(snap.duration)}</span>
+            </div>
+          </div>
+
           <div className="flex items-center justify-between gap-1">
             <div className="flex items-center gap-1">
               <button
@@ -116,13 +139,21 @@ export function SoundtrackBar({ compact = false }: { readonly compact?: boolean 
             </div>
           </div>
 
-          <CustomSlider
-            min={0}
-            max={100}
-            value={Math.round((snap.muted ? 0 : snap.volume) * 100)}
-            label="Volume da trilha"
-            onChange={(v) => soundtrackPlayer.setVolume(v / 100)}
-          />
+          <div className="flex items-center gap-1.5">
+            <Volume2 className="h-3 w-3 shrink-0 text-[var(--text-secondary)]" />
+            <div className="flex-1">
+              <CustomSlider
+                min={0}
+                max={100}
+                value={Math.round((snap.muted ? 0 : snap.volume) * 100)}
+                label="Volume da trilha"
+                onChange={(v) => soundtrackPlayer.setVolume(v / 100)}
+              />
+            </div>
+            <span className="w-7 text-right font-mono text-[9px] text-[var(--text-secondary)]">
+              {Math.round((snap.muted ? 0 : snap.volume) * 100)}%
+            </span>
+          </div>
         </div>
       )}
     </div>
