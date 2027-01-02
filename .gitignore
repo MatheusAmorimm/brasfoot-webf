@@ -5,6 +5,7 @@
 # Generated catalogs and synced reference assets
 /data/generated/
 /public/assets/ref/
+/public/assets/music/
 
 # Dependencies & build output
 /node_modules/

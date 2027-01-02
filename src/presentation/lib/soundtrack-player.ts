@@ -33,6 +33,7 @@ class SoundtrackController {
   private volume = 0.35;
   private ducked = false;
   private loaded = false;
+  private consecutiveErrors = 0;
   private loadPromise: Promise<void> | null = null;
   private unlockHandler: (() => void) | null = null;
   private listeners = new Set<Listener>();
@@ -55,6 +56,17 @@ class SoundtrackController {
       this.audio = new Audio();
       this.audio.preload = "metadata";
       this.audio.addEventListener("ended", () => this.next());
+      this.audio.addEventListener("error", () => {
+        if (!this.playing && !this.tracks.length) return;
+        const maxRetries = Math.min(3, this.tracks.length);
+        if (this.consecutiveErrors < maxRetries && this.tracks.length > 1) {
+          this.consecutiveErrors += 1;
+          this.next();
+        } else {
+          this.playing = false;
+          this.emit();
+        }
+      });
       this.syncVolume();
     }
     return this.audio;
@@ -154,6 +166,7 @@ class SoundtrackController {
     void audio
       .play()
       .then(() => {
+        this.consecutiveErrors = 0;
         this.clearUnlockListener();
         this.playing = true;
         this.emit();
