@@ -25,6 +25,7 @@ import {
 } from "@/domain/services/overall-calculator";
 import { paySponsorshipPerformanceBonuses } from "@/domain/services/economy-service";
 import { clamp, isValidUuid, type SeededRng } from "@/domain/services/seeded-rng";
+import { evolveYouthSquadSeasonEnd } from "@/domain/services/youth-academy-service";
 import type { Position } from "@/domain/types/enums";
 
 export interface SanityCheckResult {
@@ -268,38 +269,95 @@ export function transitionRegionSeason(
   }
 
   // Promote & relegate bottom of lowest national division <-> best Sem Divisão clubs playing State leagues!
+  // Priority: Sem Divisão clubs that reached Tier-1 State Championship eliminatórias (quarter/semi/final or top qualifyCount)
   const lowestDiv = nationalLeagues[nationalLeagues.length - 1];
-  if (lowestDiv && lowestDiv.relegatedCount > 0) {
+  if (lowestDiv) {
     const lowestSeason = activeSeasonByLeague.get(lowestDiv.id);
     if (lowestSeason) {
       const lowestSorted = sortStandings(lowestSeason.standings);
-      const candidatesDown = lowestSorted
-        .slice(-lowestDiv.relegatedCount)
-        .filter((row) => {
-          const c = clubMap.get(row.clubId);
-          return Boolean(c?.stateLeagueId);
-        });
 
-      // Rank clubs with leagueId === null that actively played state competitions
+      const stageDepth = (stage: string): number =>
+        stage === "final" ? 3 : stage === "semi" ? 2 : stage === "quarter" ? 1 : 0;
+
       const statePointsByClub = new Map<string, number>();
+      const playoffDepthByClub = new Map<string, number>();
+      const qualifiedByState = new Map<string, Set<string>>();
+
       for (const s of world.seasons) {
         const lg = world.leagues.find((l) => l.id === s.leagueId);
         if (lg?.regionId !== region.id || lg.competitionType !== "state_cup" || s.status !== "active") continue;
         for (const r of s.standings) {
           statePointsByClub.set(r.clubId, Math.max(statePointsByClub.get(r.clubId) ?? 0, r.points));
         }
+        if ((lg.tier ?? 1) === 1) {
+          const stateKey = lg.stateCode ?? lg.id;
+          const set = qualifiedByState.get(stateKey) ?? new Set<string>();
+          const sFixtures = world.fixtures.filter((f) => f.seasonId === s.id);
+          for (const fx of sFixtures) {
+            const depth = stageDepth(fx.stage);
+            if (depth > 0) {
+              set.add(fx.homeClubId);
+              set.add(fx.awayClubId);
+              playoffDepthByClub.set(
+                fx.homeClubId,
+                Math.max(playoffDepthByClub.get(fx.homeClubId) ?? 0, depth),
+              );
+              playoffDepthByClub.set(
+                fx.awayClubId,
+                Math.max(playoffDepthByClub.get(fx.awayClubId) ?? 0, depth),
+              );
+            }
+          }
+          const topN = Math.max(4, lg.qualifyCount ?? 8);
+          for (const row of sortStandings(s.standings).slice(0, topN)) {
+            set.add(row.clubId);
+          }
+          qualifiedByState.set(stateKey, set);
+        }
       }
 
-      const eligibleUp = [...clubMap.values()]
-        .filter((c) => c.regionId === region.id && c.leagueId === null && Boolean(c.stateLeagueId))
-        .sort((a, b) => (statePointsByClub.get(b.id) ?? 0) - (statePointsByClub.get(a.id) ?? 0) || b.reputation - a.reputation);
+      const playoffQualifiedUp: Club[] = [];
+      for (const [, qualSet] of qualifiedByState.entries()) {
+        const stateCandidates = [...qualSet]
+          .map((id) => clubMap.get(id))
+          .filter(
+            (c): c is Club =>
+              Boolean(c) &&
+              c!.regionId === region.id &&
+              c!.leagueId === null &&
+              Boolean(c!.stateLeagueId),
+          )
+          .sort(
+            (a, b) =>
+              (playoffDepthByClub.get(b.id) ?? 0) - (playoffDepthByClub.get(a.id) ?? 0) ||
+              (statePointsByClub.get(b.id) ?? 0) - (statePointsByClub.get(a.id) ?? 0) ||
+              b.reputation - a.reputation,
+          )
+          .slice(0, 3);
+        playoffQualifiedUp.push(...stateCandidates);
+      }
 
-      const swapCount = Math.min(candidatesDown.length, eligibleUp.length);
-      for (let i = 0; i < swapCount; i++) {
-        const downRow = candidatesDown[i];
-        const upClub = eligibleUp[i];
-        if (!downRow || !upClub) continue;
-        const downClub = clubMap.get(downRow.clubId);
+      const reversedLowest = [...lowestSorted].reverse();
+      const nonPlayoffDown = reversedLowest.filter((row) => {
+        const c = clubMap.get(row.clubId);
+        return (
+          Boolean(c?.stateLeagueId) &&
+          !clubLeagueChanges.has(row.clubId) &&
+          !playoffDepthByClub.has(row.clubId)
+        );
+      });
+      const fallbackDown = reversedLowest.filter((row) => {
+        const c = clubMap.get(row.clubId);
+        return (
+          Boolean(c?.stateLeagueId) &&
+          !clubLeagueChanges.has(row.clubId) &&
+          playoffDepthByClub.has(row.clubId)
+        );
+      });
+      const candidatesDownPool = [...nonPlayoffDown, ...fallbackDown];
+
+      const swapClubPair = (downClubId: string, upClub: Club, titleText: string, bodyText: string): void => {
+        const downClub = clubMap.get(downClubId);
         if (downClub) {
           clubMap.set(downClub.id, {
             ...downClub,
@@ -316,10 +374,58 @@ export function transitionRegionSeason(
           id: rng.uuid(),
           publishedDate: currentDate,
           category: "season_transition",
-          title: `Acesso histórico: ${upClub.name} sobe para a ${lowestDiv.name}!`,
-          body: `Após grande campanha estadual, o ${upClub.name} garantiu vaga nacional para a próxima temporada.`,
+          title: titleText,
+          body: bodyText,
           relatedClubId: upClub.id,
         });
+      };
+
+      const usedDown = new Set<string>();
+      const usedUp = new Set<string>();
+      const playoffSwapCount = Math.min(playoffQualifiedUp.length, candidatesDownPool.length);
+      for (let i = 0; i < playoffSwapCount; i++) {
+        const downRow = candidatesDownPool[i];
+        const upClub = playoffQualifiedUp[i];
+        if (!downRow || !upClub) continue;
+        usedDown.add(downRow.clubId);
+        usedUp.add(upClub.id);
+        swapClubPair(
+          downRow.clubId,
+          upClub,
+          `Classificação para a Série D! ${upClub.name} garante vaga na ${lowestDiv.name} após chegar às eliminatórias estaduais!`,
+          `Com excelente campanha no estadual da elite, o ${upClub.name} garantiu vaga nacional na ${lowestDiv.name}.`,
+        );
+      }
+
+      if (lowestDiv.relegatedCount > usedDown.size) {
+        const remainingDown = candidatesDownPool
+          .filter((r) => !usedDown.has(r.clubId))
+          .slice(0, lowestDiv.relegatedCount - usedDown.size);
+        const eligibleUp = [...clubMap.values()]
+          .filter(
+            (c) =>
+              c.regionId === region.id &&
+              c.leagueId === null &&
+              Boolean(c.stateLeagueId) &&
+              !usedUp.has(c.id),
+          )
+          .sort(
+            (a, b) =>
+              (statePointsByClub.get(b.id) ?? 0) - (statePointsByClub.get(a.id) ?? 0) ||
+              b.reputation - a.reputation,
+          );
+        const extraSwapCount = Math.min(remainingDown.length, eligibleUp.length);
+        for (let i = 0; i < extraSwapCount; i++) {
+          const downRow = remainingDown[i];
+          const upClub = eligibleUp[i];
+          if (!downRow || !upClub) continue;
+          swapClubPair(
+            downRow.clubId,
+            upClub,
+            `Acesso histórico: ${upClub.name} sobe para a ${lowestDiv.name}!`,
+            `Após grande campanha estadual, o ${upClub.name} garantiu vaga nacional para a próxima temporada.`,
+          );
+        }
       }
     }
   }
@@ -499,10 +605,19 @@ export function transitionRegionSeason(
   const nextPlayers: Player[] = [];
   const nextHistory: PlayerHistorySnapshot[] = [...world.playerHistory];
   const squadCounts = new Map<string, number>();
+  const youthByClub = new Map<string, Player[]>();
 
   for (const player of preTransitionPlayers) {
     if (!player.clubId || !regionClubIds.has(player.clubId)) {
       nextPlayers.push(player);
+      continue;
+    }
+
+    // Handle youth players separately so they never retire young and evolve dynamically
+    if (player.isYouth) {
+      const list = youthByClub.get(player.clubId) ?? [];
+      list.push(player);
+      youthByClub.set(player.clubId, list);
       continue;
     }
 
@@ -568,6 +683,23 @@ export function transitionRegionSeason(
       seasonStats: createEmptySeasonStats(),
     });
     squadCounts.set(player.clubId, (squadCounts.get(player.clubId) ?? 0) + 1);
+  }
+
+  // Evolve youth academy squads dynamically and intake fresh Sub-17 talents for active academies
+  for (const [clubId, youthList] of youthByClub.entries()) {
+    const club = clubMap.get(clubId);
+    if (!club) continue;
+    const yRes = evolveYouthSquadSeasonEnd(
+      youthList,
+      club,
+      region.countryCode,
+      nextYear,
+      currentDate,
+      rng,
+    );
+    nextPlayers.push(...yRes.updatedYouth, ...yRes.newIntake);
+    nextHistory.push(...yRes.historySnapshots);
+    news.push(...yRes.news);
   }
 
   // Ensure every club in this region maintains at least 16 players via youth academy regens

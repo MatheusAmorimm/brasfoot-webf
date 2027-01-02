@@ -97,20 +97,22 @@ export function commitLiveMatch(
     (overrideMentality || overrideFormation || overrideMarkingStyle || overrideAttackFocus) &&
     nextSave.userClubId
   ) {
-    const clubs = nextSave.world.clubs.map((c) =>
-      c.id === nextSave.userClubId
-        ? {
-            ...c,
-            tactics: {
-              ...c.tactics,
-              mentality: overrideMentality ?? c.tactics.mentality,
-              formation: overrideFormation ?? c.tactics.formation,
-              markingStyle: overrideMarkingStyle ?? c.tactics.markingStyle,
-              attackFocus: overrideAttackFocus ?? c.tactics.attackFocus,
-            },
-          }
-        : c,
-    );
+    const clubs = nextSave.world.clubs.map((c) => {
+      if (c.id !== nextSave.userClubId) return c;
+      const formationChanged =
+        overrideFormation !== undefined && overrideFormation !== c.tactics.formation;
+      return {
+        ...c,
+        tactics: {
+          ...c.tactics,
+          mentality: overrideMentality ?? c.tactics.mentality,
+          formation: overrideFormation ?? c.tactics.formation,
+          markingStyle: overrideMarkingStyle ?? c.tactics.markingStyle,
+          attackFocus: overrideAttackFocus ?? c.tactics.attackFocus,
+          customSlots: formationChanged ? undefined : c.tactics.customSlots,
+        },
+      };
+    });
     nextSave = { ...nextSave, world: { ...nextSave.world, clubs } };
   }
 

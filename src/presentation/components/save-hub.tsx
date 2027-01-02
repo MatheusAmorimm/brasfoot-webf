@@ -288,7 +288,7 @@ export function SaveHub() {
               <div className="relative z-10 flex flex-wrap items-end justify-between gap-6 p-8 md:p-10">
                 <div className="max-w-xl space-y-3">
                   <span className="inline-block rounded-full border border-emerald-400/30 bg-emerald-500/20 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                    Temporada 2026 · 44 Ligas
+                    Temporada 2027 · 44 Ligas
                   </span>
                   <h2 className="text-3xl font-black tracking-tight text-white md:text-4xl">
                     Comande seu clube. Conquiste tudo.
@@ -350,7 +350,7 @@ export function SaveHub() {
                     <Trophy className="mx-auto h-10 w-10 text-[var(--accent-primary)]/50" />
                     <p className="mt-3 text-sm font-bold">Nenhuma carreira iniciada</p>
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                      Clique em &ldquo;Nova Carreira&rdquo; para escolher seu clube (ex.: Juventus-SP no Paulistão A2!).
+                      Clique em &ldquo;Nova Carreira&rdquo; para escolher seu clube (ex.: Juventus-SP no Paulistão A1!).
                     </p>
                   </div>
                 ) : (

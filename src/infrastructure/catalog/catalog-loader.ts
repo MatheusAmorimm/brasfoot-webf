@@ -8,6 +8,7 @@ import type {
 } from "@/application/dtos/catalog.dto";
 import type { ImportedCatalog } from "@/infrastructure/parsers/brasfoot-reference-parser";
 import { normalizeKey } from "@/infrastructure/parsers/brasfoot-reference-parser";
+import { applySeason2027Overlay } from "@/infrastructure/catalog/season-2027-overlay";
 
 export type { CatalogClubSummary, CatalogPlayerSummary, CatalogRegionSummary };
 
@@ -40,11 +41,11 @@ function resolveRemoteCatalogUrl(): string | null {
 }
 
 function setCatalogCache(catalog: ImportedCatalog): ImportedCatalog {
-  cachedCatalog = catalog;
+  cachedCatalog = applySeason2027Overlay(catalog);
   cachedRegions = null;
   cachedClubs = null;
   cachedPlayers = null;
-  return catalog;
+  return cachedCatalog;
 }
 
 export function resetCatalogCache(): void {

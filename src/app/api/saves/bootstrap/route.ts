@@ -31,8 +31,8 @@ const bootstrapBodySchema = z.object({
   selectedCountryCodes: z.array(z.string().regex(/^[A-Za-z]{2,5}$/)).default([]),
   baseYear: z.number().int().min(2024).max(2040).optional(),
   seed: z.number().int().optional(),
-  overrides: z.array(transferOverrideSchema).default([]),
-  unlockedEntries: z.array(z.tuple([z.string(), z.string()])).default([]),
+  overrides: z.array(z.unknown()).default([]),
+  unlockedEntries: z.array(z.unknown()).default([]),
   botCheck: honeypotPayloadSchema.optional(),
 });
 
@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
     const raw: unknown = await readJsonBody(req);
     const parsed = bootstrapBodySchema.safeParse(raw);
     if (!parsed.success) {
+      console.error("[api/saves/bootstrap validation]", parsed.error.issues);
       return NextResponse.json(
         { error: "Dados inválidos para iniciar a carreira." },
         { status: 400 },
@@ -54,42 +55,73 @@ export async function POST(req: NextRequest) {
         500,
       );
       if (!hp.ok) {
+        console.warn("[api/saves/bootstrap honeypot]", hp.reason);
         return NextResponse.json(
           { error: "Não foi possível validar sua solicitação." },
           { status: 400 },
         );
       }
     }
+
+    const validOverrides = parsed.data.overrides.flatMap((item, idx) => {
+      const res = transferOverrideSchema.safeParse(item);
+      if (!res.success) {
+        console.warn(
+          "[api/saves/bootstrap] Ignorando override inválido:",
+          idx,
+          res.error.issues,
+        );
+        return [];
+      }
+      return [res.data];
+    });
+
+    const validUnlockedEntries = parsed.data.unlockedEntries.filter(
+      (entry): entry is [string, string] =>
+        Array.isArray(entry) &&
+        entry.length === 2 &&
+        typeof entry[0] === "string" &&
+        typeof entry[1] === "string",
+    );
+
     const catalog = await ensureCatalogLoaded();
     const save = createSaveFromCatalog(
       catalog,
       { ...parsed.data, seed: parsed.data.seed ?? randomInt(1, 0x7fffffff) },
-      parsed.data.overrides,
+      validOverrides,
     );
 
-    let persistedToCloud = false;
-    const cloudSavePromise = (async () => {
-      const client = await createServerSupabaseClient();
-      if (!client) return false;
-      const { data: userData } = await client.auth.getUser();
-      if (!userData.user) return false;
-      const repo = new SupabaseSaveRepository(client);
-      await repo.save(save, userData.user.id);
-      return true;
+    const cloudSavePromise = (async (): Promise<{
+      persistedToCloud: boolean;
+      cloudSaveFailed: boolean;
+    }> => {
+      try {
+        const client = await createServerSupabaseClient();
+        if (!client) return { persistedToCloud: false, cloudSaveFailed: false };
+        const { data: userData } = await client.auth.getUser();
+        if (!userData.user) return { persistedToCloud: false, cloudSaveFailed: false };
+        const repo = new SupabaseSaveRepository(client);
+        await repo.save(save, userData.user.id);
+        return { persistedToCloud: true, cloudSaveFailed: false };
+      } catch (err) {
+        console.error("[api/saves/bootstrap cloud-save]", err);
+        return { persistedToCloud: false, cloudSaveFailed: true };
+      }
     })();
 
     // Overlap CPU view/summary/achievement computation with Supabase network write
     const summary = extractSaveSummary(save);
     const view = buildGameView(save);
-    const achMap = new Map(parsed.data.unlockedEntries);
+    const achMap = new Map(validUnlockedEntries);
     const newlyUnlocked = evaluateAchievements(save, new Set(achMap.keys()), save.currentDate);
     for (const a of newlyUnlocked) achMap.set(a.key, a.unlockedAt ?? save.currentDate);
 
-    persistedToCloud = await cloudSavePromise;
+    const { persistedToCloud, cloudSaveFailed } = await cloudSavePromise;
 
     return jsonGzipResponse({
       save,
       persistedToCloud,
+      cloudSaveFailed,
       summary,
       view,
       unlockedAchievements: buildAchievementList(achMap),

@@ -82,30 +82,46 @@ function ReserveJerseyTile({
   player,
   shirtNumber,
   currentDate,
+  layer,
+  benchFull,
   isSelected,
   isSwapReady,
   isRealistic,
   onClick,
   onDoubleClick,
+  onDropOnTile,
+  onQuickMoveLayer,
   onRenew,
 }: {
   readonly club: Club;
   readonly player: Player;
   readonly shirtNumber: number | string;
   readonly currentDate: string;
+  readonly layer: "bench" | "unlisted";
+  readonly benchFull: boolean;
   readonly isSelected: boolean;
   readonly isSwapReady: boolean;
   readonly isRealistic: boolean;
   readonly onClick: () => void;
   readonly onDoubleClick: () => void;
+  readonly onDropOnTile: (sourcePlayerId: string) => void;
+  readonly onQuickMoveLayer: () => void;
   readonly onRenew: () => void;
 }) {
+  const [isDragOver, setIsDragOver] = useState(false);
   const isInjured = Boolean(player.injuredUntil && player.injuredUntil > currentDate);
   const isSuspended = player.suspendedMatches > 0;
   const isGk = player.primaryPosition === "GOL";
   const numberInk = getJerseyNumberColor(club, isGk);
   const staminaBar =
     player.stamina >= 68 ? "bg-emerald-400" : player.stamina >= 45 ? "bg-amber-400" : "bg-rose-400";
+
+  const moveTitle =
+    layer === "bench"
+      ? "Mover para Não relacionados"
+      : benchFull
+        ? "Banco cheio (12/12) — clique ou arraste sobre um reserva para trocar"
+        : "Colocar no Banco de reservas";
 
   return (
     <div
@@ -114,22 +130,53 @@ function ReserveJerseyTile({
         e.dataTransfer.setData("text/plain", player.id);
         e.dataTransfer.effectAllowed = "move";
       }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        if (!isDragOver) setIsDragOver(true);
+      }}
+      onDragLeave={() => {
+        if (isDragOver) setIsDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragOver(false);
+        const sourceId = e.dataTransfer.getData("text/plain");
+        if (sourceId && sourceId !== player.id) onDropOnTile(sourceId);
+      }}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      title={`${player.name} (#${shirtNumber}) · ${player.primaryPosition} · OVR ${player.overall} · E:${player.stamina}% · POT:${player.potential}\nClique ou arraste até o campo para escalar. Duplo clique abre o perfil.`}
+      title={`${player.name} (#${shirtNumber}) · ${player.primaryPosition} · OVR ${player.overall} · E:${player.stamina}% · POT:${player.potential}\nClique ou arraste entre Titulares, Banco e Não relacionados. Duplo clique abre o perfil.`}
       className={`group relative flex cursor-pointer flex-col items-center rounded-xl px-1.5 py-2 text-center transition ${
-        isSelected
-          ? "bg-amber-500/20 ring-1 ring-inset ring-amber-400"
-          : isSwapReady
-            ? "bg-emerald-500/10 ring-1 ring-inset ring-emerald-400/60 hover:bg-emerald-500/20 hover:ring-emerald-400"
-            : "bg-transparent hover:bg-[var(--bg-elevated)]/65 hover:ring-1 hover:ring-inset hover:ring-[var(--border-subtle)]"
+        isDragOver
+          ? "bg-sky-500/25 ring-2 ring-inset ring-sky-400"
+          : isSelected
+            ? "bg-amber-500/20 ring-1 ring-inset ring-amber-400"
+            : isSwapReady
+              ? "bg-emerald-500/10 ring-1 ring-inset ring-emerald-400/60 hover:bg-emerald-500/20 hover:ring-emerald-400"
+              : "bg-transparent hover:bg-[var(--bg-elevated)]/65 hover:ring-1 hover:ring-inset hover:ring-[var(--border-subtle)]"
       }`}
     >
-      {/* Hover quick renew action */}
+      {/* Hover quick actions: move layer (↓/↑) + renew (R) */}
       <div
         className="pointer-events-none absolute right-1 top-1 flex gap-0.5 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100"
         onClick={(e) => e.stopPropagation()}
       >
+        <button
+          type="button"
+          onClick={onQuickMoveLayer}
+          disabled={layer === "unlisted" && benchFull}
+          title={moveTitle}
+          className={`rounded border border-[var(--border-subtle)] bg-slate-950/90 px-1 py-px text-[8px] font-black disabled:cursor-not-allowed disabled:opacity-40 ${
+            layer === "bench"
+              ? "text-amber-300 hover:text-amber-200"
+              : "text-sky-300 hover:text-sky-200"
+          }`}
+        >
+          {layer === "bench" ? "↓" : "↑"}
+        </button>
         <button
           type="button"
           onClick={onRenew}
@@ -186,6 +233,8 @@ function ReserveJerseyTile({
 export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const updateTactics = useGameStore((s) => s.updateTactics);
   const dispatchCommand = useGameStore((s) => s.dispatchCommand);
+  const showToast = useGameStore((s) => s.showToast);
+  const savingStatus = useGameStore((s) => s.savingStatus);
   const gameView = useGameStore((s) => s.gameView);
 
   const [viewMode, setViewMode] = useState<"pitch" | "table">("pitch");
@@ -195,6 +244,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const [renewPlayer, setRenewPlayer] = useState<Player | null>(null);
   const [showSavedTactics, setShowSavedTactics] = useState(false);
   const [presetName, setPresetName] = useState("");
+  const [dragHoverZone, setDragHoverZone] = useState<"bench" | "unlisted" | null>(null);
 
   const isRealistic = save.gameMode === "realistic";
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
@@ -234,9 +284,30 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
   const activeFocus: AttackFocus = userClub.tactics.attackFocus ?? "center";
   const pitchCond = getPitchConditionLabel(userClub.pitchCondition);
 
-  const reservesAll = squad.filter((p) => !starterSet.has(p.id));
-  const benchList = reservesAll.slice(0, 12);
-  const availableList = reservesAll.slice(12);
+  const rawBenchIds =
+    lineup?.orderedBenchIds ??
+    userClub.tactics.benchIds ??
+    squad
+      .filter((p) => !starterSet.has(p.id))
+      .slice(0, 12)
+      .map((p) => p.id);
+  const orderedBenchIds = rawBenchIds.filter(
+    (id, idx, arr) => !starterSet.has(id) && playerById.has(id) && arr.indexOf(id) === idx,
+  );
+  const benchSet = new Set(orderedBenchIds);
+  const benchList = orderedBenchIds
+    .map((id) => playerById.get(id))
+    .filter((p): p is Player => p !== undefined);
+  const unlistedList = squad.filter((p) => !starterSet.has(p.id) && !benchSet.has(p.id));
+  const benchFull = benchList.length >= 12;
+
+  const selectedReserveLayer: "bench" | "unlisted" | null = selectedReserveId
+    ? benchSet.has(selectedReserveId)
+      ? "bench"
+      : unlistedList.some((p) => p.id === selectedReserveId)
+        ? "unlisted"
+        : null
+    : null;
 
   const starterPlayers = orderedStarterIds
     .map((id) => playerById.get(id))
@@ -257,6 +328,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
     formation?: TacticalFormation;
     mentality?: TacticalMentality;
     starterIds?: readonly string[];
+    benchIds?: readonly string[];
     markingStyle?: MarkingStyle;
     attackFocus?: AttackFocus;
     clearCustomSlots?: boolean;
@@ -266,31 +338,104 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
       formation: next.formation ?? userClub.tactics.formation,
       mentality: next.mentality ?? userClub.tactics.mentality,
       starterIds: next.starterIds ?? orderedStarterIds,
+      benchIds: next.benchIds ?? orderedBenchIds,
       markingStyle: next.markingStyle ?? activeMarking,
       attackFocus: next.attackFocus ?? activeFocus,
       clearCustomSlots: next.clearCustomSlots,
     });
   };
 
-  const applySwapOrReplace = (targetSlotIndex: number, sourcePlayerId: string) => {
-    const next = [...orderedStarterIds];
-    const existingIdx = next.indexOf(sourcePlayerId);
+  const saveBench = (nextBenchIds: readonly string[]) => {
+    clearSelection();
+    void dispatchCommand({
+      type: "update_bench",
+      benchIds: [...nextBenchIds],
+    });
+  };
 
-    if (existingIdx !== -1) {
-      if (existingIdx === targetSlotIndex) return;
-      const targetId = next[targetSlotIndex];
-      const sourceId = next[existingIdx];
+  const moveBenchToUnlisted = (playerId: string) => {
+    if (!benchSet.has(playerId)) return;
+    saveBench(orderedBenchIds.filter((id) => id !== playerId));
+  };
+
+  const moveUnlistedToBench = (playerId: string) => {
+    if (benchSet.has(playerId) || starterSet.has(playerId)) return;
+    if (orderedBenchIds.length >= 12) {
+      showToast("Banco cheio (12/12). Arraste ou clique sobre um reserva para trocar.");
+      return;
+    }
+    saveBench([...orderedBenchIds, playerId]);
+  };
+
+  const applySwapOrReplace = (targetSlotIndex: number, sourcePlayerId: string) => {
+    const nextStarters = [...orderedStarterIds];
+    const nextBench = [...orderedBenchIds];
+    const existingStarterIdx = nextStarters.indexOf(sourcePlayerId);
+
+    if (existingStarterIdx !== -1) {
+      // Titular ↔ Titular
+      if (existingStarterIdx === targetSlotIndex) return;
+      const targetId = nextStarters[targetSlotIndex];
+      const sourceId = nextStarters[existingStarterIdx];
       if (!targetId || !sourceId) return;
-      next[targetSlotIndex] = sourceId;
-      next[existingIdx] = targetId;
-    } else if (targetSlotIndex < next.length) {
-      next[targetSlotIndex] = sourcePlayerId;
+      nextStarters[targetSlotIndex] = sourceId;
+      nextStarters[existingStarterIdx] = targetId;
+    } else if (targetSlotIndex < nextStarters.length) {
+      const displacedStarterId = nextStarters[targetSlotIndex]!;
+      nextStarters[targetSlotIndex] = sourcePlayerId;
+      // Banco ↔ Titular keeps displaced starter in that exact bench slot;
+      // Não relacionado ↔ Titular moves displaced starter directly to Não relacionados.
+      const benchIdx = nextBench.indexOf(sourcePlayerId);
+      if (benchIdx !== -1) {
+        nextBench[benchIdx] = displacedStarterId;
+      }
     } else {
-      next.push(sourcePlayerId);
+      nextStarters.push(sourcePlayerId);
     }
 
     clearSelection();
-    saveTactics({ starterIds: next });
+    saveTactics({ starterIds: nextStarters, benchIds: nextBench });
+  };
+
+  const handleSwapBetweenPlayers = (targetPlayerId: string, sourcePlayerId: string) => {
+    if (targetPlayerId === sourcePlayerId) return;
+    const srcStarterIdx = orderedStarterIds.indexOf(sourcePlayerId);
+    const tgtStarterIdx = orderedStarterIds.indexOf(targetPlayerId);
+    const srcBenchIdx = orderedBenchIds.indexOf(sourcePlayerId);
+    const tgtBenchIdx = orderedBenchIds.indexOf(targetPlayerId);
+
+    // If either side is a starter, route through applySwapOrReplace
+    if (tgtStarterIdx !== -1) {
+      applySwapOrReplace(tgtStarterIdx, sourcePlayerId);
+      return;
+    }
+    if (srcStarterIdx !== -1) {
+      applySwapOrReplace(srcStarterIdx, targetPlayerId);
+      return;
+    }
+
+    // Banco ↔ Banco (reorder/swap inside bench)
+    if (srcBenchIdx !== -1 && tgtBenchIdx !== -1) {
+      const next = [...orderedBenchIds];
+      next[srcBenchIdx] = targetPlayerId;
+      next[tgtBenchIdx] = sourcePlayerId;
+      saveBench(next);
+      return;
+    }
+
+    // Não relacionado ↔ Banco (swap exact bench slot)
+    if (srcBenchIdx !== -1 && tgtBenchIdx === -1) {
+      const next = [...orderedBenchIds];
+      next[srcBenchIdx] = targetPlayerId;
+      saveBench(next);
+      return;
+    }
+    if (tgtBenchIdx !== -1 && srcBenchIdx === -1) {
+      const next = [...orderedBenchIds];
+      next[tgtBenchIdx] = sourcePlayerId;
+      saveBench(next);
+      return;
+    }
   };
 
   const handleSlotClick = (slot: SquadPitchSlotDto) => {
@@ -316,16 +461,48 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
       applySwapOrReplace(selectedSlotIndex, player.id);
       return;
     }
-    setSelectedReserveId(selectedReserveId === player.id ? null : player.id);
+    if (selectedReserveId === null) {
+      setSelectedReserveId(player.id);
+      return;
+    }
+    if (selectedReserveId === player.id) {
+      setSelectedReserveId(null);
+      return;
+    }
+    const selIsBench = benchSet.has(selectedReserveId);
+    const tgtIsBench = benchSet.has(player.id);
+    // Allow Banco ↔ Banco, Banco ↔ Não rel., Não rel. ↔ Banco swaps;
+    // clicking another Não rel. when both are Não rel. just moves selection.
+    if (selIsBench || tgtIsBench) {
+      handleSwapBetweenPlayers(player.id, selectedReserveId);
+    } else {
+      setSelectedReserveId(player.id);
+    }
   };
 
-  const toggleStarterTable = (playerId: string) => {
-    let next = [...orderedStarterIds];
-    if (next.includes(playerId)) next = next.filter((id) => id !== playerId);
-    else if (next.length < 11) next.push(playerId);
-    else next[next.length - 1] = playerId;
+  const cyclePlayerLayerTable = (playerId: string) => {
     clearSelection();
-    saveTactics({ starterIds: next });
+    if (starterSet.has(playerId)) {
+      // Titular → Banco (if room) else swap hint
+      if (orderedBenchIds.length >= 12) {
+        showToast("Banco cheio (12/12). Use o modo Campo ou libere uma vaga no banco.");
+        return;
+      }
+      const nextStarters = orderedStarterIds.filter((id) => id !== playerId);
+      saveTactics({ starterIds: nextStarters, benchIds: [...orderedBenchIds, playerId] });
+      return;
+    }
+    if (benchSet.has(playerId)) {
+      // Banco → Não relacionados
+      moveBenchToUnlisted(playerId);
+      return;
+    }
+    // Não relacionado → Banco (if room) else Titular swap hint
+    if (orderedBenchIds.length < 12) {
+      saveBench([...orderedBenchIds, playerId]);
+    } else {
+      showToast("Banco cheio (12/12). Mova alguém do banco para Não relacionados primeiro.");
+    }
   };
 
   const buildRoleHint = (p: Player, role: "captain" | "fk" | "ck"): string => {
@@ -377,6 +554,23 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
           <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-primary)]">
             Química {chemistry}/100
           </span>
+          {savingStatus !== "idle" && (
+            <span
+              className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                savingStatus === "saving"
+                  ? "border-sky-400/40 bg-sky-500/15 text-sky-300"
+                  : savingStatus === "saved"
+                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-300"
+                    : "border-amber-400/40 bg-amber-500/15 text-amber-300"
+              }`}
+            >
+              {savingStatus === "saving"
+                ? "Salvando..."
+                : savingStatus === "saved"
+                  ? "Salvo ✓"
+                  : "Salvo local"}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -451,22 +645,63 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
               onClearSelection={clearSelection}
             />
 
-            {/* Center: Banco de reservas + Jogadores disponíveis + Funções em Campo */}
+            {/* Center: Banco de reservas + Não relacionados + Funções em Campo */}
             <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow">
-              {/* Banco de reservas */}
-              <div>
-                <div className="mb-2 flex items-center justify-between rounded bg-[var(--bg-elevated)] px-2.5 py-1">
-                  <span className="text-xs font-black text-[var(--text-primary)]">
-                    Banco de reservas ({benchList.length}/12)
-                  </span>
-                  <span className="text-[10px] text-[var(--text-secondary)]">
-                    Arraste ou clique para escalar
-                  </span>
+              {/* Banco de reservas (drop target for Não relacionados when < 12) */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragHoverZone !== "bench") setDragHoverZone("bench");
+                }}
+                onDragLeave={() => {
+                  if (dragHoverZone === "bench") setDragHoverZone(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragHoverZone(null);
+                  const sourceId = e.dataTransfer.getData("text/plain");
+                  if (!sourceId) return;
+                  if (starterSet.has(sourceId)) {
+                    showToast("Arraste o titular sobre um jogador do banco para trocar.");
+                    return;
+                  }
+                  if (!benchSet.has(sourceId)) moveUnlistedToBench(sourceId);
+                }}
+                className={`rounded-lg border p-2 transition ${
+                  dragHoverZone === "bench"
+                    ? "border-sky-400 bg-sky-500/10"
+                    : "border-transparent"
+                }`}
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--bg-elevated)] px-2.5 py-1.5">
+                  <div>
+                    <span className="text-xs font-black text-[var(--text-primary)]">
+                      Banco de reservas ({benchList.length}/12)
+                    </span>
+                    <p className="text-[10px] text-[var(--text-secondary)]">
+                      Opções de substituição durante o jogo
+                    </p>
+                  </div>
+                  {selectedReserveLayer === "unlisted" && selectedReserveId ? (
+                    <button
+                      type="button"
+                      disabled={benchFull}
+                      onClick={() => moveUnlistedToBench(selectedReserveId)}
+                      className="rounded border border-sky-400/60 bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30 disabled:opacity-40"
+                    >
+                      ↑ Colocar selecionado no Banco
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-[var(--text-secondary)]">
+                      Arraste ou clique para mover
+                    </span>
+                  )}
                 </div>
 
                 {benchList.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
-                    Nenhum reserva no banco.
+                  <p className="rounded-lg border border-dashed border-[var(--border-subtle)] py-6 text-center text-xs text-[var(--text-secondary)]">
+                    Nenhum reserva relacionado. Arraste ou clique em &ldquo;↑&rdquo; em um jogador abaixo.
                   </p>
                 ) : (
                   <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
@@ -477,11 +712,18 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                         player={p}
                         shirtNumber={shirtNumbers[p.id] ?? "-"}
                         currentDate={save.currentDate}
+                        layer="bench"
+                        benchFull={benchFull}
                         isSelected={selectedReserveId === p.id}
-                        isSwapReady={selectedSlotIndex !== null}
+                        isSwapReady={
+                          selectedSlotIndex !== null ||
+                          (selectedReserveId !== null && selectedReserveId !== p.id)
+                        }
                         isRealistic={isRealistic}
                         onClick={() => handleReserveClick(p)}
                         onDoubleClick={() => setProfilePlayer(p)}
+                        onDropOnTile={(sourceId) => handleSwapBetweenPlayers(p.id, sourceId)}
+                        onQuickMoveLayer={() => moveBenchToUnlisted(p.id)}
                         onRenew={() =>
                           isRealistic
                             ? setRenewPlayer(p)
@@ -496,30 +738,81 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                 )}
               </div>
 
-              {/* Jogadores disponíveis */}
-              {availableList.length > 0 && (
-                <div>
-                  <div className="mb-2 flex items-center justify-between rounded bg-[var(--bg-elevated)] px-2.5 py-1">
+              {/* Não relacionados (always visible as drop target even when empty!) */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragHoverZone !== "unlisted") setDragHoverZone("unlisted");
+                }}
+                onDragLeave={() => {
+                  if (dragHoverZone === "unlisted") setDragHoverZone(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragHoverZone(null);
+                  const sourceId = e.dataTransfer.getData("text/plain");
+                  if (!sourceId) return;
+                  if (starterSet.has(sourceId)) {
+                    showToast("Arraste o titular sobre um jogador não relacionado para trocar.");
+                    return;
+                  }
+                  if (benchSet.has(sourceId)) moveBenchToUnlisted(sourceId);
+                }}
+                className={`rounded-lg border p-2 transition ${
+                  dragHoverZone === "unlisted"
+                    ? "border-amber-400 bg-amber-500/10"
+                    : "border-transparent"
+                }`}
+              >
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--bg-elevated)] px-2.5 py-1.5">
+                  <div>
                     <span className="text-xs font-black text-[var(--text-primary)]">
-                      Jogadores disponíveis ({availableList.length})
+                      Não relacionados ({unlistedList.length})
                     </span>
-                    <span className="text-[10px] text-[var(--text-secondary)]">
-                      Fora do banco
-                    </span>
+                    <p className="text-[10px] text-[var(--text-secondary)]">
+                      Fora da partida — não ficam como opção de troca
+                    </p>
                   </div>
+                  {selectedReserveLayer === "bench" && selectedReserveId ? (
+                    <button
+                      type="button"
+                      onClick={() => moveBenchToUnlisted(selectedReserveId)}
+                      className="rounded border border-amber-400/60 bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-200 hover:bg-amber-500/30"
+                    >
+                      ↓ Mover selecionado para Não relacionados
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-[var(--text-secondary)]">
+                      {benchFull ? "Banco cheio (troque sobre um reserva)" : "Arraste ou use ↑"}
+                    </span>
+                  )}
+                </div>
+
+                {unlistedList.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[var(--border-subtle)] py-4 text-center text-[11px] text-[var(--text-secondary)]">
+                    Todos os jogadores estão relacionados. Arraste um reserva aqui ou use &ldquo;↓&rdquo; para deixá-lo fora da partida.
+                  </p>
+                ) : (
                   <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-                    {availableList.map((p) => (
+                    {unlistedList.map((p) => (
                       <ReserveJerseyTile
                         key={p.id}
                         club={userClub}
                         player={p}
                         shirtNumber={shirtNumbers[p.id] ?? "-"}
                         currentDate={save.currentDate}
+                        layer="unlisted"
+                        benchFull={benchFull}
                         isSelected={selectedReserveId === p.id}
-                        isSwapReady={selectedSlotIndex !== null}
+                        isSwapReady={
+                          selectedSlotIndex !== null || selectedReserveLayer === "bench"
+                        }
                         isRealistic={isRealistic}
                         onClick={() => handleReserveClick(p)}
                         onDoubleClick={() => setProfilePlayer(p)}
+                        onDropOnTile={(sourceId) => handleSwapBetweenPlayers(p.id, sourceId)}
+                        onQuickMoveLayer={() => moveUnlistedToBench(p.id)}
                         onRenew={() =>
                           isRealistic
                             ? setRenewPlayer(p)
@@ -531,8 +824,8 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                       />
                     ))}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {/* Compact Funções em Campo */}
               {starterPlayers.length > 0 && (
@@ -901,24 +1194,32 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
             <tbody className="divide-y divide-[var(--border-subtle)]/50">
               {squad.map((p) => {
                 const isStarter = starterSet.has(p.id);
+                const isBench = benchSet.has(p.id);
                 return (
                   <tr
                     key={p.id}
                     className={
-                      isStarter ? "bg-[var(--accent-primary)]/8" : "hover:bg-[var(--bg-elevated)]/40"
+                      isStarter
+                        ? "bg-[var(--accent-primary)]/8"
+                        : isBench
+                          ? "bg-sky-500/5 hover:bg-sky-500/10"
+                          : "hover:bg-[var(--bg-elevated)]/40"
                     }
                   >
                     <td className="py-2">
                       <button
                         type="button"
-                        onClick={() => toggleStarterTable(p.id)}
+                        onClick={() => cyclePlayerLayerTable(p.id)}
+                        title="Clique para alternar entre Titular, Banco e Não relacionado"
                         className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                           isStarter
                             ? "bg-[var(--accent-primary)] text-slate-950"
-                            : "bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            : isBench
+                              ? "border border-sky-400/50 bg-sky-500/20 text-sky-300"
+                              : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        {isStarter ? "Titular" : "Reserva"}
+                        {isStarter ? "Titular" : isBench ? "Banco" : "Não rel."}
                       </button>
                     </td>
                     <td className="py-2 text-center font-mono font-bold text-[var(--text-secondary)]">

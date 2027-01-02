@@ -102,8 +102,10 @@ export class LocalStorageSaveRepository implements SaveRepository {
       memorySaves.set(gameSave.id, gameSave);
       return;
     }
-    const payload = await encryptAtRest(JSON.stringify(gameSave));
-    const record: StoredEncryptedSave = { id: gameSave.id, payload };
+    const record: StoredEncryptedSave | GameSave =
+      typeof globalThis.crypto?.subtle !== "undefined"
+        ? { id: gameSave.id, payload: await encryptAtRest(JSON.stringify(gameSave)) }
+        : gameSave;
     const db = await openDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_SAVES, "readwrite");

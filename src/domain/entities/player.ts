@@ -44,6 +44,9 @@ export interface PlayerHistorySnapshot {
   readonly marketValue: number;
 }
 
+export type YouthDevelopmentTrend = "surging" | "growing" | "stagnating" | "declining";
+export type YouthInvestmentLevel = "standard" | "focused" | "elite";
+
 export interface Player {
   readonly id: string;
   readonly clubId: string | null;
@@ -76,6 +79,10 @@ export interface Player {
   readonly seasonStats: PlayerSeasonStats;
   readonly loanFromClubId: string | null;
   readonly transferListing?: "none" | "sale" | "loan";
+  readonly youthTrend?: YouthDevelopmentTrend;
+  readonly youthInvestment?: YouthInvestmentLevel;
+  readonly youthInitialPotential?: number;
+  readonly youthLastReport?: string | null;
 }
 
 export function createEmptySeasonStats(): PlayerSeasonStats {

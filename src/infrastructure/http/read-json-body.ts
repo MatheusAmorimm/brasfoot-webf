@@ -1,7 +1,7 @@
 import zlib from "node:zlib";
 import { isGzipJsonEnvelope } from "@/infrastructure/http/json-response";
 
-export const DEFAULT_MAX_DECOMPRESSED_BYTES = 25 * 1024 * 1024;
+export const DEFAULT_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 
 export async function readJsonBody(
   req: Request,

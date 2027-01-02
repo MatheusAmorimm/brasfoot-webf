@@ -38,6 +38,8 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const router = useRouter();
   const createNewSave = useGameStore((s) => s.createNewSave);
   const loading = useGameStore((s) => s.loading);
+  const storeError = useGameStore((s) => s.error);
+  const clearMessages = useGameStore((s) => s.clearMessages);
 
   const [saveName, setSaveName] = useState("Minha Carreira 2027");
   const [managerName, setManagerName] = useState("Treinador");
@@ -55,6 +57,13 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const mountedAtRef = useRef<number>(Date.now());
   const clubsByCountryRef = useRef<Map<string, readonly CatalogClubSummary[]>>(new Map());
+
+  useEffect(() => {
+    if (!open) return;
+    mountedAtRef.current = Date.now();
+    setFormError(null);
+    clearMessages();
+  }, [open, clearMessages]);
 
   useEffect(() => {
     if (!open || regions.length > 0) return;
@@ -162,7 +171,7 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
           : [...new Set([...selectedCodes, selectedClub.countryCode])],
       botCheck: {
         trap: "",
-        elapsedMs: Math.max(0, Date.now() - mountedAtRef.current),
+        elapsedMs: Math.min(86_400_000, Math.max(0, Date.now() - mountedAtRef.current)),
       },
     });
     if (ok) {
@@ -170,6 +179,8 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
       router.push("/game");
     }
   }
+
+  const visibleError = formError ?? storeError;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
@@ -185,8 +196,8 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
             <p className="text-xs text-[var(--text-secondary)]">
               Defina o modo, as ligas e o seu clube.
             </p>
-            {formError && (
-              <p className="mt-1 text-xs font-semibold text-rose-400">{formError}</p>
+            {visibleError && (
+              <p className="mt-1 text-xs font-semibold text-rose-400">{visibleError}</p>
             )}
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar" className="relative z-10">
@@ -372,9 +383,11 @@ export function NewGameWizard({ open, onClose }: NewGameWizardProps) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-6 py-4">
           <div className="text-xs text-[var(--text-secondary)]">
-            {selectedClub ? (
+            {visibleError ? (
+              <span className="font-semibold text-rose-400">{visibleError}</span>
+            ) : selectedClub ? (
               <span>
                 Clube escolhido: <strong className="text-[var(--text-primary)]">{selectedClub.name}</strong> ({selectedClub.stadiumName})
               </span>

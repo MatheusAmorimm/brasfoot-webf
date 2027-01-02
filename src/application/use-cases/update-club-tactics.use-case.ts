@@ -8,13 +8,32 @@ import type { Player } from "@/domain/entities/player";
 import { calculateTeamChemistry } from "@/domain/services/chemistry-calculator";
 import {
   arrangeStartersForFormation,
+  autoPickBenchIds,
   autoPickBestLineup,
   FORMATION_SLOTS,
+  MAX_BENCH_SIZE,
   resolveSquadLineup,
   TACTICAL_PITCH_ZONES,
 } from "@/domain/services/lineup-service";
 
 export type { ClubTacticsCommand, ClubTacticsResultDto };
+
+function sanitizeBenchIds(
+  rawBenchIds: readonly string[],
+  starterIds: readonly string[],
+  playerById: ReadonlyMap<string, Player>,
+): string[] {
+  const starterSet = new Set(starterIds);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of rawBenchIds) {
+    if (starterSet.has(id) || seen.has(id) || !playerById.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= MAX_BENCH_SIZE) break;
+  }
+  return out;
+}
 
 function findNearestZoneId(x: number, y: number): string {
   let best = TACTICAL_PITCH_ZONES[0]!;
@@ -80,6 +99,25 @@ export function updateClubTactics(params: {
       slotOrdered = nextStarterIds.length === 11;
     }
 
+    let nextBenchIds: readonly string[] | undefined = club.tactics.benchIds;
+    if (command.benchIds !== undefined) {
+      nextBenchIds = sanitizeBenchIds(command.benchIds, nextStarterIds, playerById);
+    } else if (club.tactics.benchIds !== undefined) {
+      const nextStarterSet = new Set(nextStarterIds);
+      const removedStarters = club.tactics.starterIds.filter((id) => !nextStarterSet.has(id));
+      const addedFromBench = new Set(
+        nextStarterIds.filter((id) => club.tactics.benchIds?.includes(id)),
+      );
+      const remPool = [...removedStarters];
+      const reconciled = club.tactics.benchIds.map((id) => {
+        if (addedFromBench.has(id) && remPool.length > 0) {
+          return remPool.shift()!;
+        }
+        return id;
+      });
+      nextBenchIds = sanitizeBenchIds(reconciled, nextStarterIds, playerById);
+    }
+
     nextTactics = {
       ...club.tactics,
       formation: command.formation,
@@ -87,10 +125,19 @@ export function updateClubTactics(params: {
       markingStyle: command.markingStyle ?? club.tactics.markingStyle,
       attackFocus: command.attackFocus ?? club.tactics.attackFocus,
       starterIds: nextStarterIds,
+      benchIds: nextBenchIds,
       slotOrdered,
       customSlots: clearCustom ? undefined : club.tactics.customSlots,
     };
     toast = `Tática atualizada (${command.formation}).`;
+  } else if (command.type === "update_bench") {
+    const orderedStarterIds = resolveSquadLineup(club, seniorSquad).orderedStarterIds;
+    const nextBenchIds = sanitizeBenchIds(command.benchIds, orderedStarterIds, playerById);
+    nextTactics = {
+      ...club.tactics,
+      benchIds: nextBenchIds,
+    };
+    toast = "Relacionados atualizados!";
   } else if (command.type === "update_roles") {
     nextTactics = {
       ...club.tactics,
@@ -102,10 +149,12 @@ export function updateClubTactics(params: {
   } else if (command.type === "auto_pick_lineup") {
     const nextFormation = command.formation ?? club.tactics.formation;
     const starterIds = autoPickBestLineup(seniorSquad, nextFormation, currentDate);
+    const benchIds = autoPickBenchIds(seniorSquad, starterIds, currentDate);
     nextTactics = {
       ...club.tactics,
       formation: nextFormation,
       starterIds,
+      benchIds,
       slotOrdered: starterIds.length === 11,
       customSlots: undefined,
     };
@@ -115,7 +164,9 @@ export function updateClubTactics(params: {
     if (zone && command.slotIndex >= 0 && command.slotIndex < 11) {
       const currentSlots = buildCustomSlotsFromClub(club);
       const occupied = currentSlots.some(
-        (s) => s.index !== command.slotIndex && s.zoneId === zone.zoneId,
+        (s) =>
+          s.index !== command.slotIndex &&
+          Math.hypot(s.xPercent - zone.xPercent, s.yPercent - zone.yPercent) < 8,
       );
       if (!occupied && zone.sector !== "GK" && command.slotIndex !== 0) {
         const nextSlots = currentSlots.map((s) =>
@@ -221,6 +272,7 @@ export function updateClubTactics(params: {
       fit: rs.fit,
     })),
     orderedStarterIds: resolved.orderedStarterIds,
+    orderedBenchIds: resolved.orderedBenchIds,
     shirtNumbersByPlayerId: resolved.shirtNumbersByPlayerId,
     ratings: resolved.ratings,
     roles: resolved.roles,

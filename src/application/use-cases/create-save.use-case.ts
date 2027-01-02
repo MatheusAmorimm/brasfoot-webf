@@ -22,6 +22,7 @@ import { createInitialInternationalTournaments } from "@/domain/services/nationa
 import { createInitialInboxEmails } from "@/domain/services/inbox-service";
 import { runSeasonSanityCheck } from "@/domain/services/season-transition-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
+import { seedInitialYouthSquad } from "@/domain/services/youth-academy-service";
 import type {
   ClimateZone,
   Confederation,
@@ -243,16 +244,60 @@ export function createSaveFromCatalog(
       ? rawCfg
       : rawCfg.slice(0, input.gameMode === "classic" || isMajor ? 2 : 1);
 
+    const userAssetKeyLower = (userCatalogClub.assetKey ?? userCatalogClub.slug).toLowerCase();
+    const stateDefs = isBrazil
+      ? catalog.stateCompetitions
+          .filter((s) => s.stateCode === userStateCode)
+          .sort((a, b) => a.tier - b.tier)
+      : [];
+    const viableStateDefs = isBrazil
+      ? stateDefs
+          .map((st) => {
+            const assetKeys = st.memberAssetKeys.length > 0 ? st.memberAssetKeys : st.memberSlugs;
+            const memberClubs: RawClub[] = [];
+            const seenMembers = new Set<string>();
+            for (const key of assetKeys) {
+              const found = clubByAssetKey.get(key.toLowerCase());
+              if (found && !seenMembers.has(found.id)) {
+                seenMembers.add(found.id);
+                memberClubs.push(found);
+              }
+            }
+            const validMembers = evenSlice(memberClubs, memberClubs.length);
+            return { st, memberClubs, validMembers };
+          })
+          .filter((entry) => entry.validMembers.length >= 4)
+      : [];
+    const userInAnyStateDef =
+      isBrazil &&
+      isUserCountry &&
+      viableStateDefs.length > 0 &&
+      stateDefs.some((st) => {
+        const assetKeys = st.memberAssetKeys.length > 0 ? st.memberAssetKeys : st.memberSlugs;
+        return assetKeys.some((k) => k.toLowerCase() === userAssetKeyLower);
+      });
+
     let cursor = 0;
     const regionClubIds: string[] = [];
 
-    for (const cfg of cfgList) {
+    for (let cfgIdx = 0; cfgIdx < cfgList.length; cfgIdx++) {
+      const cfg = cfgList[cfgIdx]!;
       const remaining = countryClubs.slice(cursor);
       const targetSize = useFullCfg
         ? cfg.clubCount
         : Math.min(cfg.clubCount, input.gameMode === "realistic" && !isMajor ? 8 : 16);
       const chosen = evenSlice(remaining, targetSize);
       if (chosen.length < 4) break;
+      if (
+        cfgIdx === cfgList.length - 1 &&
+        isUserCountry &&
+        !clubMap.has(userCatalogClub.id) &&
+        !userInAnyStateDef &&
+        !chosen.some((c) => c.id === userCatalogClub.id) &&
+        remaining.some((c) => c.id === userCatalogClub.id)
+      ) {
+        chosen[chosen.length - 1] = userCatalogClub;
+      }
       cursor += chosen.length;
 
       const groupCount =
@@ -270,7 +315,12 @@ export function createSaveFromCatalog(
         division: cfg.division,
         clubCount: chosen.length,
         promotedCount: cfg.division > 1 ? Math.max(2, rawCfg[cfg.division - 2]?.relegatedCount ?? 2) : 0,
-        relegatedCount: cfg.division < cfgList.length ? cfg.relegatedCount : 0,
+        relegatedCount:
+          isBrazil && cfg.division === 4
+            ? Math.max(4, cfg.relegatedCount || 8)
+            : cfg.division < cfgList.length
+              ? cfg.relegatedCount
+              : 0,
         doubleRoundRobin: cfg.doubleRoundRobin,
         stateCode: null,
         seasonStartMonth: region.calendarType === "annual" ? 1 : 8,
@@ -348,23 +398,22 @@ export function createSaveFromCatalog(
 
     // Brazil State Championship tiers from brasil-2026.properties (EXACT members & rules!)
     if (isBrazil) {
-      const stateDefs = catalog.stateCompetitions
-        .filter((s) => s.stateCode === userStateCode)
-        .sort((a, b) => a.tier - b.tier);
-
-      for (const st of stateDefs) {
-        const assetKeys = st.memberAssetKeys.length > 0 ? st.memberAssetKeys : st.memberSlugs;
-        const memberClubs: RawClub[] = [];
-        const seenMembers = new Set<string>();
-        for (const key of assetKeys) {
-          const found = clubByAssetKey.get(key.toLowerCase());
-          if (found && !seenMembers.has(found.id)) {
-            seenMembers.add(found.id);
-            memberClubs.push(found);
+      for (let stIdx = 0; stIdx < viableStateDefs.length; stIdx++) {
+        const { st, memberClubs, validMembers } = viableStateDefs[stIdx]!;
+        if (isUserCountry) {
+          if (
+            memberClubs.some((c) => c.id === userCatalogClub.id) &&
+            !validMembers.some((c) => c.id === userCatalogClub.id)
+          ) {
+            validMembers[validMembers.length - 1] = userCatalogClub;
+          } else if (
+            stIdx === viableStateDefs.length - 1 &&
+            !clubMap.has(userCatalogClub.id) &&
+            !validMembers.some((c) => c.id === userCatalogClub.id)
+          ) {
+            validMembers[validMembers.length - 1] = userCatalogClub;
           }
         }
-        const validMembers = evenSlice(memberClubs, memberClubs.length);
-        if (validMembers.length < 4) continue;
 
         const stateLeague: League = {
           id: rng.uuid(),
@@ -447,12 +496,11 @@ export function createSaveFromCatalog(
       }
     }
 
-    // Ensure user's chosen club is present even if from a country/state outside configured slices
+    // Fail explicitly rather than inserting an orphan club with no league or state division
     if (isUserCountry && !clubMap.has(userCatalogClub.id)) {
-      const built = buildClubAndPlayers(userCatalogClub, region, null, null, baseYear, range.startDate, rng);
-      clubMap.set(userCatalogClub.id, built.club);
-      players.push(...built.clubPlayers);
-      regionClubIds.push(userCatalogClub.id);
+      throw new Error(
+        `Clube "${userCatalogClub.name}" não pôde ser alocado em uma divisão válida.`,
+      );
     }
 
     // National Cup
@@ -506,6 +554,7 @@ export function createSaveFromCatalog(
       division: 1,
       calendarType: anchorRegion.calendarType,
       baseYear,
+      competitionName: name,
     });
     const league: League = {
       id: rng.uuid(),
@@ -574,6 +623,15 @@ export function createSaveFromCatalog(
   const deconflictedFixtures = resolveFixtureDateConflicts(fixtures, leagueById);
 
   const userClubFinal = clubMap.get(userCatalogClub.id);
+  const userRegion = regionByCode.get(userCatalogClub.countryCode);
+  const startDate = userRegion?.calendarType === "european" ? `${baseYear}-08-01` : `${baseYear}-01-01`;
+
+  // Seed 6 initial youth academy prospects (3 Sub-17 + 3 Sub-20) for the user's club only
+  const initialYouthPlayers = userClubFinal
+    ? seedInitialYouthSquad(userClubFinal, userRegion?.countryCode ?? "BRA", baseYear, rng)
+    : [];
+  const allPlayers = [...patchedPlayers, ...initialYouthPlayers];
+
   const userStateName = userClubFinal?.stateLeagueId
     ? leagues.find((l) => l.id === userClubFinal.stateLeagueId)?.name
     : undefined;
@@ -586,7 +644,7 @@ export function createSaveFromCatalog(
     leagues,
     seasons,
     clubs,
-    players: patchedPlayers,
+    players: allPlayers,
     playerHistory: [],
     contracts: [],
     sponsorships: [],
@@ -598,12 +656,12 @@ export function createSaveFromCatalog(
     news: [
       {
         id: rng.uuid(),
-        publishedDate: `${baseYear}-01-08`,
+        publishedDate: startDate,
         category: "season_transition",
         title: `${cleanManagerName} assume o comando do ${userCatalogClub.name}!`,
         body: userNatName
           ? `Disputando ${userNatName}${userStateName ? ` e ${userStateName}` : ""} na temporada ${baseYear}.`
-          : `Disputando ${userStateName ?? "competição estadual"} (Sem Divisão Nacional — busque vaga na Série D!).`,
+          : `Disputando ${userStateName ?? "competição estadual"} (Sem Divisão Nacional — chegue às eliminatórias estaduais para garantir vaga na Série D!).`,
         relatedClubId: userCatalogClub.id,
       },
     ],
@@ -618,9 +676,6 @@ export function createSaveFromCatalog(
       throw new Error(`Sanity check falhou em ${region.name}: ${check.errors.join("; ")}`);
     }
   }
-
-  const userRegion = regionByCode.get(userCatalogClub.countryCode);
-  const startDate = userRegion?.calendarType === "european" ? `${baseYear}-08-01` : `${baseYear}-01-08`;
 
   const initialSave: GameSave = {
     id: rng.uuid(),

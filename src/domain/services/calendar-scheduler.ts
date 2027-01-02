@@ -111,8 +111,16 @@ export function getCompetitionDateRange(params: {
   readonly division: number;
   readonly calendarType: "annual" | "european";
   readonly baseYear: number;
+  readonly competitionName?: string;
 }): DateWindow {
-  const { countryCode, competitionType, division, calendarType, baseYear } = params;
+  const {
+    countryCode,
+    competitionType,
+    division,
+    calendarType,
+    baseYear,
+    competitionName,
+  } = params;
   const code = countryCode.toUpperCase();
   const labelAnnual = `${baseYear}`;
   const labelEuro = `${baseYear}/${String(baseYear + 1).slice(-2)}`;
@@ -124,22 +132,22 @@ export function getCompetitionDateRange(params: {
     if (competitionType === "state_cup") {
       return {
         startDate: `${baseYear}-01-10`,
-        endDate: `${baseYear}-03-21`,
+        endDate: `${baseYear}-03-07`,
         label: labelAnnual,
       };
     }
     if (competitionType === "league") {
       if (division === 1) {
         return {
-          startDate: `${baseYear}-03-28`,
-          endDate: `${baseYear}-12-05`,
+          startDate: `${baseYear}-01-27`,
+          endDate: `${baseYear}-12-01`,
           label: labelAnnual,
           blockedRanges: wcBreak,
         };
       }
       if (division === 2) {
         return {
-          startDate: `${baseYear}-03-27`,
+          startDate: `${baseYear}-03-20`,
           endDate: `${baseYear}-11-27`,
           label: labelAnnual,
           blockedRanges: wcBreak,
@@ -161,14 +169,22 @@ export function getCompetitionDateRange(params: {
     }
     if (competitionType === "national_cup") {
       return {
-        startDate: `${baseYear}-02-17`,
+        startDate: `${baseYear}-01-06`,
         endDate: `${baseYear}-12-05`,
         label: labelAnnual,
         blockedRanges: wcBreak,
       };
     }
+    if (competitionName?.toLowerCase().includes("sul-americana")) {
+      return {
+        startDate: `${baseYear}-02-23`,
+        endDate: `${baseYear}-11-20`,
+        label: labelAnnual,
+        blockedRanges: wcBreak,
+      };
+    }
     return {
-      startDate: `${baseYear}-04-07`,
+      startDate: `${baseYear}-02-02`,
       endDate: `${baseYear}-11-27`,
       label: labelAnnual,
       blockedRanges: wcBreak,
@@ -183,12 +199,33 @@ export function getCompetitionDateRange(params: {
         label: labelEuro,
       };
     }
+    if (code === "ESP" && competitionType === "league") {
+      return {
+        startDate: `${baseYear}-08-15`,
+        endDate: `${baseYear + 1}-05-28`,
+        label: labelEuro,
+      };
+    }
+    if (code === "ITA" && competitionType === "league") {
+      return {
+        startDate: `${baseYear}-08-22`,
+        endDate: `${baseYear + 1}-05-28`,
+        label: labelEuro,
+      };
+    }
     if (code === "ALE" && competitionType === "league") {
       return {
         startDate: `${baseYear}-08-20`,
         endDate: `${baseYear + 1}-05-13`,
         label: labelEuro,
         blockedRanges: [{ start: `${baseYear}-12-20`, end: `${baseYear + 1}-01-06` }],
+      };
+    }
+    if (code === "FRA" && competitionType === "league") {
+      return {
+        startDate: `${baseYear}-08-20`,
+        endDate: `${baseYear + 1}-05-27`,
+        label: labelEuro,
       };
     }
     if (competitionType === "national_cup") {
@@ -200,8 +237,8 @@ export function getCompetitionDateRange(params: {
     }
     if (competitionType === "continental_cup") {
       return {
-        startDate: `${baseYear}-09-15`,
-        endDate: `${baseYear + 1}-05-29`,
+        startDate: `${baseYear}-09-08`,
+        endDate: `${baseYear + 1}-06-05`,
         label: labelEuro,
       };
     }

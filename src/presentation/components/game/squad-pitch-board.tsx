@@ -156,7 +156,10 @@ export function SquadPitchBoard({
           }
           if (sIdxRaw !== null && sIdxRaw !== undefined && sIdxRaw !== "") {
             const parsed = Number.parseInt(sIdxRaw, 10);
-            if (!Number.isNaN(parsed)) setDraggingSlotIndex(parsed);
+            if (!Number.isNaN(parsed)) {
+              e.dataTransfer.setData("application/x-brasfoot-slot", String(parsed));
+              requestAnimationFrame(() => setDraggingSlotIndex(parsed));
+            }
           }
         }}
         onDragEndCapture={() => {
@@ -231,9 +234,17 @@ export function SquadPitchBoard({
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
+                  const rawSlot = e.dataTransfer.getData("application/x-brasfoot-slot");
+                  const parsedSlot = rawSlot ? Number.parseInt(rawSlot, 10) : Number.NaN;
+                  const targetSlot =
+                    !Number.isNaN(parsedSlot) && parsedSlot >= 1 && parsedSlot <= 10
+                      ? parsedSlot
+                      : activeSlotIdx;
                   setHoverZoneId(null);
                   setDraggingSlotIndex(null);
-                  onMoveSlotToZone(activeSlotIdx, zone.zoneId);
+                  if (targetSlot >= 1 && targetSlot <= 10) {
+                    onMoveSlotToZone(targetSlot, zone.zoneId);
+                  }
                 }}
                 title={`Mover jogador para ${zone.label}`}
                 style={{

@@ -80,7 +80,18 @@ function isGzipEnvelope(raw: unknown): raw is { __gz: "v1"; data: string } {
  * `{ __gz: "v1", data }` envelopes sent by large backend endpoints.
  */
 export async function parseApiJson<T>(res: Response): Promise<T> {
-  const parsed: unknown = await res.json();
+  const rawText = await res.text();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    if (!res.ok) {
+      return {
+        error: "Não foi possível processar a resposta do servidor. Tente novamente.",
+      } as T;
+    }
+    throw new Error("Não foi possível processar a resposta do servidor. Tente novamente.");
+  }
   if (isGzipEnvelope(parsed)) {
     if (typeof DecompressionStream === "undefined") {
       throw new Error("Navegador sem suporte à descompressão de dados.");

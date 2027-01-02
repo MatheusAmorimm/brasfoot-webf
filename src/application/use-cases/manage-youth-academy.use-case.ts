@@ -1,16 +1,12 @@
-import {
-  createEmptySeasonStats,
-  type Player,
-  type PlayerAttributes,
-} from "@/domain/entities/player";
+import type { YouthInvestmentLevel } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
-import {
-  calculateMarketValue,
-  calculateMonthlyWage,
-  calculateOverall,
-} from "@/domain/services/overall-calculator";
+import { calculateMonthlyWage } from "@/domain/services/overall-calculator";
 import { clamp, createSeededRng, parseIsoDate } from "@/domain/services/seeded-rng";
-import type { Position } from "@/domain/types/enums";
+import {
+  generateYouthProspect,
+  getYouthPlayerInvestmentCost,
+  getYouthReopenCost,
+} from "@/domain/services/youth-academy-service";
 
 export function getYouthUpgradeCost(currentLevel: number): number {
   return 1_500_000 + currentLevel * 40_000;
@@ -24,7 +20,7 @@ export interface YouthActionResult {
   readonly ok: boolean;
   readonly error?: string;
   readonly save: GameSave;
-  readonly player?: Player;
+  readonly player?: GameSave["world"]["players"][number];
 }
 
 export function upgradeYouthAcademy(
@@ -33,6 +29,13 @@ export function upgradeYouthAcademy(
 ): YouthActionResult {
   const club = gameSave.world.clubs.find((c) => c.id === clubId);
   if (!club) return { ok: false, error: "Clube não encontrado.", save: gameSave };
+  if (club.youthAcademyClosed) {
+    return {
+      ok: false,
+      error: "As categorias de base estão desativadas. Reative-as para investir.",
+      save: gameSave,
+    };
+  }
   if (club.youthLevel >= 99) {
     return { ok: false, error: "A estrutura da base já está no nível máximo (99).", save: gameSave };
   }
@@ -64,6 +67,13 @@ export function recruitYouthProspect(
 ): YouthActionResult {
   const club = gameSave.world.clubs.find((c) => c.id === clubId);
   if (!club) return { ok: false, error: "Clube não encontrado.", save: gameSave };
+  if (club.youthAcademyClosed) {
+    return {
+      ok: false,
+      error: "As categorias de base estão desativadas. Reative-as para fazer peneiras.",
+      save: gameSave,
+    };
+  }
 
   const cost = getYouthRecruitCost(category);
   if (club.finances.balance < cost) {
@@ -72,72 +82,14 @@ export function recruitYouthProspect(
 
   const rng = createSeededRng(gameSave.rngState);
   const region = gameSave.world.regions.find((r) => r.id === club.regionId);
-  const positions: readonly Position[] = [
-    "GOL", "ZAG", "LD", "LE", "ALA", "VOL", "MC", "MEI", "MD", "ME", "PD", "PE", "SA", "ATA",
-  ];
-  const position = rng.pick(positions);
-  const age = category === "sub17" ? rng.int(15, 17) : rng.int(18, 20);
-  const base = clamp(
-    Math.round(44 + club.youthLevel * 0.28 + (category === "sub20" ? 5 : 0) + rng.int(-4, 6)),
-    40,
-    72,
-  );
-  const potential = clamp(base + rng.int(14, 28), base + 8, 95);
-
-  const attributes: PlayerAttributes =
-    position === "GOL"
-      ? {
-          kind: "goalkeeper",
-          diving: clamp(base + rng.int(-3, 5), 35, 92),
-          handling: clamp(base + rng.int(-3, 4), 35, 92),
-          kicking: clamp(base + rng.int(-5, 4), 35, 90),
-          reflexes: clamp(base + rng.int(-2, 6), 35, 92),
-          speed: clamp(base - 8 + rng.int(-4, 4), 30, 82),
-          positioning: clamp(base + rng.int(-3, 4), 35, 92),
-        }
-      : {
-          kind: "outfield",
-          pace: clamp(base + rng.int(-4, 9), 35, 94),
-          shooting: clamp(base + rng.int(-8, 7), 30, 92),
-          passing: clamp(base + rng.int(-6, 7), 30, 92),
-          dribbling: clamp(base + rng.int(-5, 8), 30, 92),
-          defending: clamp(base + rng.int(-10, 7), 28, 90),
-          physical: clamp(base + rng.int(-7, 6), 30, 90),
-        };
-
-  const overall = calculateOverall(position, attributes);
-  const firstNames = ["Kauã", "Endrick", "Davi", "Gustavo", "Vitor", "Henrique", "Bernardo", "Samuel", "Felipe", "Yago"];
-  const lastNames = ["Rocha", "Alves", "Ferreira", "Nunes", "Carvalho", "Teixeira", "Martins", "Duarte", "Moura", "Lima"];
   const year = parseIsoDate(gameSave.currentDate).year;
-
-  const prospect: Player = {
-    id: rng.uuid(),
-    clubId: club.id,
-    name: `${rng.pick(firstNames)} ${rng.pick(lastNames)}`,
-    age,
-    nationalityCode: region?.countryCode ?? "BRA",
-    primaryPosition: position,
-    secondaryPositions: [],
-    preferredFoot: rng.chance(0.28) ? "left" : "right",
-    attributes,
-    overall,
-    potential,
-    playStyles: potential >= 86 ? [position === "ATA" ? "clinical_finisher" : "playmaker"] : [],
-    marketValue: calculateMarketValue(overall, age, potential, club.reputation),
-    wage: Math.round(calculateMonthlyWage(overall, club.reputation) * 0.4),
-    contractEndDate: `${year + 4}-12-31`,
-    releaseClauseDomestic: null,
-    releaseClauseInternational: null,
-    morale: 84,
-    stamina: 100,
-    injuredUntil: null,
-    suspendedMatches: 0,
-    isYouth: true,
-    isStarter: false,
-    seasonsAtClub: 0,
-    seasonStats: createEmptySeasonStats(),
-    loanFromClubId: null,
-  };
+  const prospect = generateYouthProspect(
+    club,
+    region?.countryCode ?? "BRA",
+    category,
+    year,
+    rng,
+  );
 
   const clubs = gameSave.world.clubs.map((c) =>
     c.id === clubId ? { ...c, finances: { ...c.finances, balance: c.finances.balance - cost } } : c,
@@ -153,6 +105,216 @@ export function recruitYouthProspect(
         ...gameSave.world,
         clubs,
         players: [...gameSave.world.players, prospect],
+      },
+    },
+  };
+}
+
+export function investInYouthPlayer(
+  gameSave: GameSave,
+  clubId: string,
+  playerId: string,
+  level: YouthInvestmentLevel,
+): YouthActionResult {
+  const club = gameSave.world.clubs.find((c) => c.id === clubId);
+  if (!club) return { ok: false, error: "Clube não encontrado.", save: gameSave };
+  if (club.youthAcademyClosed) {
+    return { ok: false, error: "As categorias de base estão desativadas.", save: gameSave };
+  }
+  const player = gameSave.world.players.find(
+    (p) => p.id === playerId && p.clubId === clubId && p.isYouth,
+  );
+  if (!player) return { ok: false, error: "Jogador da base não encontrado.", save: gameSave };
+
+  const currentLevel: YouthInvestmentLevel = player.youthInvestment ?? "standard";
+  if (currentLevel === level) {
+    return { ok: true, save: gameSave, player };
+  }
+
+  const cost = getYouthPlayerInvestmentCost(level, club.youthLevel);
+  if (cost > 0 && club.finances.balance < cost) {
+    return { ok: false, error: "Saldo insuficiente para investir neste jogador.", save: gameSave };
+  }
+
+  const reportByLevel: Readonly<Record<YouthInvestmentLevel, string>> = {
+    standard: "Acompanhamento padrão das categorias de base.",
+    focused: "Em programa de treino individualizado com foco em evolução.",
+    elite: "Projeto especial da diretoria: acompanhamento técnico e físico integral.",
+  };
+
+  const rng = createSeededRng(gameSave.rngState);
+  const updatedPlayer = {
+    ...player,
+    youthInvestment: level,
+    morale: clamp(player.morale + (level === "elite" ? 6 : level === "focused" ? 3 : 0), 30, 100),
+    youthLastReport: reportByLevel[level],
+  };
+
+  const clubs = gameSave.world.clubs.map((c) =>
+    c.id === clubId ? { ...c, finances: { ...c.finances, balance: c.finances.balance - cost } } : c,
+  );
+  const players = gameSave.world.players.map((p) => (p.id === playerId ? updatedPlayer : p));
+  const news =
+    level === "standard"
+      ? gameSave.world.news
+      : [
+          ...gameSave.world.news,
+          {
+            id: rng.uuid(),
+            publishedDate: gameSave.currentDate,
+            category: "season_transition" as const,
+            title: `${club.name} investe no desenvolvimento de ${player.name}`,
+            body: `Plano "${level === "elite" ? "Projeto Especial" : "Treino Individual"}" ativado para acelerar o crescimento da promessa.`,
+            relatedClubId: club.id,
+          },
+        ].slice(-150);
+
+  return {
+    ok: true,
+    player: updatedPlayer,
+    save: {
+      ...gameSave,
+      rngState: rng.state,
+      world: { ...gameSave.world, clubs, players, news },
+    },
+  };
+}
+
+export function dismissYouthPlayer(
+  gameSave: GameSave,
+  clubId: string,
+  playerId: string,
+): YouthActionResult {
+  const club = gameSave.world.clubs.find((c) => c.id === clubId);
+  const player = gameSave.world.players.find(
+    (p) => p.id === playerId && p.clubId === clubId && p.isYouth,
+  );
+  if (!club || !player) {
+    return { ok: false, error: "Jogador da base não encontrado.", save: gameSave };
+  }
+
+  const rng = createSeededRng(gameSave.rngState);
+  const players = gameSave.world.players.filter((p) => p.id !== playerId);
+
+  return {
+    ok: true,
+    save: {
+      ...gameSave,
+      rngState: rng.state,
+      world: {
+        ...gameSave.world,
+        players,
+        news: [
+          ...gameSave.world.news,
+          {
+            id: rng.uuid(),
+            publishedDate: gameSave.currentDate,
+            category: "season_transition" as const,
+            title: `${club.name} dispensa ${player.name} das categorias de base`,
+            body: `O atleta ${player.name} (${player.primaryPosition}, ${player.age}a) foi desligado da base.`,
+            relatedClubId: club.id,
+          },
+        ].slice(-150),
+      },
+    },
+  };
+}
+
+export function closeYouthAcademy(
+  gameSave: GameSave,
+  clubId: string,
+): YouthActionResult {
+  const club = gameSave.world.clubs.find((c) => c.id === clubId);
+  if (!club) return { ok: false, error: "Clube não encontrado.", save: gameSave };
+  if (club.youthAcademyClosed) {
+    return { ok: false, error: "As categorias de base já estão desativadas.", save: gameSave };
+  }
+
+  const rng = createSeededRng(gameSave.rngState);
+  const clubs = gameSave.world.clubs.map((c) =>
+    c.id === clubId ? { ...c, youthAcademyClosed: true } : c,
+  );
+  const players = gameSave.world.players.filter(
+    (p) => !(p.clubId === clubId && p.isYouth),
+  );
+
+  return {
+    ok: true,
+    save: {
+      ...gameSave,
+      rngState: rng.state,
+      world: {
+        ...gameSave.world,
+        clubs,
+        players,
+        news: [
+          ...gameSave.world.news,
+          {
+            id: rng.uuid(),
+            publishedDate: gameSave.currentDate,
+            category: "season_transition" as const,
+            title: `${club.name} encerra temporariamente as categorias de base`,
+            body: `${club.name} encerra temporariamente as categorias de base para conter custos.`,
+            relatedClubId: club.id,
+          },
+        ].slice(-150),
+      },
+    },
+  };
+}
+
+export function reopenYouthAcademy(
+  gameSave: GameSave,
+  clubId: string,
+): YouthActionResult {
+  const club = gameSave.world.clubs.find((c) => c.id === clubId);
+  if (!club) return { ok: false, error: "Clube não encontrado.", save: gameSave };
+  if (!club.youthAcademyClosed) {
+    return { ok: false, error: "As categorias de base já estão ativas.", save: gameSave };
+  }
+  const cost = getYouthReopenCost(club);
+  if (club.finances.balance < cost) {
+    return { ok: false, error: "Saldo insuficiente para reativar a base.", save: gameSave };
+  }
+
+  const rng = createSeededRng(gameSave.rngState);
+  const region = gameSave.world.regions.find((r) => r.id === club.regionId);
+  const nat = region?.countryCode ?? "BRA";
+  const year = parseIsoDate(gameSave.currentDate).year;
+  const freshClub = {
+    ...club,
+    youthAcademyClosed: false,
+    finances: { ...club.finances, balance: club.finances.balance - cost },
+  };
+  const freshProspects = [
+    generateYouthProspect(freshClub, nat, "sub17", year, rng),
+    generateYouthProspect(freshClub, nat, "sub17", year, rng),
+    generateYouthProspect(freshClub, nat, "sub20", year, rng),
+    generateYouthProspect(freshClub, nat, "sub20", year, rng),
+  ];
+
+  const clubs = gameSave.world.clubs.map((c) => (c.id === clubId ? freshClub : c));
+
+  return {
+    ok: true,
+    save: {
+      ...gameSave,
+      rngState: rng.state,
+      world: {
+        ...gameSave.world,
+        clubs,
+        players: [...gameSave.world.players, ...freshProspects],
+        news: [
+          ...gameSave.world.news,
+          {
+            id: rng.uuid(),
+            publishedDate: gameSave.currentDate,
+            category: "season_transition" as const,
+            title: `${club.name} reativa as categorias de base!`,
+            body: `Com 4 novos atletas integrados, o ${club.name} retoma o trabalho de formação.`,
+            relatedClubId: club.id,
+          },
+        ].slice(-150),
       },
     },
   };
@@ -198,4 +360,3 @@ export function promoteYouthPlayer(
     },
   };
 }
-

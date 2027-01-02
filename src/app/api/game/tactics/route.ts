@@ -25,9 +25,14 @@ const commandSchema = z.discriminatedUnion("type", [
     formation: formationSchema,
     mentality: z.enum(["defensive", "balanced", "attacking"]),
     starterIds: z.array(z.string().min(1)).max(11),
+    benchIds: z.array(z.string().min(1)).max(12).optional(),
     markingStyle: z.enum(["light", "heavy", "very_heavy"]).optional(),
     attackFocus: z.enum(["center", "wings"]).optional(),
     clearCustomSlots: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("update_bench"),
+    benchIds: z.array(z.string().min(1)).max(12),
   }),
   z.object({
     type: z.literal("update_roles"),

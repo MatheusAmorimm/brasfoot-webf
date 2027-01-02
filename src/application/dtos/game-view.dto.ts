@@ -8,6 +8,7 @@ import type { Club, TicketPriceTier, TrainingFocus } from "@/domain/entities/clu
 import type { StandingRow } from "@/domain/entities/competition";
 import type { Fixture, MatchEvent, MatchWeatherSnapshot } from "@/domain/entities/fixture";
 import type { ManagerEmail } from "@/domain/entities/inbox";
+import type { YouthInvestmentLevel } from "@/domain/entities/player";
 import type { GameSave } from "@/domain/entities/save";
 import type { BankCreditProfile } from "@/domain/services/bank-credit-service";
 import type { BoardEvaluation } from "@/domain/services/board-service";
@@ -74,6 +75,7 @@ export interface SquadLineupViewDto {
   readonly isCustomFormation?: boolean;
   readonly slots: readonly SquadPitchSlotDto[];
   readonly orderedStarterIds: readonly string[];
+  readonly orderedBenchIds?: readonly string[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
   readonly ratings: SquadRatingsDto;
   readonly roles: SquadRolesDto;
@@ -138,6 +140,10 @@ export interface GameDerivedViewDto {
     readonly upgradeCost: number;
     readonly sub17Cost: number;
     readonly sub20Cost: number;
+    readonly focusedCost: number;
+    readonly eliteCost: number;
+    readonly monthlyUpkeepCost: number;
+    readonly reopenCost: number;
   };
   readonly scoutCosts: {
     readonly quickScoutCost: number;
@@ -213,9 +219,14 @@ export type GameCommand =
       readonly formation: TacticalFormation;
       readonly mentality: TacticalMentality;
       readonly starterIds: readonly string[];
+      readonly benchIds?: readonly string[];
       readonly markingStyle?: MarkingStyle;
       readonly attackFocus?: AttackFocus;
       readonly clearCustomSlots?: boolean;
+    }
+  | {
+      readonly type: "update_bench";
+      readonly benchIds: readonly string[];
     }
   | {
       readonly type: "update_roles";
@@ -293,6 +304,14 @@ export type GameCommand =
   | { readonly type: "upgrade_youth" }
   | { readonly type: "recruit_youth"; readonly category: "sub17" | "sub20" }
   | { readonly type: "promote_youth"; readonly playerId: string }
+  | {
+      readonly type: "invest_youth_player";
+      readonly playerId: string;
+      readonly level: YouthInvestmentLevel;
+    }
+  | { readonly type: "dismiss_youth_player"; readonly playerId: string }
+  | { readonly type: "close_youth_academy" }
+  | { readonly type: "reopen_youth_academy" }
   | { readonly type: "edit_player"; readonly input: EditPlayerInput }
   | { readonly type: "create_custom_player"; readonly input: EditPlayerInput }
   | { readonly type: "mark_email_read"; readonly emailId: string }
@@ -365,6 +384,7 @@ export type ClubTacticsCommand = Extract<
   {
     type:
       | "update_tactics"
+      | "update_bench"
       | "update_roles"
       | "auto_pick_lineup"
       | "move_slot_zone"

@@ -25,6 +25,10 @@ import { simulateDueInternationalFixtures } from "@/domain/services/national-tea
 import { processDueScoutMissions } from "@/domain/services/scouting-service";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import {
+  evolveYouthSquadMonthly,
+  getYouthMonthlyUpkeepCost,
+} from "@/domain/services/youth-academy-service";
+import {
   clamp,
   createSeededRng,
   parseIsoDate,
@@ -323,6 +327,25 @@ export function simulateMatchday(
   const playerHistory: PlayerHistorySnapshot[] = [...world.playerHistory];
   let boardConfidence = gameSave.boardConfidence;
   if (nextMonth !== prevMonth) {
+    // Dynamic monthly youth academy evolution (growth, stagnation, potential shifts) in ALL modes
+    const youthRes = evolveYouthSquadMonthly(players, clubs, upToDate, rng);
+    players = youthRes.players;
+    playerHistory.push(...youthRes.historySnapshots);
+    news.push(...youthRes.news);
+
+    // Realistic mode: deduct monthly youth academy upkeep for user club when active
+    if (gameSave.gameMode === "realistic" && gameSave.userClubId) {
+      const userClubForUpkeep = clubs.find((c) => c.id === gameSave.userClubId);
+      const upkeep = userClubForUpkeep ? getYouthMonthlyUpkeepCost(userClubForUpkeep) : 0;
+      if (upkeep > 0) {
+        clubs = clubs.map((c) =>
+          c.id === gameSave.userClubId
+            ? { ...c, finances: { ...c.finances, balance: c.finances.balance - upkeep } }
+            : c,
+        );
+      }
+    }
+
     const monthLabel = `${String(prevMonth).padStart(2, "0")}/${parseIsoDate(gameSave.currentDate).year}`;
     for (const league of world.leagues) {
       if (league.competitionType !== "league") continue;

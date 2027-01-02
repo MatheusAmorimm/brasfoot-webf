@@ -34,6 +34,11 @@ import {
   getScoutedRange,
   isPlayerKnown,
 } from "@/domain/services/scouting-service";
+import {
+  getYouthMonthlyUpkeepCost,
+  getYouthPlayerInvestmentCost,
+  getYouthReopenCost,
+} from "@/domain/services/youth-academy-service";
 
 /**
  * Backend use case that computes ALL derived presentation metrics from a GameSave.
@@ -73,6 +78,7 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
         fit: rs.fit,
       })),
       orderedStarterIds: resolved.orderedStarterIds,
+      orderedBenchIds: resolved.orderedBenchIds,
       shirtNumbersByPlayerId: resolved.shirtNumbersByPlayerId,
       ratings: resolved.ratings,
       roles: resolved.roles,
@@ -149,6 +155,10 @@ export function buildGameView(save: GameSave): GameDerivedViewDto {
       upgradeCost: userClub ? getYouthUpgradeCost(userClub.youthLevel) : 0,
       sub17Cost: getYouthRecruitCost("sub17"),
       sub20Cost: getYouthRecruitCost("sub20"),
+      focusedCost: userClub ? getYouthPlayerInvestmentCost("focused", userClub.youthLevel) : 0,
+      eliteCost: userClub ? getYouthPlayerInvestmentCost("elite", userClub.youthLevel) : 0,
+      monthlyUpkeepCost: userClub ? getYouthMonthlyUpkeepCost(userClub) : 0,
+      reopenCost: userClub ? getYouthReopenCost(userClub) : 0,
     },
     scoutCosts: {
       quickScoutCost: QUICK_SCOUT_COST,

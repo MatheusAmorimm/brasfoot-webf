@@ -94,12 +94,15 @@ export function deriveCustomFormationLabel(slots: readonly FormationSlot[]): str
   return `${def}-${mid}-${att}`;
 }
 
+export const MAX_BENCH_SIZE = 12;
+
 export interface ResolvedSquadLineup {
   readonly formation: TacticalFormation;
   readonly formationLabel?: string;
   readonly isCustomFormation?: boolean;
   readonly slots: readonly ResolvedPitchSlot[];
   readonly orderedStarterIds: readonly string[];
+  readonly orderedBenchIds: readonly string[];
   readonly shirtNumbersByPlayerId: Readonly<Record<string, number>>;
   readonly ratings: SquadSectorRatings;
   readonly roles: SetPieceRoles;
@@ -503,6 +506,59 @@ export function resolveEffectiveRoles(
   };
 }
 
+export function resolveBenchIds(
+  club: Club,
+  squad: readonly Player[],
+  starterIds: readonly string[],
+): string[] {
+  const starterSet = new Set(starterIds);
+  const playerById = new Map(squad.map((p) => [p.id, p]));
+
+  if (club.tactics.benchIds !== undefined) {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const id of club.tactics.benchIds) {
+      if (starterSet.has(id) || seen.has(id) || !playerById.has(id)) continue;
+      seen.add(id);
+      out.push(id);
+      if (out.length >= MAX_BENCH_SIZE) break;
+    }
+    return out;
+  }
+
+  return squad
+    .filter((p) => !starterSet.has(p.id))
+    .sort((a, b) => {
+      const aGk = a.primaryPosition === "GOL" ? 0 : 1;
+      const bGk = b.primaryPosition === "GOL" ? 0 : 1;
+      if (aGk !== bGk) return aGk - bGk;
+      return b.overall - a.overall;
+    })
+    .slice(0, MAX_BENCH_SIZE)
+    .map((p) => p.id);
+}
+
+export function autoPickBenchIds(
+  squad: readonly Player[],
+  starterIds: readonly string[],
+  currentDate: string,
+): string[] {
+  const starterSet = new Set(starterIds);
+  return squad
+    .filter((p) => !starterSet.has(p.id))
+    .sort((a, b) => {
+      const aAvail = !(a.injuredUntil && a.injuredUntil > currentDate) && a.suspendedMatches === 0 ? 0 : 1;
+      const bAvail = !(b.injuredUntil && b.injuredUntil > currentDate) && b.suspendedMatches === 0 ? 0 : 1;
+      if (aAvail !== bAvail) return aAvail - bAvail;
+      const aGk = a.primaryPosition === "GOL" ? 0 : 1;
+      const bGk = b.primaryPosition === "GOL" ? 0 : 1;
+      if (aGk !== bGk) return aGk - bGk;
+      return b.overall - a.overall;
+    })
+    .slice(0, MAX_BENCH_SIZE)
+    .map((p) => p.id);
+}
+
 export function resolveSquadLineup(
   club: Club,
   squad: readonly Player[],
@@ -558,18 +614,20 @@ export function resolveSquadLineup(
     };
   });
 
-  // Assign unique numbers starting at 12 for reserves (backup GK first gets #12)
-  const reserves = squad
-    .filter((p) => !starterIdSet.has(p.id))
-    .sort((a, b) => {
-      const aGk = a.primaryPosition === "GOL" ? 0 : 1;
-      const bGk = b.primaryPosition === "GOL" ? 0 : 1;
-      if (aGk !== bGk) return aGk - bGk;
-      return b.overall - a.overall;
-    });
+  // Assign unique numbers starting at 12 for bench first, then unlisted players
+  const orderedStarterIds = orderedPlayers.map((p) => p.id);
+  const orderedBenchIds = resolveBenchIds(club, squad, orderedStarterIds);
+  const benchSet = new Set(orderedBenchIds);
+  const unlisted = squad
+    .filter((p) => !starterIdSet.has(p.id) && !benchSet.has(p.id))
+    .sort((a, b) => b.overall - a.overall);
 
   let nextNumber = 12;
-  for (const reserve of reserves) {
+  for (const benchId of orderedBenchIds) {
+    shirtNumbersByPlayerId[benchId] = nextNumber;
+    nextNumber += 1;
+  }
+  for (const reserve of unlisted) {
     shirtNumbersByPlayerId[reserve.id] = nextNumber;
     nextNumber += 1;
   }
@@ -581,7 +639,8 @@ export function resolveSquadLineup(
       : formation,
     isCustomFormation: hasCustomSlots,
     slots,
-    orderedStarterIds: orderedPlayers.map((p) => p.id),
+    orderedStarterIds,
+    orderedBenchIds,
     shirtNumbersByPlayerId,
     ratings: computeSectorRatings(slots, playerById),
     roles: resolveEffectiveRoles(club, orderedPlayers),

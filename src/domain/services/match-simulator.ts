@@ -654,6 +654,53 @@ export function simulateMatch(input: MatchSimulationInput): MatchSimulationOutpu
   registerStandardPenalties(homeClub, awayClub, homeStarters);
   registerStandardPenalties(awayClub, homeClub, awayStarters);
 
+  // Derived PRNG for rich Brasfoot-style play-by-play chances without changing scores or core RNG
+  const chanceRng = createSeededRng((rng.state ^ 0xc2b2ae35) >>> 0);
+  const usedMinutes = new Set(events.map((e) => e.minute));
+  const homeRoles = resolveEffectiveRoles(homeClub, homeStarters);
+  const awayRoles = resolveEffectiveRoles(awayClub, awayStarters);
+  const chanceCount = chanceRng.int(7, 11);
+  for (let i = 0; i < chanceCount; i++) {
+    let min = chanceRng.int(4, 89);
+    for (let tries = 0; tries < 6 && usedMinutes.has(min); tries++) {
+      min = chanceRng.int(4, 89);
+    }
+    usedMinutes.add(min);
+    const isHomeAttack = chanceRng.chance(clamp(homePower / Math.max(1, homePower + awayPower), 0.35, 0.65));
+    const attClub = isHomeAttack ? homeClub : awayClub;
+    const defClub = isHomeAttack ? awayClub : homeClub;
+    const attStarters = isHomeAttack ? homeStarters : awayStarters;
+    const defStarters = isHomeAttack ? awayStarters : homeStarters;
+    const attRoles = isHomeAttack ? homeRoles : awayRoles;
+    const shooter = pickScorer(attStarters, chanceRng) ?? attStarters[0];
+    const oppGk = defStarters.find((p) => p.primaryPosition === "GOL") ?? defStarters[0];
+    if (!shooter) continue;
+
+    const fkTaker = attStarters.find((p) => p.id === attRoles.freeKickTakerId) ?? shooter;
+    const cornerTaker = attStarters.find((p) => p.id === attRoles.cornerTakerId) ?? shooter;
+    const kind = chanceRng.int(0, 4);
+    let description: string;
+    if (kind === 0) {
+      description = `Defesaça de ${oppGk?.name ?? "goleiro"}! ${shooter.name} (${attClub.name}) finalizou cara a cara, mas o goleiro salvou!`;
+    } else if (kind === 1) {
+      description = `NA TRAVE! ${shooter.name} (${attClub.name}) solta uma bomba de fora da área e carimba o travessão!`;
+    } else if (kind === 2) {
+      description = `Falta perigosa! ${fkTaker.name} (${attClub.name}) cobra com efeito e a bola passa raspando a trave.`;
+    } else if (kind === 3) {
+      description = `Escanteio cobrado por ${cornerTaker.name}: ${shooter.name} (${attClub.name}) sobe no segundo andar e testa com perigo!`;
+    } else {
+      description = `Contra-ataque veloz do ${attClub.name}! ${shooter.name} invade a área, mas a zaga do ${defClub.name} trava na hora H.`;
+    }
+    events.push({
+      minute: min,
+      type: "big_chance",
+      clubId: attClub.id,
+      playerId: shooter.id,
+      secondaryPlayerId: oppGk?.id ?? null,
+      description,
+    });
+  }
+
   const eventOrder = (type: MatchEvent["type"]): number => {
     if (type === "weather_note") return 0;
     if (type === "var_review") return 1;

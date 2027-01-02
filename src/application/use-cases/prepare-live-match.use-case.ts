@@ -176,6 +176,8 @@ export function prepareLiveMatch(
 
   const toLineupDto = (resolved: typeof resolvedUserLineup) => ({
     formation: resolved.formation,
+    formationLabel: resolved.formationLabel,
+    isCustomFormation: resolved.isCustomFormation,
     slots: resolved.slots.map((rs) => ({
       index: rs.slot.index,
       roleLabel: rs.slot.roleLabel,
@@ -187,6 +189,7 @@ export function prepareLiveMatch(
       fit: rs.fit,
     })),
     orderedStarterIds: resolved.orderedStarterIds,
+    orderedBenchIds: resolved.orderedBenchIds,
     shirtNumbersByPlayerId: resolved.shirtNumbersByPlayerId,
     ratings: resolved.ratings,
     roles: resolved.roles,

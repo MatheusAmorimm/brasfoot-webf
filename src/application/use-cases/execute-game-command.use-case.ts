@@ -22,8 +22,12 @@ import {
   respondToInboxOffer,
 } from "@/application/use-cases/manage-inbox.use-case";
 import {
+  closeYouthAcademy,
+  dismissYouthPlayer,
+  investInYouthPlayer,
   promoteYouthPlayer,
   recruitYouthProspect,
+  reopenYouthAcademy,
   upgradeYouthAcademy,
 } from "@/application/use-cases/manage-youth-academy.use-case";
 import { negotiateTransfer } from "@/application/use-cases/negotiate-transfer.use-case";
@@ -37,10 +41,7 @@ import {
   takeBankLoan,
 } from "@/application/use-cases/take-bank-loan.use-case";
 import type { GameSave } from "@/domain/entities/save";
-import {
-  arrangeStartersForFormation,
-  autoPickBestLineup,
-} from "@/domain/services/lineup-service";
+import { updateClubTactics } from "@/application/use-cases/update-club-tactics.use-case";
 import { createEmptySeasonStats, type Player } from "@/domain/entities/player";
 import {
   buildAchievementList,
@@ -104,53 +105,27 @@ export function executeGameCommand(
   const userClubId = save.userClubId;
 
   switch (command.type) {
-    case "update_tactics": {
+    case "update_tactics":
+    case "update_bench": {
       if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const userClub = save.world.clubs.find((c) => c.id === userClubId);
+      if (!userClub) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
       const userSquad = save.world.players.filter(
         (p) => p.clubId === userClubId && !p.isYouth,
       );
-      const playerById = new Map(userSquad.map((p) => [p.id, p]));
-
-      const clubs = save.world.clubs.map((c) => {
-        if (c.id !== userClubId) return c;
-
-        const sameStarterSet =
-          command.starterIds.length === c.tactics.starterIds.length &&
-          command.starterIds.every((id) => c.tactics.starterIds.includes(id));
-        const formationChanged = command.formation !== c.tactics.formation;
-
-        let nextStarterIds: readonly string[] = command.starterIds;
-        let slotOrdered = command.starterIds.length === 11;
-
-        if (formationChanged && sameStarterSet) {
-          const preferred = command.starterIds
-            .map((id) => playerById.get(id))
-            .filter((p) => p !== undefined);
-          nextStarterIds = arrangeStartersForFormation(
-            preferred,
-            userSquad,
-            command.formation,
-          ).map((p) => p.id);
-          slotOrdered = nextStarterIds.length === 11;
-        }
-
-        return {
-          ...c,
-          tactics: {
-            ...c.tactics,
-            formation: command.formation,
-            mentality: command.mentality,
-            markingStyle: command.markingStyle ?? c.tactics.markingStyle,
-            attackFocus: command.attackFocus ?? c.tactics.attackFocus,
-            starterIds: nextStarterIds,
-            slotOrdered,
-          },
-        };
+      const res = updateClubTactics({
+        club: userClub,
+        squad: userSquad,
+        currentDate: save.currentDate,
+        command,
       });
+      const clubs = save.world.clubs.map((c) =>
+        c.id === userClubId ? { ...c, tactics: res.tactics } : c,
+      );
       return finalizeResult(
         { ...save, world: { ...save.world, clubs } },
         unlockedAchievementsMap,
-        `Tática atualizada (${command.formation}).`,
+        res.toast,
       );
     }
 
@@ -180,28 +155,22 @@ export function executeGameCommand(
       if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
       const userClub = save.world.clubs.find((c) => c.id === userClubId);
       if (!userClub) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
-      const nextFormation = command.formation ?? userClub.tactics.formation;
       const userSquad = save.world.players.filter(
         (p) => p.clubId === userClubId && !p.isYouth,
       );
-      const starterIds = autoPickBestLineup(userSquad, nextFormation, save.currentDate);
+      const res = updateClubTactics({
+        club: userClub,
+        squad: userSquad,
+        currentDate: save.currentDate,
+        command,
+      });
       const clubs = save.world.clubs.map((c) =>
-        c.id === userClubId
-          ? {
-              ...c,
-              tactics: {
-                ...c.tactics,
-                formation: nextFormation,
-                starterIds,
-                slotOrdered: starterIds.length === 11,
-              },
-            }
-          : c,
+        c.id === userClubId ? { ...c, tactics: res.tactics } : c,
       );
       return finalizeResult(
         { ...save, world: { ...save.world, clubs } },
         unlockedAchievementsMap,
-        `Melhor XI escalado automaticamente (${nextFormation}).`,
+        res.toast,
       );
     }
 
@@ -372,6 +341,48 @@ export function executeGameCommand(
         res.save,
         unlockedAchievementsMap,
         "Jogador promovido ao elenco profissional!",
+      );
+    }
+
+    case "invest_youth_player": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const res = investInYouthPlayer(save, userClubId, command.playerId, command.level);
+      if (!res.ok) return failResult(save, unlockedAchievementsMap, res.error ?? "Falha ao ajustar investimento.");
+      const label =
+        command.level === "elite"
+          ? "Projeto Especial ativado!"
+          : command.level === "focused"
+            ? "Treino Individual ativado!"
+            : "Plano alterado para Padrão.";
+      return finalizeResult(res.save, unlockedAchievementsMap, label);
+    }
+
+    case "dismiss_youth_player": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const res = dismissYouthPlayer(save, userClubId, command.playerId);
+      if (!res.ok) return failResult(save, unlockedAchievementsMap, res.error ?? "Falha ao dispensar jogador.");
+      return finalizeResult(res.save, unlockedAchievementsMap, "Atleta dispensado da base.");
+    }
+
+    case "close_youth_academy": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const res = closeYouthAcademy(save, userClubId);
+      if (!res.ok) return failResult(save, unlockedAchievementsMap, res.error ?? "Falha ao dispensar a base.");
+      return finalizeResult(
+        res.save,
+        unlockedAchievementsMap,
+        "Categorias de base desativadas para economia de custos.",
+      );
+    }
+
+    case "reopen_youth_academy": {
+      if (!userClubId) return failResult(save, unlockedAchievementsMap, "Clube não encontrado.");
+      const res = reopenYouthAcademy(save, userClubId);
+      if (!res.ok) return failResult(save, unlockedAchievementsMap, res.error ?? "Falha ao reativar a base.");
+      return finalizeResult(
+        res.save,
+        unlockedAchievementsMap,
+        "Categorias de base reativadas com 4 novos talentos!",
       );
     }
 

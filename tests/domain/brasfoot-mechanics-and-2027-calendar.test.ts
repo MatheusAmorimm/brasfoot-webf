@@ -209,9 +209,48 @@ describe("2027 Official Calendar & Classic Brasfoot Mechanics", () => {
       calendarType: "annual",
       baseYear: 2027,
     });
-    expect(spRange.endDate < brARange.startDate).toBe(true);
+    const brBRange = getCompetitionDateRange({
+      countryCode: "BRA",
+      competitionType: "league",
+      division: 2,
+      calendarType: "annual",
+      baseYear: 2027,
+    });
+    const copaRange = getCompetitionDateRange({
+      countryCode: "BRA",
+      competitionType: "national_cup",
+      division: 1,
+      calendarType: "annual",
+      baseYear: 2027,
+    });
+    const libRange = getCompetitionDateRange({
+      countryCode: "BRA",
+      competitionType: "continental_cup",
+      division: 1,
+      calendarType: "annual",
+      baseYear: 2027,
+      competitionName: "Copa Libertadores",
+    });
+    const sudaRange = getCompetitionDateRange({
+      countryCode: "BRA",
+      competitionType: "continental_cup",
+      division: 1,
+      calendarType: "annual",
+      baseYear: 2027,
+      competitionName: "Copa Sul-Americana",
+    });
     expect(spRange.startDate).toBe("2027-01-10");
-    expect(brARange.startDate).toBe("2027-03-28");
+    expect(spRange.endDate).toBe("2027-03-07");
+    expect(brARange.startDate).toBe("2027-01-27");
+    expect(brARange.endDate).toBe("2027-12-01");
+    expect(brBRange.startDate).toBe("2027-03-20");
+    expect(brBRange.endDate).toBe("2027-11-27");
+    expect(copaRange.startDate).toBe("2027-01-06");
+    expect(copaRange.endDate).toBe("2027-12-05");
+    expect(libRange.startDate).toBe("2027-02-02");
+    expect(libRange.endDate).toBe("2027-11-27");
+    expect(sudaRange.startDate).toBe("2027-02-23");
+    expect(sudaRange.endDate).toBe("2027-11-20");
 
     const league: League = {
       id: "l-br-a",
@@ -239,7 +278,7 @@ describe("2027 Official Calendar & Classic Brasfoot Mechanics", () => {
     const inBreak = fixtures.filter((f) => f.matchDate >= "2027-06-24" && f.matchDate <= "2027-07-25");
     expect(inBreak).toHaveLength(0);
 
-    // Europe 2027/28 Bundesliga winter break respected
+    // Europe 2027/28 top-5 windows + Bundesliga winter break respected
     const bundesRange = getCompetitionDateRange({
       countryCode: "ALE",
       competitionType: "league",
@@ -247,9 +286,46 @@ describe("2027 Official Calendar & Classic Brasfoot Mechanics", () => {
       calendarType: "european",
       baseYear: 2027,
     });
+    const espRange = getCompetitionDateRange({
+      countryCode: "ESP",
+      competitionType: "league",
+      division: 1,
+      calendarType: "european",
+      baseYear: 2027,
+    });
+    const itaRange = getCompetitionDateRange({
+      countryCode: "ITA",
+      competitionType: "league",
+      division: 1,
+      calendarType: "european",
+      baseYear: 2027,
+    });
+    const fraRange = getCompetitionDateRange({
+      countryCode: "FRA",
+      competitionType: "league",
+      division: 1,
+      calendarType: "european",
+      baseYear: 2027,
+    });
+    const uclRange = getCompetitionDateRange({
+      countryCode: "ING",
+      competitionType: "continental_cup",
+      division: 1,
+      calendarType: "european",
+      baseYear: 2027,
+      competitionName: "UEFA Champions League",
+    });
     expect(bundesRange.startDate).toBe("2027-08-20");
     expect(bundesRange.endDate).toBe("2028-05-13");
     expect(bundesRange.blockedRanges?.length).toBeGreaterThan(0);
+    expect(espRange.startDate).toBe("2027-08-15");
+    expect(espRange.endDate).toBe("2028-05-28");
+    expect(itaRange.startDate).toBe("2027-08-22");
+    expect(itaRange.endDate).toBe("2028-05-28");
+    expect(fraRange.startDate).toBe("2027-08-20");
+    expect(fraRange.endDate).toBe("2028-05-27");
+    expect(uclRange.startDate).toBe("2027-09-08");
+    expect(uclRange.endDate).toBe("2028-06-05");
   });
 
   it("resolves same-day and back-to-back fixture clashes across competitions", () => {

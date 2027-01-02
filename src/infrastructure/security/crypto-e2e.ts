@@ -15,11 +15,13 @@ const DEVICE_KEY_ID = "device-aes-256-gcm-v1";
 let cachedMemoryKey: CryptoKey | null = null;
 
 function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i] ?? 0);
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    parts.push(String.fromCharCode(...slice));
   }
-  return globalThis.btoa(binary);
+  return globalThis.btoa(parts.join(""));
 }
 
 function fromBase64(b64: string): Uint8Array<ArrayBuffer> {

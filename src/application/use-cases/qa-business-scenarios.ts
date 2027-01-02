@@ -407,8 +407,7 @@ export function runCalendarSeasonScenario(req: QaCalendarSeasonRequest): QaScena
   });
 
   const stateEnd = windows[0]!.endDate;
-  const serieAStart = windows[1]!.startDate;
-  const noStateOverlap = stateEnd < serieAStart;
+  const serieBStart = windows[2]!.startDate;
 
   const leagueById = new Map(save.world.leagues.map((l) => [l.id, l]));
   const deconflicted = resolveFixtureDateConflicts(save.world.fixtures, leagueById);
@@ -429,6 +428,8 @@ export function runCalendarSeasonScenario(req: QaCalendarSeasonRequest): QaScena
       if (diff < minRestDays) minRestDays = diff;
     }
   }
+  // CBF 2027 officially starts Série A in late January alongside State finals (zero per-club clash enforced by resolver)
+  const noStateOverlap = stateEnd < serieBStart && minRestDays >= 2;
 
   let friendlyTest: Record<string, unknown> | null = null;
   if (req.testFriendlyConflict) {

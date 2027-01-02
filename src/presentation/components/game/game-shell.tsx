@@ -79,6 +79,7 @@ export function GameShell() {
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const prepareNextMatch = useGameStore((s) => s.prepareNextMatch);
+  const flushPendingSave = useGameStore((s) => s.flushPendingSave);
   const liveMatch = useGameStore((s) => s.liveMatch);
   const isAdmin = Boolean(authUser?.isAdmin);
 
@@ -344,6 +345,7 @@ export function GameShell() {
             <div className="flex items-center gap-1.5">
               <Link
                 href="/"
+                onClick={() => void flushPendingSave()}
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[10px] font-semibold hover:border-[var(--accent-secondary)]"
                 title="Voltar à Central de Carreiras"
               >

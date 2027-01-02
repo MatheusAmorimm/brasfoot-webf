@@ -207,6 +207,21 @@ export function advanceCupBrackets(
               status: "scheduled",
             });
           }
+          if ((league.tier ?? 1) === 1) {
+            for (const row of qualified) {
+              const club = clubMap.get(row.clubId);
+              if (club && club.leagueId === null) {
+                news.push({
+                  id: rng.uuid(),
+                  publishedDate: upToDate,
+                  category: "season_transition",
+                  title: `Vaga na Série D encaminhada! ${club.name} chega às eliminatórias do ${league.name}!`,
+                  body: `Ao avançar para o mata-mata da elite estadual, o ${club.name} garante prioridade para disputar a Série D na próxima temporada.`,
+                  relatedClubId: club.id,
+                });
+              }
+            }
+          }
         }
       }
       nextSeasons.push(season);

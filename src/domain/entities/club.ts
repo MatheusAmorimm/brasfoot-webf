@@ -35,6 +35,7 @@ export interface ClubTactics {
   readonly markingStyle?: MarkingStyle;
   readonly attackFocus?: AttackFocus;
   readonly starterIds: readonly string[];
+  readonly benchIds?: readonly string[];
   readonly captainId: string | null;
   readonly freeKickTakerId?: string | null;
   readonly cornerTakerId?: string | null;
@@ -84,5 +85,6 @@ export interface Club {
   readonly tactics: ClubTactics;
   readonly trainingFocus?: TrainingFocus;
   readonly ticketPriceTier?: TicketPriceTier;
+  readonly youthAcademyClosed?: boolean;
 }
 

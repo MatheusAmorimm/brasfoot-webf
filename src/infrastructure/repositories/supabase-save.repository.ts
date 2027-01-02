@@ -42,7 +42,7 @@ function isCompressedWorldEnvelope(raw: unknown): raw is CompressedWorldEnvelope
 
 export function compressWorldState(save: GameSave): CompressedWorldEnvelope {
   const jsonBuf = Buffer.from(JSON.stringify(save.world), "utf8");
-  const compressed = zlib.gzipSync(jsonBuf, { level: 1 });
+  const compressed = zlib.gzipSync(jsonBuf, { level: 6 });
   return {
     __gz: "v1",
     summary: extractSaveSummary(save),
@@ -68,6 +68,7 @@ function rowToSave(row: SaveRow): GameSave | null {
   return {
     id: row.id,
     name: row.name,
+    managerName: world.clubs.find((c) => c.id === row.user_club_id)?.coachName,
     gameMode: row.game_mode,
     currentDate: row.game_date,
     userClubId: row.user_club_id,
