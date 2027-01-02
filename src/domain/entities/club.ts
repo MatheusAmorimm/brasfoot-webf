@@ -112,6 +112,8 @@ export interface ClubFinances {
   readonly missedPayments: number;
   readonly transferbanUntil: string | null; // YYYY-MM-DD
   readonly ffpPointsDeducted: number;
+  readonly officialAnnualRevenue?: number;
+  readonly budgetSourceNote?: string;
   readonly creditHistory?: ClubCreditHistory;
 }
 

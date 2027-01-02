@@ -14,6 +14,7 @@ import {
   formatDatePtBr,
   KNOCKOUT_STAGE_LABELS_PT,
 } from "@/presentation/lib/format";
+import { resolveStandingsZones } from "@/presentation/lib/standings-zones";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 type SubView = "standings" | "scorers" | "champions" | "international";
@@ -46,6 +47,7 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
   const standings = season
     ? (gameView?.sortedStandingsBySeasonId[season.id] ?? season.standings)
     : [];
+  const zones = resolveStandingsZones(effectiveLeague, standings.length);
 
   const leagueScorers = useMemo(() => {
     if (!effectiveLeague) return [];
@@ -163,12 +165,14 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
             userClubId={save.userClubId}
             championClubId={season?.championClubId ?? null}
             competitionName={effectiveLeague.name}
+            season={season ?? null}
+            ruleLabel={effectiveLeague.ruleLabel ?? null}
           />
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
                 <tr>
-                  <th className="py-2">#</th>
+                  <th className="py-2 pl-2 pr-2">#</th>
                   <th className="py-2">Clube</th>
                   <th className="py-2 text-center">J</th>
                   <th className="py-2 text-center">V</th>
@@ -182,9 +186,26 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
               <tbody className="divide-y divide-[var(--border-subtle)]/50">
                 {standings.map((row, idx) => {
                   const club = clubById.get(row.clubId);
+                  const pos = idx + 1;
+                  const zone = zones.getRowZone(pos);
+                  const markerClass =
+                    zone === "relegate"
+                      ? "border-l-[3px] border-l-rose-500"
+                      : zone === "qualify"
+                        ? "border-l-[3px] border-l-emerald-500"
+                        : "border-l-[3px] border-l-transparent";
+                  const posClass =
+                    zone === "relegate"
+                      ? "font-bold text-rose-400"
+                      : zone === "qualify"
+                        ? "font-bold text-emerald-400"
+                        : "text-[var(--text-secondary)]";
                   return (
-                    <tr key={row.clubId} className="hover:bg-[var(--bg-elevated)]/40">
-                      <td className="py-2 text-[var(--text-secondary)]">{idx + 1}</td>
+                    <tr
+                      key={row.clubId}
+                      className={`${markerClass} hover:bg-[var(--bg-elevated)]/40`}
+                    >
+                      <td className={`py-2 pl-2 pr-2 ${posClass}`}>{pos}</td>
                       <td className="py-2">
                         <div className="flex items-center gap-2">
                           <ClubBadge
@@ -212,6 +233,20 @@ export function OtherLeaguesTab({ save }: { readonly save: GameSave }) {
               </tbody>
             </table>
           </div>
+          {zones.legend.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[var(--border-subtle)]/60 pt-2.5 text-[11px] text-[var(--text-secondary)]">
+              {zones.legend.map((item) => (
+                <span key={item.label} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      item.kind === "qualify" ? "bg-emerald-500" : "bg-rose-500"
+                    }`}
+                  />
+                  {item.label}
+                </span>
+              ))}
+            </div>
+          )}
         </>
       )}
 

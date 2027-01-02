@@ -12,6 +12,7 @@ import {
   MailOpen,
   Shield,
   Sparkles,
+  Target,
   XCircle,
 } from "lucide-react";
 import type {
@@ -313,6 +314,23 @@ export function InboxTab({ save }: { readonly save: GameSave }) {
                       </p>
                     </div>
                   </div>
+
+                  {selected.sponsorOffer.goal && (
+                    <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-500/10 p-3 text-xs">
+                      <Target className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                          Meta exigida pelo patrocinador
+                        </p>
+                        <p className="font-bold text-[var(--text-primary)]">
+                          {selected.sponsorOffer.goal.title}
+                        </p>
+                        <p className="text-[11px] text-[var(--text-secondary)]">
+                          {selected.sponsorOffer.goal.description}
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   <p className="text-[11px] text-[var(--text-secondary)]">
                     Duração: <strong>{selected.sponsorOffer.durationYears} ano(s)</strong>

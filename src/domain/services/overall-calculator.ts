@@ -87,7 +87,9 @@ export function calculateMarketValue(
 
 export function calculateMonthlyWage(overall: number, clubReputation: number): number {
   const base = Math.pow(Math.max(overall - 40, 1) / 8, 2.75) * 1_600;
-  const repFactor = 0.65 + clubReputation / 130;
-  return Math.max(3_000, Math.round((base * repFactor) / 500) * 500);
+  // Smooth scale from 0.30 (small state/lower-tier clubs) to 1.55 (global elites)
+  const repNormalized = clamp((clubReputation - 15) / 83, 0, 1);
+  const repFactor = 0.3 + repNormalized * 1.25;
+  return Math.max(2_000, Math.round((base * repFactor) / 500) * 500);
 }
 

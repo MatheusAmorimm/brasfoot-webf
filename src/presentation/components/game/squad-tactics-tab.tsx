@@ -32,13 +32,8 @@ import {
 } from "@/presentation/components/game/player-jersey-token";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { SquadPitchBoard } from "@/presentation/components/game/squad-pitch-board";
+import { SquadSheetTable } from "@/presentation/components/game/squad-sheet-table";
 import { CustomSelect } from "@/presentation/components/ui/custom-select";
-import {
-  formatDatePtBr,
-  formatMoney,
-  getPositionBadgeClass,
-  PLAY_STYLE_LABELS_PT,
-} from "@/presentation/lib/format";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 const FORMATIONS: readonly TacticalFormation[] = [
@@ -612,7 +607,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
               }`}
             >
               <List className="h-3.5 w-3.5" />
-              Contratos
+              Elenco
             </button>
           </div>
         </div>
@@ -1153,7 +1148,7 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
                 onClick={() => setViewMode("table")}
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] py-1.5 text-[11px] font-bold hover:border-[var(--accent-primary)]"
               >
-                Tabela &amp; Contratos
+                Planilha do Elenco
               </button>
               <button
                 type="button"
@@ -1172,170 +1167,37 @@ export function SquadTacticsTab({ save }: { readonly save: GameSave }) {
           </div>
         </>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
-              <tr>
-                <th className="py-2">Status</th>
-                <th className="py-2 text-center">#</th>
-                <th className="py-2">Pos</th>
-                <th className="py-2">Jogador</th>
-                <th className="py-2 text-center">Idade</th>
-                <th className="py-2 text-center">OVR</th>
-                <th className="py-2 text-center">POT</th>
-                <th className="py-2 text-center">Fôlego</th>
-                <th className="py-2 text-center">Moral</th>
-                <th className="py-2">Especialidades</th>
-                <th className="py-2">Salário</th>
-                <th className="py-2">Contrato</th>
-                <th className="py-2 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]/50">
-              {squad.map((p) => {
-                const isStarter = starterSet.has(p.id);
-                const isBench = benchSet.has(p.id);
-                return (
-                  <tr
-                    key={p.id}
-                    className={
-                      isStarter
-                        ? "bg-[var(--accent-primary)]/8"
-                        : isBench
-                          ? "bg-sky-500/5 hover:bg-sky-500/10"
-                          : "hover:bg-[var(--bg-elevated)]/40"
-                    }
-                  >
-                    <td className="py-2">
-                      <button
-                        type="button"
-                        onClick={() => cyclePlayerLayerTable(p.id)}
-                        title="Clique para alternar entre Titular, Banco e Não relacionado"
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          isStarter
-                            ? "bg-[var(--accent-primary)] text-slate-950"
-                            : isBench
-                              ? "border border-sky-400/50 bg-sky-500/20 text-sky-300"
-                              : "border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        {isStarter ? "Titular" : isBench ? "Banco" : "Não rel."}
-                      </button>
-                    </td>
-                    <td className="py-2 text-center font-mono font-bold text-[var(--text-secondary)]">
-                      {shirtNumbers[p.id] ?? "-"}
-                    </td>
-                    <td className="py-2">
-                      <span
-                        className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-bold ${getPositionBadgeClass(p.primaryPosition)}`}
-                      >
-                        {p.primaryPosition}
-                      </span>
-                    </td>
-                    <td className="py-2 font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => setProfilePlayer(p)}
-                        className="text-left hover:text-[var(--accent-primary)] hover:underline"
-                      >
-                        {p.name}
-                      </button>
-                    </td>
-                    <td className="py-2 text-center">{p.age}</td>
-                    <td className="py-2 text-center font-black">{p.overall}</td>
-                    <td className="py-2 text-center text-[var(--text-secondary)]">{p.potential}</td>
-                    <td className="py-2 text-center">
-                      <span className={p.stamina < 60 ? "text-amber-400" : "text-emerald-400"}>
-                        {p.stamina}%
-                      </span>
-                    </td>
-                    <td className="py-2 text-center">{p.morale}</td>
-                    <td className="py-2">
-                      <div className="flex flex-wrap gap-1">
-                        {p.playStyles.map((ps) => (
-                          <span key={ps} className="rounded bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px]">
-                            {PLAY_STYLE_LABELS_PT[ps] ?? ps}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="py-2">{formatMoney(p.wage)}</td>
-                    <td className="py-2 text-[var(--text-secondary)]">
-                      {formatDatePtBr(p.contractEndDate)}
-                    </td>
-                    <td className="py-2 text-right">
-                      <div className="flex flex-wrap items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void dispatchCommand({
-                              type: "set_player_transfer_status",
-                              playerId: p.id,
-                              listing: p.transferListing === "sale" ? "none" : "sale",
-                            })
-                          }
-                          className={`rounded-md border px-1.5 py-1 text-[10px] font-bold ${
-                            p.transferListing === "sale"
-                              ? "border-amber-400 bg-amber-500/20 text-amber-300"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
-                          }`}
-                        >
-                          Venda
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void dispatchCommand({
-                              type: "set_player_transfer_status",
-                              playerId: p.id,
-                              listing: p.transferListing === "loan" ? "none" : "loan",
-                            })
-                          }
-                          className={`rounded-md border px-1.5 py-1 text-[10px] font-bold ${
-                            p.transferListing === "loan"
-                              ? "border-sky-400 bg-sky-500/20 text-sky-300"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-white"
-                          }`}
-                        >
-                          Emp.
-                        </button>
-                        {p.age >= 32 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void dispatchCommand({
-                                type: "retire_and_promote",
-                                playerId: p.id,
-                              })
-                            }
-                            title="Aposentar veterano e promover jovem da base na mesma posição"
-                            className="rounded-md border border-rose-500/50 bg-rose-500/15 px-1.5 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25"
-                          >
-                            Aposentar
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            isRealistic
-                              ? setRenewPlayer(p)
-                              : void dispatchCommand({
-                                  type: "renew_contract_classic",
-                                  playerId: p.id,
-                                })
-                          }
-                          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2 py-1 text-[10px] font-semibold hover:border-[var(--accent-primary)]"
-                        >
-                          {isRealistic ? "Renovar" : "Renovar +3a"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <SquadSheetTable
+          club={userClub}
+          squad={squad}
+          starterSet={starterSet}
+          benchSet={benchSet}
+          currentDate={save.currentDate}
+          isRealistic={isRealistic}
+          onOpenProfile={(p) => setProfilePlayer(p)}
+          onCycleLayer={(playerId) => cyclePlayerLayerTable(playerId)}
+          onRenew={(p) =>
+            isRealistic
+              ? setRenewPlayer(p)
+              : void dispatchCommand({
+                  type: "renew_contract_classic",
+                  playerId: p.id,
+                })
+          }
+          onToggleListing={(playerId, listing) =>
+            void dispatchCommand({
+              type: "set_player_transfer_status",
+              playerId,
+              listing,
+            })
+          }
+          onRetirePromote={(playerId) =>
+            void dispatchCommand({
+              type: "retire_and_promote",
+              playerId,
+            })
+          }
+        />
       )}
 
       {profilePlayer && (

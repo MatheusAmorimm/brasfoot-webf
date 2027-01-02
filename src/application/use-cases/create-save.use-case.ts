@@ -18,7 +18,10 @@ import {
   resolveFixtureDateConflicts,
 } from "@/domain/services/calendar-scheduler";
 import { selectBestStarters } from "@/domain/services/chemistry-calculator";
-import { calculateInitialClubBudget } from "@/domain/services/club-budget-service";
+import {
+  calculateInitialClubBudget,
+  calibrateSquadWagesToBudget,
+} from "@/domain/services/club-budget-service";
 import { createInitialInternationalTournaments } from "@/domain/services/national-team-service";
 import { createInitialInboxEmails } from "@/domain/services/inbox-service";
 import {
@@ -28,7 +31,10 @@ import {
 import { runSeasonSanityCheck } from "@/domain/services/season-transition-service";
 import { createSeededRng } from "@/domain/services/seeded-rng";
 import { initializeStateChampionshipSeason } from "@/domain/services/state-championship-engine";
-import { getStateChampionshipRegulation } from "@/domain/services/state-championship-regulations";
+import {
+  getOfficialStateQualifyCount,
+  getStateChampionshipRegulation,
+} from "@/domain/services/state-championship-regulations";
 import { seedInitialYouthSquad } from "@/domain/services/youth-academy-service";
 import type {
   ClimateZone,
@@ -102,7 +108,7 @@ function buildClubAndPlayers(
   rng: ReturnType<typeof createSeededRng>,
 ): { club: Club; clubPlayers: Player[] } {
   const ageDelta = Math.max(0, baseYear - 2026);
-  const clubPlayers: Player[] = rc.players.map((rp) => ({
+  const rawClubPlayers: Player[] = rc.players.map((rp) => ({
     id: rp.id,
     clubId: rc.id,
     name: rp.name,
@@ -130,8 +136,6 @@ function buildClubAndPlayers(
     seasonStats: createEmptySeasonStats(),
     loanFromClubId: null,
   }));
-  const starters = selectBestStarters(clubPlayers, "4-3-3", startDate);
-  const monthlyWageBill = clubPlayers.reduce((sum, p) => sum + p.wage, 0);
   const initialBudget = calculateInitialClubBudget({
     assetKey: rc.assetKey ?? rc.slug,
     slug: rc.slug,
@@ -140,8 +144,16 @@ function buildClubAndPlayers(
     stateTier,
     reputation: rc.reputation,
     stadiumCapacity: rc.stadiumCapacity,
-    monthlyWageBill,
+    monthlyWageBill: 0,
   });
+  const calibratedWages = calibrateSquadWagesToBudget(rawClubPlayers, initialBudget);
+  const clubPlayers = calibratedWages.players;
+  const monthlyWageBill = calibratedWages.monthlyWageBill;
+  const startingBalance = Math.max(
+    initialBudget.balance,
+    Math.round(monthlyWageBill * 8),
+  );
+  const starters = selectBestStarters(clubPlayers, "4-3-3", startDate);
 
   return {
     club: {
@@ -164,12 +176,14 @@ function buildClubAndPlayers(
       youthLevel: Math.max(40, Math.min(95, rc.reputation)),
       cohesion: 68,
       finances: {
-        balance: initialBudget.balance,
+        balance: startingBalance,
         totalDebt: initialBudget.totalDebt,
         monthlyWageBill,
         missedPayments: 0,
         transferbanUntil: null,
         ffpPointsDeducted: 0,
+        officialAnnualRevenue: initialBudget.officialAnnualRevenue,
+        budgetSourceNote: initialBudget.budgetSourceNote,
       },
       tactics: {
         formation: "4-3-3",
@@ -471,7 +485,7 @@ export function createSaveFromCatalog(
               : reg2026?.firstPhase.kind === "pots_swiss_single_table"
                 ? reg2026.firstPhase.potCount
                 : st.groups,
-          qualifyCount: st.qualifyCount,
+          qualifyCount: reg2026 ? getOfficialStateQualifyCount(reg2026) : st.qualifyCount,
           ruleLabel: reg2026?.summaryLabel ?? st.label,
         };
         leagues.push(stateLeague);

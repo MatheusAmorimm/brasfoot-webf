@@ -1,4 +1,5 @@
 import type { Club } from "@/domain/entities/club";
+import type { SponsorGoal } from "@/domain/entities/economy";
 import type { GameSave } from "@/domain/entities/save";
 import {
   getSponsorTier,
@@ -27,6 +28,7 @@ export interface SponsorOffer {
   readonly tierLabel: string;
   readonly annualValue: number;
   readonly performanceBonus: number;
+  readonly goal?: SponsorGoal;
   readonly durationYears: number;
   readonly startDate: string;
   readonly endDate: string;
@@ -319,6 +321,80 @@ const SLOT_FACTORS: Readonly<Record<SponsorshipSlot, { base: number; bonus: numb
   naming_rights: { base: 0.82, bonus: 0.16, years: 5 },
 };
 
+function buildSponsorGoal(
+  club: Club,
+  tierLevel: 1 | 2 | 3 | 4 | 5,
+  slot: SponsorshipSlot,
+  profileIndex: 0 | 1 | 2,
+): SponsorGoal {
+  const isStateOnly = club.leagueId === null;
+
+  if (slot === "naming_rights") {
+    const winsTarget = tierLevel >= 4 ? 10 : tierLevel >= 3 ? 8 : 6;
+    return {
+      type: "home_wins",
+      title: `Vencer ${winsTarget} jogos em casa`,
+      description: `A marca quer visibilidade com estádio cheio: conquiste pelo menos ${winsTarget} vitórias como mandante na temporada.`,
+      targetValue: winsTarget,
+    };
+  }
+
+  if (profileIndex === 0) {
+    // Fixo Alto -> attainable goal
+    if (isStateOnly) {
+      return {
+        type: "avoid_relegation",
+        title: "Permanecer na divisão estadual",
+        description: "Mantenha o clube fora da zona de rebaixamento até o fim do campeonato estadual.",
+      };
+    }
+    if (tierLevel >= 4) {
+      return {
+        type: "top_four",
+        title: "Terminar no G-4",
+        description: "Garanta vaga entre os 4 primeiros colocados para ativar o bônus contratual.",
+      };
+    }
+    return {
+      type: "top_half",
+      title: "Metade superior da tabela",
+      description: "Encerre a temporada na metade de cima da classificação da liga principal.",
+    };
+  }
+
+  if (profileIndex === 1) {
+    // Bônus por Metas -> ambitious goal with bigger payout
+    if (isStateOnly) {
+      return {
+        type: "qualify_knockout",
+        title: "Classificar-se às eliminatórias",
+        description: "Avance ao mata-mata do estadual (buscando vaga na Série D) para receber o bônus máximo.",
+      };
+    }
+    if (tierLevel >= 4) {
+      return {
+        type: "win_title",
+        title: "Conquistar o título da temporada",
+        description: "Levante a taça da competição principal ou copa para destravar a premiação integral.",
+      };
+    }
+    return {
+      type: "top_four",
+      title: "Alcançar o G-4 / Acesso",
+      description: "Termine entre os 4 primeiros da liga para liberar o bônus elevado por desempenho.",
+    };
+  }
+
+  // Longo Prazo -> attacking/consistent season milestone
+  const goalsTarget = tierLevel >= 4 ? 50 : tierLevel >= 3 ? 38 : tierLevel === 2 ? 28 : 18;
+  return {
+    type: "goals_scored",
+    title: `Marcar ${goalsTarget} gols na temporada`,
+    description: `Mantenha futebol ofensivo e alcance ao menos ${goalsTarget} gols somados para ativar o bônus anual.`,
+    targetValue: goalsTarget,
+  };
+}
+
 export function generateSponsorOffersBySlot(
   club: Club,
   currentDate: string,
@@ -357,6 +433,7 @@ export function generateSponsorOffersBySlot(
         tierLabel: tier.label,
         annualValue: roundOffer(baseAnnual * 1.12),
         performanceBonus: roundOffer(baseAnnual * cfg.bonus * 0.7),
+        goal: buildSponsorGoal(club, tier.level, slot, 0),
         durationYears: cfg.years,
         startDate: currentDate,
         endDate: addDays(currentDate, cfg.years * 365),
@@ -370,6 +447,7 @@ export function generateSponsorOffersBySlot(
         tierLabel: tier.label,
         annualValue: roundOffer(baseAnnual * 0.94),
         performanceBonus: roundOffer(baseAnnual * cfg.bonus * 1.75),
+        goal: buildSponsorGoal(club, tier.level, slot, 1),
         durationYears: cfg.years,
         startDate: currentDate,
         endDate: addDays(currentDate, cfg.years * 365),
@@ -383,6 +461,7 @@ export function generateSponsorOffersBySlot(
         tierLabel: tier.label,
         annualValue: roundOffer(baseAnnual * 1.04),
         performanceBonus: roundOffer(baseAnnual * cfg.bonus * 1.1),
+        goal: buildSponsorGoal(club, tier.level, slot, 2),
         durationYears: cfg.years + 2,
         startDate: currentDate,
         endDate: addDays(currentDate, (cfg.years + 2) * 365),

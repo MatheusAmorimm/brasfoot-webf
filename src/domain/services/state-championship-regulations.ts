@@ -33,3 +33,27 @@ export function listAllStateChampionshipRegulations(): readonly StateChampionshi
   return ALL_REGS;
 }
 
+export function getOfficialStateQualifyCount(reg: StateChampionshipRegulation): number {
+  const q = reg.qualification;
+  switch (q.mode) {
+    case "top_overall":
+      return q.count;
+    case "top_per_group": {
+      const fp = reg.firstPhase;
+      const groupCount =
+        fp.kind === "groups_cross_play" ||
+        fp.kind === "groups_intra_play" ||
+        fp.kind === "two_turns_with_groups"
+          ? fp.groupCount
+          : 2;
+      return q.perGroup * groupCount;
+    }
+    case "group_leaders_plus_best_runners_up":
+      return q.leaders + q.bestRunnersUp;
+    case "bye_plus_playoff":
+      return q.playoffToRank;
+    case "two_turn_champions":
+      return 6;
+  }
+}
+

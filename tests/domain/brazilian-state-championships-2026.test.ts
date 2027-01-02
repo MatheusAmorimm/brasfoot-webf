@@ -8,6 +8,7 @@ import { runSeasonSanityCheck } from "@/domain/services/season-transition-servic
 import { createSeededRng } from "@/domain/services/seeded-rng";
 import {
   ALL_STATE_CODES,
+  getOfficialStateQualifyCount,
   getStateChampionshipRegulation,
   STATE_CHAMPIONSHIP_REGULATIONS_2026,
 } from "@/domain/services/state-championship-regulations";
@@ -201,9 +202,26 @@ describe("Brazilian State Championships 2026 (all 27 federations)", () => {
     }
 
     // QF/SF single leg, Final two legs
-    expect(fixtures.filter((f) => f.stage === "quarter")).toHaveLength(4);
+    expect(getOfficialStateQualifyCount(getStateChampionshipRegulation("SP")!)).toBe(8);
+    const quarterFixtures = fixtures.filter((f) => f.stage === "quarter");
+    expect(quarterFixtures).toHaveLength(4);
     expect(fixtures.filter((f) => f.stage === "semi")).toHaveLength(2);
     expect(fixtures.filter((f) => f.stage === "final")).toHaveLength(2);
+
+    // Exactly the top 8 of overall standings advance to quarterfinals; bottom 2 are relegated
+    const overallSorted = sortStateStandings(
+      season.standings,
+      STATE_CHAMPIONSHIP_REGULATIONS_2026.SP.tiebreakers,
+      p1,
+    );
+    const expectedTop8 = new Set(overallSorted.slice(0, 8).map((r) => r.clubId));
+    const actualQuarterClubs = new Set(
+      quarterFixtures.flatMap((f) => [f.homeClubId, f.awayClubId]),
+    );
+    expect(actualQuarterClubs).toEqual(expectedTop8);
+    expect(season.stateTournament?.relegatedClubIds).toEqual(
+      expect.arrayContaining(overallSorted.slice(-2).map((r) => r.clubId)),
+    );
   });
 
   it("enforces RJ Taça Guanabara + Grupo X, MG Troféu Inconfidência, CE 2nd phase, and RS Taça Farroupilha", () => {

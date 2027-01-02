@@ -46,6 +46,23 @@ export interface BankLoan {
   readonly active: boolean;
 }
 
+export type SponsorGoalType =
+  | "avoid_relegation"
+  | "top_half"
+  | "qualify_knockout"
+  | "top_four"
+  | "win_title"
+  | "promotion"
+  | "home_wins"
+  | "goals_scored";
+
+export interface SponsorGoal {
+  readonly type: SponsorGoalType;
+  readonly title: string;
+  readonly description: string;
+  readonly targetValue?: number;
+}
+
 export interface Sponsorship {
   readonly id: string;
   readonly clubId: string;
@@ -53,6 +70,7 @@ export interface Sponsorship {
   readonly sponsorName: string;
   readonly annualValue: number;
   readonly performanceBonus: number;
+  readonly goal?: SponsorGoal;
   readonly startDate: string;
   readonly endDate: string;
   readonly active: boolean;

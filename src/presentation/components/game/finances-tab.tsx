@@ -11,6 +11,7 @@ import {
   Landmark,
   Lock,
   Mail,
+  Target,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -244,12 +245,25 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
       </section>
 
       {/* Financial Health Strip */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow">
           <span className="text-[var(--text-secondary)]">Saldo em Caixa</span>
           <p className="text-lg font-black text-[var(--accent-primary)]">
             {formatMoney(userClub.finances.balance)}
           </p>
+        </div>
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow">
+          <span className="text-[var(--text-secondary)]">Orçamento Anual Oficial</span>
+          <p className="text-base font-black text-[var(--accent-secondary)]">
+            {userClub.finances.officialAnnualRevenue
+              ? formatMoney(userClub.finances.officialAnnualRevenue)
+              : "—"}
+          </p>
+          {userClub.finances.budgetSourceNote && (
+            <p className="truncate text-[10px] text-[var(--text-secondary)]" title={userClub.finances.budgetSourceNote}>
+              {userClub.finances.budgetSourceNote}
+            </p>
+          )}
         </div>
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-xs shadow">
           <span className="text-[var(--text-secondary)]">Dívida / Folha Mensal</span>
@@ -323,6 +337,15 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                     <p className="text-[11px] font-bold">
                       {formatMoney(active.annualValue)}/ano
                     </p>
+                    {active.goal && (
+                      <p
+                        className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-amber-300"
+                        title={active.goal.description}
+                      >
+                        <Target className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{active.goal.title}</span>
+                      </p>
+                    )}
                     <p className="text-[10px] text-[var(--text-secondary)]">
                       Até {formatDatePtBr(active.endDate)}
                     </p>
@@ -384,6 +407,17 @@ export function FinancesTab({ save }: { readonly save: GameSave }) {
                       <p className="text-[11px] text-[var(--text-secondary)]">
                         Bônus por meta: {formatMoney(offer.performanceBonus)}
                       </p>
+                      {offer.goal && (
+                        <div className="mt-2 rounded-lg border border-amber-400/30 bg-amber-500/10 p-2 text-[10px]">
+                          <p className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-amber-300">
+                            <Target className="h-3 w-3" />
+                            Meta: {offer.goal.title}
+                          </p>
+                          <p className="mt-0.5 text-[var(--text-secondary)]">
+                            {offer.goal.description}
+                          </p>
+                        </div>
+                      )}
                     </div>
                     <div className="flex gap-2">
                       <button

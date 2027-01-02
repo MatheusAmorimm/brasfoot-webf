@@ -17,6 +17,7 @@ import { ClubBadge } from "@/presentation/components/club-badge";
 import { ManagerHubPanel } from "@/presentation/components/game/manager-hub-panel";
 import { PlayerProfileModal } from "@/presentation/components/game/player-profile-modal";
 import { formatDatePtBr, formatMoney } from "@/presentation/lib/format";
+import { resolveStandingsZones } from "@/presentation/lib/standings-zones";
 import { useGameStore } from "@/presentation/stores/game-store";
 
 interface LeagueOverviewTabProps {
@@ -26,20 +27,20 @@ interface LeagueOverviewTabProps {
 
 export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabProps) {
   const [profilePlayer, setProfilePlayer] = useState<Player | null>(null);
+  const [selectedLeagueId, setSelectedLeagueId] = useState<string | null>(null);
   const gameView = useGameStore((s) => s.gameView);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
 
   const userClub = save.world.clubs.find((c) => c.id === save.userClubId);
-  const activeLeagueId = userClub?.leagueId ?? userClub?.stateLeagueId ?? null;
-  const userLeague = save.world.leagues.find((l) => l.id === activeLeagueId);
-  const activeSeason = save.world.seasons.find(
-    (s) => s.leagueId === userLeague?.id && s.status === "active",
-  );
+  const nationalLeague = userClub?.leagueId
+    ? save.world.leagues.find((l) => l.id === userClub.leagueId)
+    : undefined;
+  const stateLeague = userClub?.stateLeagueId
+    ? save.world.leagues.find((l) => l.id === userClub.stateLeagueId)
+    : undefined;
+  const hasDualLeagues = Boolean(nationalLeague && stateLeague);
   const isStateOnly = userClub?.leagueId === null;
   const clubById = new Map(save.world.clubs.map((c) => [c.id, c]));
-  const standings = activeSeason
-    ? (gameView?.sortedStandingsBySeasonId[activeSeason.id] ?? activeSeason.standings)
-    : [];
 
   const nextFixture = save.world.fixtures
     .filter(
@@ -48,6 +49,27 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
         (f.homeClubId === save.userClubId || f.awayClubId === save.userClubId),
     )
     .sort((a, b) => a.matchDate.localeCompare(b.matchDate))[0];
+
+  const defaultLeagueId = hasDualLeagues
+    ? nextFixture &&
+      (nextFixture.leagueId === nationalLeague?.id || nextFixture.leagueId === stateLeague?.id)
+      ? nextFixture.leagueId
+      : (nationalLeague?.id ?? null)
+    : (nationalLeague?.id ?? stateLeague?.id ?? null);
+  const effectiveLeagueId =
+    selectedLeagueId &&
+    (selectedLeagueId === nationalLeague?.id || selectedLeagueId === stateLeague?.id)
+      ? selectedLeagueId
+      : defaultLeagueId;
+  const displayedLeague = save.world.leagues.find((l) => l.id === effectiveLeagueId);
+  const activeSeason = save.world.seasons.find(
+    (s) => s.leagueId === displayedLeague?.id && s.status === "active",
+  );
+  const isDisplayedState = displayedLeague?.competitionType === "state_cup";
+  const standings = activeSeason
+    ? (gameView?.sortedStandingsBySeasonId[activeSeason.id] ?? activeSeason.standings)
+    : [];
+  const zones = resolveStandingsZones(displayedLeague, standings.length);
   const nextHome = nextFixture ? clubById.get(nextFixture.homeClubId) : undefined;
   const nextAway = nextFixture ? clubById.get(nextFixture.awayClubId) : undefined;
   const nextComp = nextFixture
@@ -82,7 +104,9 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
 
   const leagueClubIds = new Set(
     save.world.clubs
-      .filter((c) => (isStateOnly ? c.stateLeagueId === userLeague?.id : c.leagueId === userLeague?.id))
+      .filter((c) =>
+        isDisplayedState ? c.stateLeagueId === displayedLeague?.id : c.leagueId === displayedLeague?.id,
+      )
       .map((c) => c.id),
   );
   const topScorers = save.world.players
@@ -388,18 +412,51 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
       {/* Standings + Press Headlines */}
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow lg:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold">
-                {userLeague?.name ?? "Competição"} {activeSeason ? `· ${activeSeason.label}` : ""}
+                {displayedLeague?.name ?? "Competição"} {activeSeason ? `· ${activeSeason.label}` : ""}
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
                 {isStateOnly
-                  ? "Sem Divisão Nacional · Busque vaga na Série D pelo Estadual"
-                  : userLeague?.ruleLabel || "Classificação atual da sua divisão"}
+                  ? [
+                      displayedLeague?.ruleLabel,
+                      "Sem Divisão Nacional · Busque vaga na Série D pelo Estadual",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : displayedLeague?.ruleLabel || "Classificação atual da sua divisão"}
               </p>
             </div>
-            <Trophy className="h-5 w-5 text-[var(--accent-primary)]" />
+            <div className="flex items-center gap-2">
+              {hasDualLeagues && nationalLeague && stateLeague && (
+                <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-0.5 text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLeagueId(nationalLeague.id)}
+                    className={`rounded-md px-2 py-1 transition ${
+                      effectiveLeagueId === nationalLeague.id
+                        ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {nationalLeague.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLeagueId(stateLeague.id)}
+                    className={`rounded-md px-2 py-1 transition ${
+                      effectiveLeagueId === stateLeague.id
+                        ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {stateLeague.name}
+                  </button>
+                </div>
+              )}
+              <Trophy className="h-5 w-5 text-[var(--accent-primary)]" />
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -421,18 +478,19 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
                   const club = clubById.get(row.clubId);
                   const isUser = row.clubId === save.userClubId;
                   const pos = idx + 1;
-                  const isRelZone =
-                    userLeague &&
-                    userLeague.relegatedCount > 0 &&
-                    pos > standings.length - userLeague.relegatedCount;
-                  const isPromoZone =
-                    userLeague && userLeague.promotedCount > 0 && pos <= userLeague.promotedCount;
-                  const isContZone = userLeague && userLeague.division === 1 && pos <= 4;
-                  const markerClass = isRelZone
-                    ? "border-l-2 border-l-rose-500"
-                    : isPromoZone || isContZone
-                      ? "border-l-2 border-l-emerald-500"
-                      : "border-l-2 border-l-transparent";
+                  const zone = zones.getRowZone(pos);
+                  const markerClass =
+                    zone === "relegate"
+                      ? "border-l-[3px] border-l-rose-500"
+                      : zone === "qualify"
+                        ? "border-l-[3px] border-l-emerald-500"
+                        : "border-l-[3px] border-l-transparent";
+                  const posClass =
+                    zone === "relegate"
+                      ? "font-bold text-rose-400"
+                      : zone === "qualify"
+                        ? "font-bold text-emerald-400"
+                        : "text-[var(--text-secondary)]";
 
                   return (
                     <tr
@@ -443,7 +501,7 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
                           : "hover:bg-[var(--bg-elevated)]/50"
                       }`}
                     >
-                      <td className="py-2 pl-2 pr-2 text-[var(--text-secondary)]">{pos}</td>
+                      <td className={`py-2 pl-2 pr-2 ${posClass}`}>{pos}</td>
                       <td className="py-2">
                         <div className="flex items-center gap-2">
                           <ClubBadge
@@ -470,6 +528,20 @@ export function LeagueOverviewTab({ save, onPlayNextMatch }: LeagueOverviewTabPr
               </tbody>
             </table>
           </div>
+          {zones.legend.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[var(--border-subtle)]/60 pt-2.5 text-[11px] text-[var(--text-secondary)]">
+              {zones.legend.map((item) => (
+                <span key={item.label} className="inline-flex items-center gap-1.5">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      item.kind === "qualify" ? "bg-emerald-500" : "bg-rose-500"
+                    }`}
+                  />
+                  {item.label}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow">

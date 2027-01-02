@@ -13,7 +13,10 @@ import type {
 import { createInitialStandings } from "@/domain/services/calendar-scheduler";
 import { simulateMatch } from "@/domain/services/match-simulator";
 import { addDays, clamp, createSeededRng, type SeededRng } from "@/domain/services/seeded-rng";
-import { getStateChampionshipRegulation } from "@/domain/services/state-championship-regulations";
+import {
+  getOfficialStateQualifyCount,
+  getStateChampionshipRegulation,
+} from "@/domain/services/state-championship-regulations";
 import {
   buildOverallRankMap,
   computeStateBerths,
@@ -701,6 +704,7 @@ export function simulateFullStateChampionship(
     tier: 1,
     clubCount: clubs.length,
     promotedCount: 0,
+    qualifyCount: getOfficialStateQualifyCount(reg),
     relegatedCount: reg.relegation.kind === "direct_bottom_overall" ? reg.relegation.count : reg.relegation.kind === "relegation_quadrangular" ? reg.relegation.relegatedCount : reg.relegation.directBottomCount + reg.relegation.pairs.length,
     doubleRoundRobin: reg.firstPhase.kind === "single_table_rr" && reg.firstPhase.turns === 2,
     stateCode,

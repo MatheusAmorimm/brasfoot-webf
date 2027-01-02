@@ -45,6 +45,7 @@ export function signSponsorship(
     sponsorName: offer.sponsorName,
     annualValue: offer.annualValue,
     performanceBonus: offer.performanceBonus,
+    goal: offer.goal,
     startDate: offer.startDate,
     endDate: offer.endDate,
     active: true,
@@ -80,7 +81,9 @@ export function signSponsorship(
             publishedDate: gameSave.currentDate,
             category: "transfer" as const,
             title: `${club.name} anuncia ${offer.sponsorName} (${SPONSOR_SLOT_LABELS_PT[offer.slot]})`,
-            body: `Acordo por ${offer.durationYears} ano(s) com bônus de assinatura de ${signingBonus.toLocaleString("pt-BR")}.`,
+            body:
+              `Acordo por ${offer.durationYears} ano(s) com bônus de assinatura de ${signingBonus.toLocaleString("pt-BR")}.` +
+              (offer.goal ? ` Meta acordada: ${offer.goal.title}.` : ""),
             relatedClubId: club.id,
           },
         ].slice(-150),

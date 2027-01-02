@@ -210,10 +210,15 @@ describe("Dynamic Inbox & Bank Credit Progression", () => {
     expect(save.world.inbox?.every((e) => e.read)).toBe(true);
 
     const sponsorMail = (save.world.inbox ?? []).find((e) => e.category === "sponsor_offer" && e.actionStatus === "pending")!;
+    expect(sponsorMail.sponsorOffer?.goal?.title.length).toBeGreaterThan(0);
+    expect(sponsorMail.sponsorOffer?.goal?.description.length).toBeGreaterThan(0);
+    expect(sponsorMail.body).toContain(sponsorMail.sponsorOffer!.goal!.title);
     const acceptSponsor = respondToInboxOffer(save, sponsorMail.id, "accept");
     expect(acceptSponsor.ok).toBe(true);
     save = acceptSponsor.save;
-    expect(save.world.sponsorships.some((sp) => sp.active)).toBe(true);
+    const signedContract = save.world.sponsorships.find((sp) => sp.active);
+    expect(signedContract).toBeDefined();
+    expect(signedContract?.goal?.title).toBe(sponsorMail.sponsorOffer?.goal?.title);
     expect(save.world.inbox?.find((e) => e.id === sponsorMail.id)?.actionStatus).toBe("accepted");
 
     const eventMail = (save.world.inbox ?? []).find((e) => e.category === "stadium_event_offer" && e.actionStatus === "pending")!;

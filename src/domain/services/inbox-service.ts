@@ -118,7 +118,10 @@ export function createInitialInboxEmails(save: GameSave): readonly ManagerEmail[
             body:
               `A ${offer.sponsorName} tem interesse em estampar sua marca no ${club.name} ` +
               `(${SPONSOR_SLOT_LABELS_PT[offer.slot]}). Oferecemos ${formatCurrencyCompact(offer.annualValue)}/ano ` +
-              `por ${offer.durationYears} ano(s), além de bônus de ${formatCurrencyCompact(offer.performanceBonus)} por metas esportivas.`,
+              `por ${offer.durationYears} ano(s), além de bônus de ${formatCurrencyCompact(offer.performanceBonus)} por metas esportivas.` +
+              (offer.goal
+                ? `\n\nMeta exigida pelo patrocinador: ${offer.goal.title} — ${offer.goal.description}`
+                : ""),
             category: "sponsor_offer",
             read: false,
             actionStatus: "pending",
@@ -235,7 +238,10 @@ export function generatePeriodicInboxOffers(
           `Olá, professor! Acompanhamos a fase do ${club.name} (${momentum.statusLabel}) ` +
           `e gostaríamos de propor parceria para ${SPONSOR_SLOT_LABELS_PT[uniqueOffer.slot]}. ` +
           `Valor fixo de ${formatCurrencyCompact(uniqueOffer.annualValue)}/ano por ${uniqueOffer.durationYears} ano(s), ` +
-          `com bônus de ${formatCurrencyCompact(uniqueOffer.performanceBonus)} por metas atingidas.`,
+          `com bônus de ${formatCurrencyCompact(uniqueOffer.performanceBonus)} por metas atingidas.` +
+          (uniqueOffer.goal
+            ? `\n\nMeta exigida pelo patrocinador: ${uniqueOffer.goal.title} — ${uniqueOffer.goal.description}`
+            : ""),
         category: "sponsor_offer",
         read: false,
         actionStatus: "pending",
