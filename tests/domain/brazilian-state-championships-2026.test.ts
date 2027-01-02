@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createSaveFromCatalog } from "@/application/use-cases/create-save.use-case";
 import type { Club } from "@/domain/entities/club";
@@ -12,6 +14,9 @@ import {
 import { simulateFullStateChampionship } from "@/domain/services/state-championship-engine";
 import { sortStateStandings } from "@/domain/services/state-standings-sorter";
 import { ensureCatalogLoaded } from "@/infrastructure/catalog/catalog-loader";
+
+const catalogPath = path.join(process.cwd(), "data", "generated", "catalog.json");
+const hasCatalog = fs.existsSync(catalogPath);
 
 function makeClubs(count: number, stateCode: StateCode, seed = 100): Club[] {
   const rng = createSeededRng(seed);
@@ -250,7 +255,7 @@ describe("Brazilian State Championships 2026 (all 27 federations)", () => {
     expect(hasOverallFinal).toBe(st.turn1ChampionClubId !== st.turn2ChampionClubId);
   });
 
-  it("creates valid saves with real catalog clubs for odd-count states (RO=7, RR=9) and passes sanity check", async () => {
+  it.skipIf(!hasCatalog)("creates valid saves with real catalog clubs for odd-count states (RO=7, RR=9) and passes sanity check", async () => {
     const catalog = await ensureCatalogLoaded();
     for (const uf of ["SP", "RJ", "CE", "AM", "RO", "RR"] as const) {
       const sampleClub = catalog.clubs.find((c) => c.countryCode === "BRA" && c.stateCode === uf);
